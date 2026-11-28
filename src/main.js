@@ -1,4 +1,5 @@
 'use strict';
+const { friendly } = require('./friendly');
 const { app, BrowserWindow, ipcMain, dialog, shell, protocol, Notification, Menu, Tray, clipboard, nativeTheme, nativeImage, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -784,7 +785,7 @@ function registerIpc() {
       if (before) offerUndo(before, label);
       if (bgEnabled() && !/^(data:get|update:|phone:status|spending:)/.test(ch)) scheduleSoon();
       return { ok: true, value };
-    } catch (e) { return { ok: false, error: e.message, code: e.code }; }
+    } catch (e) { const f = friendly(e); return { ok: false, error: f.message, details: f.details, code: e.code }; }
   });
   h('undo:do', () => doUndo());
   // dragging a Documents or Data file out to Windows: a temporary copy is handed to Windows to copy

@@ -1,0 +1,49 @@
+/* 2.28: getting started, "?" help, Ctrl+K, shortcuts, simple mode, keyboard and screen readers */
+body.simple .adv{display:none!important}
+
+/* getting started */
+.gs{margin-bottom:16px}
+.gsteps{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px}
+.gstep{display:flex;gap:10px;align-items:flex-start;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);cursor:pointer;font:inherit;transition:border-color .15s,transform .15s}
+.gstep:hover{border-color:var(--page);transform:translateY(-1px)}
+.gstep b{display:block;font-weight:600}
+.gstep .meta{display:block;margin-top:2px}
+.gnum{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--page-soft,var(--line));color:var(--ink)}
+.gstep.done{opacity:.72}
+.gstep.done b{text-decoration:line-through;text-decoration-color:var(--faint)}
+.gstep.done .gnum{background:var(--good);color:#fff}
+
+/* "?" by a page heading */
+.helpq{width:24px;height:24px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--muted);font-family:inherit;font-size:13px;font-weight:600;line-height:1;vertical-align:middle;cursor:pointer;display:inline-grid;place-items:center;padding:0}
+.helpq:hover{border-color:var(--page);color:var(--ink)}
+abbr.term{text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
+
+/* keys */
+.kbd{display:inline-block;padding:1px 7px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;font:600 12px/1.6 ui-monospace,Consolas,monospace;background:var(--bg);color:var(--ink);white-space:nowrap}
+
+/* Ctrl+K */
+.palette{position:fixed;inset:0;z-index:300;background:rgba(10,14,22,.38);display:flex;justify-content:center;align-items:flex-start;padding-top:12vh}
+.pbox{width:min(640px,92vw);background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,.28);overflow:hidden}
+body.anim .pbox{animation:pop .16s var(--ease-out,ease-out)}
+@keyframes pop{from{opacity:0;transform:translateY(-6px) scale(.98)}to{opacity:1;transform:none}}
+.pbox input{width:100%;border:0;border-bottom:1px solid var(--line);padding:16px 18px;font-size:16px;background:transparent;color:var(--ink);outline:none;border-radius:0}
+.plist{max-height:52vh;overflow:auto;padding:6px}
+.pitem{display:flex;gap:10px;align-items:center;padding:9px 12px;border-radius:8px;cursor:pointer}
+.pitem svg{width:16px;height:16px;flex:none;color:var(--muted)}
+.pitem.on{background:var(--page-soft,var(--line2));outline:2px solid var(--accent-text);outline-offset:-2px}
+.pempty{padding:18px;color:var(--muted)}
+.pfoot{padding:8px 14px;border-top:1px solid var(--line2);font-size:12px;color:var(--faint)}
+
+/* a clear focus ring everywhere you can tab to */
+:focus-visible{outline:2px solid var(--accent-text);outline-offset:2px}
+tr[tabindex]:focus-visible,.rowi[tabindex]:focus-visible{outline-offset:-2px}
+
+/* Windows high-contrast themes */
+@media (forced-colors: active){
+  .btn,.helpq,.gstep,.tabs button,.seg button,#nav > button{border:1px solid ButtonText}
+  .tabs button.on,.seg button.on,#nav > button.on,.pitem.on{outline:2px solid Highlight;forced-color-adjust:none;background:Highlight;color:HighlightText}
+  .bmeter{border:1px solid CanvasText} .bmeter span{background:Highlight;forced-color-adjust:none}
+  .pill{border:1px solid CanvasText}
+  svg{forced-color-adjust:auto}
+  :focus-visible{outline:3px solid Highlight}
+}

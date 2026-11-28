@@ -8,13 +8,26 @@ Everything stays on your PC. There's no account, no cloud and no subscription.
 
 ## Finding your way
 
-The menu on the left is grouped by job:
+The menu on the left is grouped by job (hold and drag a section to reorder it, right-click to hide it):
 
 - **Home** (totals, what's coming up, gaps to fill, places, recalls) and **Reminders**.
-- **Inventory:** **Items**, **Documents** (scanned letters and important papers), **Data** (saved emails, PDFs, Word files, photos and anything else), **Places** (every room, shelf and box with what's in it, its photos and videos, and its label) and **Packing lists**.
-- **Protection:** **Insurance** and the **Vault**.
+- **Your things:** **Items**, **Places** (every room, shelf and box with what's in it, its photos and videos, and its label) and **Packing lists**.
+- **Paperwork:** **Documents** (scanned letters and important papers), **Data** (saved emails, PDFs, Word files, photos and anything else), **Insurance** and the **Vault**.
+- **Money:** **Bills & budget**.
 - **Tools:** **Reports & printing**, **Phone app**, **Import & backup** and **Help and what's new**.
-- **Settings**, **Lock OpenSafe** (when password protection is on) and **+ Add item** sit at the bottom.
+- **Settings**, **Lock OpenSafe** (when password protection is on) and **+ New** sit at the bottom.
+
+**Getting started** on Home lists seven first steps (a few items, a photo or receipt, insurance, a document, automatic backups, a password, a bank statement). Each ticks itself once it's done; **Hide** puts the guide away, and it goes by itself when all seven are done.
+
+**?** by each page's heading says what the page is for in plain English. Some words explain themselves when you point at them (dotted underline), such as APR, Net worth and Carry over.
+
+**Ctrl+K** opens a box where you type to go anywhere or do anything: pages, items (by name, brand, model or serial number), documents, bills and actions such as "Import a bank statement" or "Add a savings goal". **↑ ↓** choose and **Enter** goes. Press **?** for the list of keyboard shortcuts: **Ctrl+N** add an item, **Ctrl+F** search items, **Ctrl+I** import a bank statement, **Ctrl+S** save the open form, **Ctrl+Z** undo, **Ctrl + / − / 0** text size, **Esc** close, and **Alt+↑ / Alt+↓** to move the sidebar section you're on.
+
+**Simple mode** (Settings → Text size and movement) hides the advanced options until you want them: the Plan and Net worth tabs in Bills & budget, splitting a payment, carry-over, Two PCs and Watch a folder. Nothing is deleted.
+
+When something goes wrong, the message says what happened in plain words (for example "That file is open in another app") and has **Copy details**, which copies the version, page, time and the original system message, ready to paste when asking for help.
+
+Keyboard and screen readers: every button can be reached with Tab and has a name a screen reader can read; tabs are announced as tabs, the sidebar marks the page you're on, Tab stays inside an open form, and focus goes back where it was when the form closes. Windows' high-contrast themes are followed.
 
 **Help and what's new** (under Tools) lists what changed in recent versions, and has a short checklist for trying the newest features on your own PC and phone, with ticks, notes and **Copy results**. After an update, Home shows a one-line note with a link to it.
 

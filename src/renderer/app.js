@@ -54,6 +54,17 @@
     // a change that can be undone: keep the Undo button on whatever message follows it
     const u = state.undo && Date.now() - state.undo.at < 1500 && !/^⚠/.test(msg) ? state.undo : null;
     t.textContent = msg; t.classList.remove('hidden'); t.style.position = '';
+    if (/^⚠/.test(msg)) { // something went wrong: plain words, with the details ready to copy for help
+      ms = Math.max(ms, 8000);
+      const le = keep.lastError ? keep.lastError() : null;
+      const b = document.createElement('button'); b.className = 'undo'; b.type = 'button'; b.textContent = 'Copy details';
+      b.onclick = () => {
+        const lines = [`OpenSafe ${state.snap ? state.snap.version : ''}`, `Page: ${state.view}`, `When: ${new Date().toLocaleString('en-GB')}`, `Message: ${msg.replace(/^⚠\s*/, '')}`];
+        if (le && msg.includes(le.message)) { if (le.details) lines.push(`Details: ${le.details}`); if (le.code) lines.push(`Code: ${le.code}`); lines.push(`Action: ${le.channel}`); }
+        navigator.clipboard.writeText(lines.join('\n')).then(() => { b.textContent = '✓ Copied'; }).catch(() => { b.textContent = 'Couldn\'t copy'; });
+      };
+      t.appendChild(b);
+    }
     if (u) {
       ms = Math.max(ms, 10000);
       const b = document.createElement('button'); b.className = 'undo'; b.type = 'button'; b.textContent = 'Undo';
@@ -501,10 +512,10 @@
   function watchCard() {
     const w = state.snap.watch || {};
     const when = (t) => t ? new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '';
-    if (!w.folder) return `<div class="card tile" id="watchCard"><h2>${icon('folder')}Watch a folder</h2>
+    if (!w.folder) return `<div class="card tile adv" id="watchCard"><h2>${icon('folder')}Watch a folder</h2>
       <p class="muted">Anything saved into a folder you choose (your scanner's folder, or a folder you save emails and downloads into) is added to OpenSafe by itself, then moved into an <b>Added to OpenSafe</b> folder inside it.</p>
       <div class="acts"><button class="btn primary" data-action="watchChoose" data-kind="document">${icon('letter')}Watch a folder for Documents…</button><button class="btn" data-action="watchChoose" data-kind="data">${icon('folder')}For Data…</button></div></div>`;
-    return `<div class="card tile" id="watchCard"><h2>${icon('folder')}Watch a folder</h2>
+    return `<div class="card tile adv" id="watchCard"><h2>${icon('folder')}Watch a folder</h2>
       <p style="margin:0 0 6px">${w.lastError ? `<span style="color:var(--bad)">${icon('alert')}${esc(w.lastError)}</span>` : `${icon('check')}Watching: new files go to <b>${w.kind === 'data' ? 'Data' : 'Documents'}</b>`}</p>
       <p class="muted small" style="margin:0"><span class="mono">${esc(w.folder)}</span>${w.added ? `<br>${w.added} added so far${w.lastName ? `, last: ${esc(w.lastName)} (${esc(when(w.lastAt))})` : ''}` : ''}</p>
       <p class="faint" style="margin:8px 0 0">Each file becomes its own ${w.kind === 'data' ? 'entry' : 'document'}. A file already in OpenSafe is just moved aside. While OpenSafe is locked or closed, files wait in the folder. This setting is for this PC only.</p>
@@ -514,7 +525,7 @@
     const y = state.snap.sync || {};
     const when = (t) => t ? new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '';
     if (!y.enabled) {
-      return `<div class="card tile" id="syncCard"><h2>${icon('copy')}Two PCs</h2>
+      return `<div class="card tile adv" id="syncCard"><h2>${icon('copy')}Two PCs</h2>
         <p class="muted">Use OpenSafe on two PCs (say a laptop and a desktop) and keep them the same, through a folder both can see, such as OneDrive. Choose the same folder on each PC.</p>
         <p class="faint" style="margin-top:0">The whole inventory is handed over, not mixed: the PC with the newest changes wins. If both were changed, OpenSafe asks which to keep and saves the other as a backup. ${state.snap.security.encrypted ? 'With password protection on, the copy in the folder stays encrypted, and both PCs use the same password.' : '<b>Turn on password protection first</b>, so the copy in the folder is encrypted.'}</p>
         <div class="acts"><button class="btn primary" data-action="syncChoose">${icon('folder')}Choose shared folder…</button></div></div>`;
@@ -524,7 +535,7 @@
       : y.lastError ? `<span style="color:var(--bad)">${icon('alert')}${esc(y.lastError)}</span>`
       : y.dirty ? `${icon('upload')}Changes on this PC are being copied to the folder…`
       : r && r.inStep ? `${icon('check')}In step${r.mine ? '' : ` with <b>${esc(r.by || 'your other PC')}</b>`}` : 'Checking…';
-    return `<div class="card tile" id="syncCard"><h2>${icon('copy')}Two PCs</h2>
+    return `<div class="card tile adv" id="syncCard"><h2>${icon('copy')}Two PCs</h2>
       <p style="margin:0 0 6px">${line}</p>
       <p class="muted small" style="margin:0">Shared folder: <span class="mono">${esc(y.folder)}</span><br>This PC: <b>${esc(y.device || '')}</b>${y.lastSyncAt ? ` · last ${y.lastAction === 'pull' ? 'updated from the folder' : 'copied to the folder'} ${esc(when(y.lastSyncAt))}` : ''}${r && !r.mine ? `<br>Newest copy in the folder: from <b>${esc(r.by || '')}</b>, ${esc(when(r.at))}` : ''}</p>
       <p class="faint" style="margin:8px 0 0">OpenSafe checks every 90 seconds while it's open, and when it starts and closes. Settings are shared too, so pick an automatic-backup folder that exists on both PCs.</p>
@@ -1098,8 +1109,10 @@
   function viewBudget() {
     const b = bdata();
     state.bm = state.bm || nowKey();
+    const ADV_TABS = ['plan', 'worth'], simple = lsGet('simple', false);
+    if (simple && ADV_TABS.includes(state.btab)) state.btab = 'overview';
     const t = state.btab || 'overview';
-    const tabs = [['overview', 'This month'], ['save', 'Ways to save'], ['plan', 'Plan'], ['tx', 'Transactions'], ['regular', 'Bills & income'], ['goals', 'Savings goals'], ['calendar', 'Coming up'], ['worth', 'Net worth & debts']];
+    const tabs = [['overview', 'This month'], ['save', 'Ways to save'], ['plan', 'Plan'], ['tx', 'Transactions'], ['regular', 'Bills & income'], ['goals', 'Savings goals'], ['calendar', 'Coming up'], ['worth', 'Net worth & debts']].filter(([k]) => !simple || !ADV_TABS.includes(k));
     const body = t === 'tx' ? budgetTx() : t === 'regular' ? budgetRegular() : t === 'calendar' ? budgetCalendar() : t === 'plan' ? budgetPlan() : t === 'goals' ? budgetGoals() : t === 'worth' ? budgetWorth() : t === 'save' ? budgetSave() : budgetOverview();
     const monthNav = t === 'overview' || t === 'tx' || t === 'plan' ? `<span class="seg"><button data-action="bMonth" data-n="-1" title="Previous month">‹</button><button disabled style="min-width:150px;color:var(--ink)">${esc(monthName(state.bm))}</button><button data-action="bMonth" data-n="1" title="Next month">›</button></span>` : '';
     return `<div class="head"><h1>Bills &amp; budget</h1><span class="sub">${b.transactions.length ? `${b.transactions.length.toLocaleString('en-GB')} transactions` : 'Import a statement from your bank to start'}</span><div class="spacer"></div>
@@ -1432,7 +1445,7 @@
         ${list.slice(0, 1500).map(t => `<tr class="${pick.has(t.id) ? 'sel' : ''}"><td><input type="checkbox" data-bpick="${esc(t.id)}" ${pick.has(t.id) ? 'checked' : ''}></td><td class="nowrap meta">${ukDate(t.date)}</td>
           <td>${esc(t.description)}${t.billId ? ` <span class="pill acc" title="Matched to a regular payment">${icon('calendar')}${esc((b.regular.find(r => r.id === t.billId) || {}).name || 'Regular')}</span>` : ''}${t.caseName ? ` <span class="pill case" data-action="libCaseOpen" data-case="${esc(t.caseName)}">${icon('folder')}${esc(t.caseName)}</span>` : ''}${t.goalId ? ` <span class="pill good">${icon('pound')}${esc(((b.goals || []).find(g => g.id === t.goalId) || {}).name || 'Goal')}</span>` : ''}
             ${t.type || t.account ? `<div class="meta faint">${esc([t.type, t.account].filter(Boolean).join(' · '))}</div>` : ''}${t.note ? `<div class="meta">${esc(t.note)}</div>` : ''}</td>
-          <td class="nowrap">${t.splits && t.splits.length ? `<button class="btn small" data-action="bSplit" data-id="${esc(t.id)}" title="${esc(t.splits.map(x => ((bcat(x.categoryId) || {}).name || 'No category') + ' ' + gbp(Math.abs(x.amount))).join(', '))}">Split: ${t.splits.length} parts</button>` : `<select data-btxcat="${esc(t.id)}" class="small">${opts(t.categoryId)}</select> <button class="btn small icon" data-action="bSplit" data-id="${esc(t.id)}" title="Split across categories">⋔</button>`}</td>
+          <td class="nowrap">${t.splits && t.splits.length ? `<button class="btn small" data-action="bSplit" data-id="${esc(t.id)}" title="${esc(t.splits.map(x => ((bcat(x.categoryId) || {}).name || 'No category') + ' ' + gbp(Math.abs(x.amount))).join(', '))}">Split: ${t.splits.length} parts</button>` : `<select data-btxcat="${esc(t.id)}" class="small">${opts(t.categoryId)}</select> <button class="btn small icon adv" data-action="bSplit" data-id="${esc(t.id)}" title="Split across categories">⋔</button>`}</td>
           <td class="num nowrap" style="color:${t.amount > 0 ? 'var(--good)' : 'inherit'}">${gbp(t.amount, true)}</td></tr>`).join('')}</tbody>
         <tfoot><tr><td></td><td colspan="3" class="muted">${list.length.toLocaleString('en-GB')} shown${list.length > 1500 ? ' (the first 1,500 are listed: search or choose a category to narrow it down)' : ''}</td><td class="num"><b>${gbp(tot, true)}</b></td></tr></tfoot></table></div>`}`;
   }
@@ -1654,10 +1667,10 @@
   }
   function budgetCatsForm() {
     const b = bdata(); const rows = b.categories.concat([{ id: '', name: '', limit: 0, kind: 'spend' }, { id: '', name: '', limit: 0, kind: 'spend' }]);
-    openModal(`<form class="dialog" id="bcForm"><div class="dh"><h2>Categories and monthly limits</h2></div><div class="db"><div class="s3" style="max-height:60vh;overflow:auto"><table class="list"><thead><tr><th>Name</th><th>Monthly limit (£)</th><th>Kind</th><th title="What's left at the end of the month is added to next month's limit; overspending is taken off it">Carry over</th></tr></thead><tbody>
+    openModal(`<form class="dialog" id="bcForm"><div class="dh"><h2>Categories and monthly limits</h2></div><div class="db"><div class="s3" style="max-height:60vh;overflow:auto"><table class="list"><thead><tr><th>Name</th><th>Monthly limit (£)</th><th>Kind</th><th class="adv" title="What's left at the end of the month is added to next month's limit; overspending is taken off it">Carry over</th></tr></thead><tbody>
       ${rows.map((c, i) => `<tr data-i="${i}" data-id="${esc(c.id)}"><td><input data-k="name" maxlength="60" value="${esc(c.name)}" style="width:100%"></td><td><input data-k="limit" inputmode="decimal" value="${c.limit ? (c.limit / 100).toFixed(2) : ''}" style="width:110px"></td>
-        <td><select data-k="kind"><option value="spend">Spending</option><option value="income" ${c.kind === 'income' ? 'selected' : ''}>Income</option><option value="savings" ${c.kind === 'savings' ? 'selected' : ''}>Savings</option><option value="transfer" ${c.kind === 'transfer' ? 'selected' : ''}>Transfer (not counted)</option></select></td><td style="text-align:center"><input type="checkbox" data-k="rollover" ${c.rollover ? 'checked' : ''}></td></tr>`).join('')}</tbody></table></div>
-      <p class="s3 faint small" style="margin:0">Carry over: what's left in a spending category at the end of the month is added to the next month's limit, and overspending is taken off it, counting from this month.</p><p class="s3 faint small" style="margin:0">Clear a name to remove that category: its transactions go back to "No category". Leave a limit blank for no limit.</p><div class="err s3" id="bcErr"></div></div>
+        <td><select data-k="kind"><option value="spend">Spending</option><option value="income" ${c.kind === 'income' ? 'selected' : ''}>Income</option><option value="savings" ${c.kind === 'savings' ? 'selected' : ''}>Savings</option><option value="transfer" ${c.kind === 'transfer' ? 'selected' : ''}>Transfer (not counted)</option></select></td><td class="adv" style="text-align:center"><input type="checkbox" data-k="rollover" ${c.rollover ? 'checked' : ''}></td></tr>`).join('')}</tbody></table></div>
+      <p class="s3 faint small adv" style="margin:0">Carry over: what's left in a spending category at the end of the month is added to the next month's limit, and overspending is taken off it, counting from this month.</p><p class="s3 faint small" style="margin:0">Clear a name to remove that category: its transactions go back to "No category". Leave a limit blank for no limit.</p><div class="err s3" id="bcErr"></div></div>
       <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
     $('#bcForm').onsubmit = async (ev) => {
       ev.preventDefault();
@@ -2150,6 +2163,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.28.0', 'Easier to find your way', ['<b>Getting started</b> on Home: seven first steps that tick themselves as you do them.', '<b>?</b> by each page\'s heading explains the page; words like APR and Net worth explain themselves when you point at them.', '<b>Ctrl+K</b>: type to go anywhere or do anything. Press <b>?</b> for all the keyboard shortcuts, including Ctrl+S to save a form and Ctrl+I to import a statement.', 'Clearer messages when something goes wrong, with <b>Copy details</b>; better for keyboards, screen readers and high-contrast themes; and <b>Simple mode</b> (Settings) to hide the advanced options.']],
     ['2.27.0', 'Your own layout, and easier to use', ['<b>Hold and drag</b> sections of the sidebar to reorder them; right-click to hide one. The sidebar is now grouped as Your things, Paperwork, Money and Tools.', '<b>Undo</b> after deleting or changing something (or Ctrl+Z), <b>text size</b> (or Ctrl + and −), and OpenSafe <b>opens where you left off</b>.', 'More depth and gentle <b>animations</b> (Settings to turn them off), and <b>drag files out</b> of Documents and Data to your desktop or an email.']],
     ['2.26.0', 'A bit more colour', ['Each part of OpenSafe has its own colour, in the sidebar, by each page\'s heading and on its cards: the teal stays.', '<b>Notebook tabs</b> on Bills &amp; budget and on each item: each tab is its own colour, and the open one joins the page.', 'Colour in dark mode too, in brighter shades.']],
     ['2.25.0', 'PDF statements and whole folders', ['<b>PDF bank statements</b>, including scanned ones: every row is checked against the statement\'s running balance before it\'s added.', 'Import <b>several statements or a whole folder</b> at once; months already imported (from a CSV or PDF) aren\'t added twice.', '<b>Add a folder…</b> in Documents and Data adds every file in it, each as its own entry. You can also drag a folder in.']],
@@ -2206,6 +2220,10 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     ['addfolder', 2, 'Add a folder', 'Documents → Add a folder… and choose a folder with a few files and a folder inside it. Each file should become its own document, filed under the folder\'s name.'],
     ['sidebar', 1, 'Reorder the sidebar', 'Hold the mouse button down on a sidebar section for a moment, then drag it up or down and let go. Close and reopen OpenSafe: the order should stay. Right-click a section to hide it; Settings → Sidebar puts it back.'],
     ['undo', 1, 'Undo', 'Delete an item: the message at the bottom should have Undo, and pressing it should bring the item straight back. Change a transaction\'s category and press Ctrl+Z.'],
+    ['ctrlk', 1, 'Ctrl+K', 'Press Ctrl+K and type part of an item\'s name or brand: it should be at the top; Enter opens it. Try "import" too: Enter should open the bank import.'],
+    ['gs', 1, 'Getting started', 'Home → Getting started: the steps you\'ve already done should be ticked. Click one to go to its page; Hide should put the guide away.'],
+    ['simple', 2, 'Simple mode', 'Settings → Simple mode. Bills & budget should lose the Plan and Net worth tabs, and Import & backup the Two PCs and Watch a folder cards. Turn it off and they come back.'],
+    ['a11y', 3, 'Keyboard only (if you use one)', 'Without the mouse: Tab to a sidebar section, Alt+↓ to move it, Enter to open it; in a form, Tab should stay in the form and Ctrl+S save it. With Windows Narrator on, buttons should be read out by name.'],
     ['dragout', 2, 'Drag a file out', 'Documents → drag the arrow at the end of a row onto your desktop. A copy of the file should appear there; the original stays in OpenSafe.'],
     ['kinpack', 1, 'If something happens to me', 'Import & backup → <b>Make the pack…</b>. Tick a document, set a passphrase, save. Double-click the saved file: it should open in your browser, refuse a wrong passphrase, and show everything with the right one. Try opening a document from it, and try it on your phone too.'],
     ['twopc', 3, 'Two PCs (only if you have a second PC)', 'Choose the same OneDrive folder on both under Import & backup → Two PCs. Add an item on one; once OneDrive has copied it (usually a few minutes), it should appear on the other.']
@@ -2480,6 +2498,160 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = btns[(i + (e.key === 'ArrowDown' ? 1 : btns.length - 1)) % btns.length]; if (n) n.focus(); }
   }, true);
 
+
+  // ---------- 2.28: getting started, "?" help, Ctrl+K, shortcuts, clearer errors, keyboard and screen readers, simple mode ----------
+  /** Getting started: ticks itself off from what's in OpenSafe; hidden when done or when you close it. */
+  function gettingStartedHtml() {
+    if (lsGet('gsHidden', false)) return '';
+    const d = state.snap.data, sec = state.snap.security || {};
+    const steps = [
+      ['Add a few things you own', (d.assets || []).length >= 3, 'items', 'Start with what would cost most to replace.'],
+      ['Add a photo or receipt to one', (d.assets || []).some(a => (a.photos || []).length || (a.documents || []).length), 'items', 'Proof of ownership helps with a claim.'],
+      ['Add your insurance', (d.policies || []).length > 0, 'policies', 'So renewals remind you and claims are quicker.'],
+      ['Keep a letter or document', (d.library || []).length > 0, 'docs', 'Drag files in, or add a whole folder.'],
+      ['Turn on automatic backups', !!((d.settings || {}).autoBackup || {}).enabled, 'data', 'A copy somewhere safe, like a USB stick or OneDrive.'],
+      ['Protect it with a password', !!sec.encrypted, 'settings', 'Everything is then encrypted on this PC.'],
+      ['Import a bank statement', ((d.budget || {}).transactions || []).length > 0, 'budget', 'For Bills & budget: a CSV or PDF from your bank.']];
+    const done = steps.filter(s => s[1]).length;
+    if (done === steps.length) return '';
+    return `<div class="card gs" id="gettingStarted" style="--page:var(--c1)"><div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0;flex:1">${icon('check')}Getting started</h2><span class="meta">${done} of ${steps.length} done</span><button class="btn small" data-action="gsHide" title="Hide this guide">Hide</button></div>
+      <div class="bmeter" style="margin:10px 0 12px"><span style="width:${Math.round(done / steps.length * 100)}%"></span></div>
+      <div class="gsteps">${steps.map(([t, ok, nav, why], i) => `<button type="button" class="gstep ${ok ? 'done' : ''}" data-nav="${nav}" ${ok ? 'aria-label="Done: ' + esc(t) + '"' : ''}><span class="gnum">${ok ? '✓' : i + 1}</span><span><b>${esc(t)}</b><span class="meta">${esc(why)}</span></span></button>`).join('')}</div></div>`;
+  }
+
+  /** What each page is for, in plain English (the "?" by the heading). */
+  const PAGE_HELP = {
+    dashboard: ['Home', 'A summary of everything: what your things are worth, what\'s coming up, and gaps worth filling (like items with no receipt). Click anything to go to it.'],
+    reminders: ['Reminders', 'Warranties ending, services due, insurance renewals, documents with deadlines and letters waiting for a reply, soonest first. Set how far ahead you\'re reminded in Settings.'],
+    items: ['Items', 'Everything you own that\'s worth recording. Add photos, receipts, serial numbers and where it is. Tick several to change or move them together; drag one onto a place to move it.'],
+    item: ['An item', 'Everything about one thing you own: details, photos, documents and its service log. The value history shows how its value has changed.'],
+    docs: ['Documents', 'Letters and paperwork: drag files in, or add a whole folder. OpenSafe reads the words in them so you can search, and you can group them into cases, reply to letters and set deadlines.'],
+    files: ['Data', 'Any other files you want to keep safely: spreadsheets, emails, photos, downloads. Organise them into folders. Drag the arrow on a row to copy a file back out.'],
+    places: ['Places', 'Where your things are: rooms, garages, a storage unit. Places can be inside places. Useful for an insurance claim room by room.'],
+    trips: ['Packing lists', 'Lists for trips made from the things in OpenSafe, so you know what you took and what came back.'],
+    budget: ['Bills & budget', 'Import your bank statements (CSV or PDF), give spending a category, and see what\'s left each month. Bills & income shows what\'s regular; Coming up warns if you could run short; Ways to save finds savings.'],
+    policies: ['Insurance', 'Your policies, what they cover, when they renew and what they cost each year, so you can compare at renewal.'],
+    vault: ['Vault', 'A locked area with its own PIN for the most private things. Items and documents in it can\'t be seen until you open it.'],
+    reports: ['Reports & printing', 'Printable lists and claim packs for insurers, solicitors or your own records, as PDF or Word.'],
+    phone: ['Phone app', 'OpenSafe Capture on your phone: photograph items, receipts and documents and send them here over your Wi-Fi.'],
+    data: ['Import & backup', 'Bring things in from a spreadsheet, make a backup, set up automatic backups and the pack for your family.'],
+    settings: ['Settings', 'Password protection, reminders, your lists, text size, the sidebar and how OpenSafe looks.'],
+    help: ['Help and what\'s new', 'What changed in each version, and a checklist to try new features on your own PC.']
+  };
+  function pageHelp(view) {
+    const h = PAGE_HELP[view] || PAGE_HELP.dashboard;
+    openModal(`<div class="dialog narrow" role="document"><div class="dh"><h2>${icon('help')}${esc(h[0])}</h2></div><div class="db"><p class="s3" style="margin:0">${esc(h[1])}</p>
+      <p class="s3 faint small" style="margin:6px 0 0">Press <span class="kbd">?</span> any time to see the keyboard shortcuts, and <span class="kbd">Ctrl+K</span> to go anywhere or do anything.</p></div>
+      <div class="df"><button class="btn" data-action="shortcuts">Keyboard shortcuts</button><button class="btn primary" data-action="close">OK</button></div></div>`);
+  }
+  /** Words that explain themselves when you point at them. */
+  const TERMS = {
+    'APR': 'Annual percentage rate: the yearly cost of borrowing, including interest and fees, as a percentage.',
+    'Net worth': 'Everything you have (money, savings, belongings) minus everything you owe.',
+    'Carry over': 'Money left in a category at the end of the month is added to next month\'s limit; overspending is taken off it.',
+    'Avalanche': 'Paying the debt with the highest interest first: costs the least interest overall.',
+    'Snowball': 'Paying the smallest debt first: clears debts sooner, for a sense of progress.',
+    'Subscription': 'A regular payment for a service, like streaming or an app. Worth checking you still use each one.',
+    'Value now': 'What the item is worth today, from its price paid and age (or a valuation you entered).',
+    'Insured value': 'What your insurer would pay for the items that have an insurer set.',
+    'Not planned yet': 'Your regular income, minus your bills, category limits and savings goals: what\'s still free.',
+    'Everyday spending': 'Everything except your regular bills, savings and moves between your own accounts.'
+  };
+  function markTerms(root) {
+    const words = Object.keys(TERMS);
+    root.querySelectorAll('.lbl, th, h2, .section-title, label, .tabs button').forEach(el => {
+      if (el.querySelector('abbr.term')) return;
+      for (const w of words) {
+        const node = [...el.childNodes].find(n => n.nodeType === 3 && n.nodeValue.includes(w));
+        if (!node) continue;
+        const i = node.nodeValue.indexOf(w), after = node.splitText(i); after.splitText(w.length);
+        const ab = document.createElement('abbr'); ab.className = 'term'; ab.title = TERMS[w]; ab.textContent = w; after.replaceWith(ab);
+        break;
+      }
+    });
+  }
+
+  /** Ctrl+K: type to go anywhere or do anything. */
+  function commands() {
+    const d = state.snap.data, list = [];
+    const page = (k, l, words) => list.push({ label: 'Go to ' + l, words, run: () => go(k), icon: 'chevron' });
+    page('dashboard', 'Home', 'start summary'); page('reminders', 'Reminders', 'due warranty'); page('items', 'Items', 'things inventory'); page('docs', 'Documents', 'letters paperwork');
+    page('files', 'Data', 'files folders'); page('places', 'Places', 'rooms locations'); page('trips', 'Packing lists', 'trip'); page('budget', 'Bills & budget', 'money bank spending');
+    page('policies', 'Insurance', 'policy cover'); page('vault', 'Vault', 'private pin'); page('reports', 'Reports & printing', 'print pdf claim'); page('phone', 'Phone app', 'capture');
+    page('data', 'Import & backup', 'backup restore'); page('settings', 'Settings', 'options password'); page('help', 'Help and what\'s new', 'news');
+    const act = (label, words, fn, ic = 'plus') => list.push({ label, words, run: fn, icon: ic });
+    act('Add an item', 'new item', () => itemForm());
+    act('Add a document from files', 'new document upload', () => { go('docs'); fire('libAdd', { kind: 'document' }); });
+    act('Add a folder of documents', 'folder import', () => { go('docs'); fire('libAddFolder', { kind: 'document' }); });
+    act('Import a bank statement', 'csv pdf bank statement transactions', () => { go('budget'); fire('bImport'); }, 'upload');
+    act('Write a letter', 'letter reply', () => fire('libLetterNew'), 'edit');
+    act('Add a savings goal', 'save goal', () => { state.btab = 'goals'; go('budget'); goalForm(null); }, 'pound');
+    act('Ways to save', 'save money cut back', () => { state.btab = 'save'; go('budget'); }, 'pound');
+    act('Make text bigger', 'zoom larger font size', () => keep.setZoom(Math.min(1.6, (state.snap.zoom || 1) + 0.15)).then(refresh), 'search');
+    act('Make text smaller', 'zoom smaller font size', () => keep.setZoom(Math.max(0.8, (state.snap.zoom || 1) - 0.15)).then(refresh), 'search');
+    act('Switch to dark mode', 'dark theme night', () => keep.setTheme('dark').then(refresh), 'sun');
+    act('Switch to light mode', 'light theme day', () => keep.setTheme('light').then(refresh), 'sun');
+    act(lsGet('simple', false) ? 'Turn simple mode off' : 'Turn simple mode on', 'simple easy basic advanced', () => setSimple(!lsGet('simple', false)), 'check');
+    act('Keyboard shortcuts', 'keys help', () => shortcutsHelp(), 'help');
+    act('Undo the last change', 'undo back', async () => { try { const l = await keep.undo(); await refresh(); toast('↶ Undone: ' + l); } catch (e) { toast('⚠ ' + e.message, 3500); } }, 'back');
+    for (const a of (d.assets || []).slice(0, 2000)) list.push({ label: a.name, sub: ['Item', a.category, a.location].filter(Boolean).join(' · '), words: [a.brand, a.model, a.serial].join(' '), run: () => go('item', { itemId: a.id }), icon: 'box' });
+    for (const e of (d.library || []).slice(0, 2000)) list.push({ label: e.title || 'Untitled', sub: [e.kind === 'document' ? 'Document' : 'Data', e.from, e.caseName].filter(Boolean).join(' · '), words: (e.ref || ''), run: () => openLibEntry(e.id), icon: e.kind === 'document' ? 'letter' : 'folder' });
+    for (const r of ((d.budget || {}).regular || [])) list.push({ label: r.name, sub: r.kind === 'income' ? 'Income' : 'Bill', words: r.match || '', run: () => { state.btab = 'regular'; go('budget'); regularForm(r); }, icon: 'pound' });
+    for (const p of (d.policies || [])) list.push({ label: [p.insurer, p.type].filter(Boolean).join(' '), sub: 'Insurance', words: p.policyNumber || '', run: () => go('policies'), icon: 'shield' });
+    return list;
+  }
+  /** Press a button that isn't on screen (the palette runs page actions from anywhere). */
+  function fire(action, data = {}) { const b = document.createElement('button'); b.dataset.action = action; Object.assign(b.dataset, data); b.style.display = 'none'; document.body.appendChild(b); b.click(); b.remove(); }
+  function openLibEntry(id) { fire('libOpen', { lib: id }); }
+  function palette() {
+    if (document.getElementById('palette')) return;
+    const all = commands();
+    const w = document.createElement('div'); w.id = 'palette'; w.className = 'palette'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-label', 'Go to or do');
+    w.innerHTML = `<div class="pbox"><input id="pq" type="text" placeholder="Go to or do anything… (pages, items, documents, bills, actions)" aria-label="Type to search" autocomplete="off"><div class="plist" id="plist" role="listbox"></div><div class="pfoot">↑ ↓ to choose · Enter to go · Esc to close</div></div>`;
+    document.body.appendChild(w);
+    let shown = [], cur = 0;
+    const score = (c, q) => { const t = (c.label + ' ' + (c.sub || '') + ' ' + (c.words || '')).toLowerCase(); if (!q) return c.icon === 'chevron' || c.icon === 'plus' ? 1 : 0; const ws = q.split(/\s+/); if (!ws.every(x => t.includes(x))) return 0; return (c.label.toLowerCase().startsWith(q) ? 3 : 1) + (c.label.toLowerCase().includes(q) ? 1 : 0); };
+    const draw = () => {
+      const q = $('#pq').value.trim().toLowerCase();
+      shown = all.map(c => [c, score(c, q)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 12).map(x => x[0]);
+      cur = Math.min(cur, Math.max(0, shown.length - 1));
+      $('#plist').innerHTML = shown.length ? shown.map((c, i) => `<div class="pitem ${i === cur ? 'on' : ''}" data-pi="${i}" role="option" aria-selected="${i === cur}">${icon(c.icon)}<span><b>${esc(c.label)}</b>${c.sub ? `<span class="meta"> ${esc(c.sub)}</span>` : ''}</span></div>`).join('') : '<div class="pempty">Nothing found. Try another word.</div>';
+    };
+    const close = () => w.remove();
+    const pick = (i) => { const c = shown[i]; close(); if (c) c.run(); };
+    $('#pq').oninput = () => { cur = 0; draw(); };
+    $('#pq').onkeydown = (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); cur = Math.min(shown.length - 1, cur + 1); draw(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); cur = Math.max(0, cur - 1); draw(); }
+      else if (e.key === 'Enter') { e.preventDefault(); pick(cur); }
+      else if (e.key === 'Escape') { e.preventDefault(); close(); }
+    };
+    w.onclick = (e) => { const it = e.target.closest('[data-pi]'); if (it) pick(Number(it.dataset.pi)); else if (e.target === w) close(); };
+    draw(); $('#pq').focus();
+  }
+  const SHORTCUTS = [['Ctrl+K', 'Go to or do anything'], ['Ctrl+N', 'Add an item'], ['Ctrl+F', 'Search your items'], ['Ctrl+I', 'Import a bank statement'], ['Ctrl+Z', 'Undo the last change'],
+    ['Ctrl+S', 'Save the open form'], ['Ctrl + or −', 'Bigger or smaller text'], ['Ctrl+0', 'Normal text size'], ['Esc', 'Close a form, menu or preview'], ['?', 'This list'],
+    ['Alt+↑ or Alt+↓', 'Move the sidebar section you\'re on up or down']];
+  function shortcutsHelp() {
+    openModal(`<div class="dialog narrow"><div class="dh"><h2>Keyboard shortcuts</h2></div><div class="db"><table class="list s3"><tbody>${SHORTCUTS.map(([k, t]) => `<tr><td class="nowrap"><span class="kbd">${esc(k)}</span></td><td>${esc(t)}</td></tr>`).join('')}</tbody></table>
+      <p class="s3 faint small" style="margin:0">Tab moves between buttons and boxes; Enter or Space presses the one that's highlighted.</p></div><div class="df"><button class="btn primary" data-action="close">OK</button></div></div>`);
+  }
+
+  /** Simple mode: the advanced options are tucked away until you want them. */
+  function setSimple(on) { lsSet('simple', !!on); document.body.classList.toggle('simple', !!on); render(); toast(on ? 'Simple mode on: advanced options are hidden. Settings or Ctrl+K to turn it off.' : 'Simple mode off: everything is showing.', 4000); }
+
+  /** After each page is drawn: names for icon-only buttons, tabs as tabs, the current page marked. */
+  function a11y(root) {
+    root.querySelectorAll('button, a.btn, [data-action]').forEach(b => {
+      if (b.getAttribute('aria-label') || (b.textContent || '').trim()) return;
+      const t = b.getAttribute('title'); if (t) b.setAttribute('aria-label', t);
+    });
+    root.querySelectorAll('svg').forEach(s => { if (!s.getAttribute('role')) s.setAttribute('aria-hidden', 'true'); });
+    root.querySelectorAll('.tabs').forEach(t => { t.setAttribute('role', 'tablist'); t.querySelectorAll('button').forEach(b => { b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', b.classList.contains('on') ? 'true' : 'false'); }); });
+    root.querySelectorAll('tr[data-action], tr[data-open], tr[data-lib], .rowi[data-action], .gstep').forEach(r => { if (!r.hasAttribute('tabindex')) r.setAttribute('tabindex', '0'); });
+    $$('#nav > button').forEach(b => { if (b.classList.contains('on')) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  }
+
   // ---------- render ----------
   function render() {
     if (!state.snap) return;
@@ -2495,6 +2667,9 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     else v.classList.remove('enter');
     const views = { dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, budget: viewBudget };
     v.innerHTML = (views[state.view] || viewDashboard)();
+    const h1 = $('.head h1', v);
+    if (h1 && PAGE_HELP[state.view]) h1.insertAdjacentHTML('beforeend', `<button type="button" class="helpq" data-action="pageHelp" title="What's this page for?" aria-label="What's this page for?">?</button>`);
+    markTerms(v); a11y(v);
     if (state.view === 'phone') { loadCapture(); loadPhone(); const d = $('#wifiDetails'); if (d) d.ontoggle = () => { state.wifiOpen = d.open; }; }
     if (state.view === 'item') wireDrop();
     if (state.view === 'docs' || state.view === 'files') wireLibrary();
@@ -2509,6 +2684,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (state.view === 'reports') spendingCard();
     if (state.view === 'trips' && $('#extraForm')) $('#extraForm').onsubmit = async (e) => { e.preventDefault(); const v = e.target.text.value; if (!v.trim()) return; await run(() => keep.addTripExtra(state.tripId, v)); await refresh(); };
     if (state.view === 'settings' && !state.bg) keep.bgGet().then(b => { state.bg = b; if (state.view === 'settings' && $('#bgOn')) { $('#bgOn').checked = b.enabled; $('#weeklyOn').checked = b.weekly !== false; } }).catch(() => {});
+    if (state.view === 'settings' && $('#simpleOn')) $('#simpleOn').onchange = (ev) => setSimple(ev.target.checked);
     if (state.view === 'settings' && $('#resumeOn')) $('#resumeOn').onchange = (ev) => { lsSet('resume', ev.target.checked); toast(ev.target.checked ? '✓ OpenSafe will open where you left off' : 'OpenSafe will open on Home', 2500); };
     if (state.view === 'settings') $$('[data-navshow]').forEach(c => { c.onchange = () => setNavHidden(c.dataset.navshow, !c.checked); });
     if (state.view === 'settings' && $('#weeklyOn')) $('#weeklyOn').onchange = async (ev) => { const on = ev.target.checked; await run(() => keep.summarySet(on), on ? '✓ Monday summary on' : 'Monday summary off'); if (state.bg) state.bg.weekly = on; };
@@ -2519,12 +2695,12 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const assets = state.snap.data.assets;
     if (!assets.length) {
       return `<div class="head"><h1>Welcome to OpenSafe</h1></div>
-      <div class="card" style="max-width:640px">
+      <div class="card" style="max-width:640px;margin-bottom:16px">
         <h2>Start your inventory</h2>
         <p class="muted">Record what you own, with photos, receipts, serial numbers, warranties and service history. It all stays on this PC.</p>
         <p><button class="btn primary" data-action="new">+ Add your first item</button>
         <button class="btn" data-nav="phone">Add items from your phone</button></p>
-      </div>`;
+      </div>${gettingStartedHtml()}`;
     }
     const cats = Object.entries(s.byCategory).sort((a, b) => b[1].value - a[1].value);
     const max = Math.max(1, ...cats.map(c => c[1].value));
@@ -2535,6 +2711,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const topLocs = locs.filter(([p]) => p.split(' / ').length <= 2).slice(0, 8);
     return `<div class="head"><h1>Home</h1><span class="sub">${s.count} item${s.count === 1 ? '' : 's'}</span></div>
     ${newsBanner()}
+    ${gettingStartedHtml()}
     <div class="grid g4" style="margin-bottom:16px">
       <div class="card stat"><div class="lbl">Value now</div><div class="num">${money0(s.currentTotal)}</div><div class="foot">${s.estimatedCount ? `${s.estimatedCount} estimated; price paid where no value is set` : 'Price paid where no value is set'}</div></div>
       <div class="card stat"><div class="lbl">Total paid</div><div class="num">${money0(s.purchaseTotal)}</div><div class="foot">For the things you have now</div></div>
@@ -3210,6 +3387,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         <span class="seg">${[[0.9, 'Small'], [1, 'Normal'], [1.15, 'Large'], [1.3, 'Extra large']].map(([f, l]) => `<button data-action="zoom" data-f="${f}" class="${Math.abs((state.snap.zoom || 1) - f) < 0.03 ? 'on' : ''}">${l}</button>`).join('')}</span>
         <div style="border-top:1px solid var(--line2);padding-top:12px;margin-top:14px"><b>Animations</b><p class="muted" style="margin:6px 0 8px">Pages, menus and lists move in gently. Turn them off for a calmer screen; "Match Windows" follows Windows' own "Animation effects" setting.</p>
         <span class="seg">${[['system', 'Match Windows'], ['on', 'On'], ['off', 'Off']].map(([k, l]) => `<button data-action="motion" data-m="${k}" class="${(lsGet('motion', 'system')) === k ? 'on' : ''}">${l}</button>`).join('')}</span></div>
+        <div style="border-top:1px solid var(--line2);padding-top:12px;margin-top:14px"><label class="switch" style="font-weight:500"><input type="checkbox" id="simpleOn" ${lsGet('simple', false) ? 'checked' : ''}> Simple mode: hide the advanced options</label><p class="muted small" style="margin:4px 0 0">Tucks away Plan and Net worth in Bills &amp; budget, splitting payments, carry-over, Two PCs and Watch a folder. Nothing is deleted; turn it off to see them again.</p></div>
         <div style="border-top:1px solid var(--line2);padding-top:12px;margin-top:14px"><label class="switch" style="font-weight:500"><input type="checkbox" id="resumeOn" ${lsGet('resume', true) ? 'checked' : ''}> When OpenSafe opens, go back to the page I was on</label></div></div>
       ${sidebarCard()}
       <div class="card"><h2>${icon('download')}Updates</h2>
@@ -3247,8 +3425,30 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     };
   }
 
-  function openModal(html) { const m = $('#modal'); m.innerHTML = html; m.classList.remove('hidden'); const first = $('input,select,textarea', m); first && first.focus(); }
-  function closeModal() { const m = $('#modal'); m.classList.add('hidden'); m.innerHTML = ''; }
+  function openModal(html) {
+    const m = $('#modal');
+    if (m.classList.contains('hidden')) state.modalFrom = document.activeElement;
+    m.innerHTML = html; m.classList.remove('hidden');
+    const h = $('h2', m);
+    if (h) { h.id = h.id || 'dlgTitle'; m.setAttribute('aria-labelledby', h.id); } else m.removeAttribute('aria-labelledby');
+    a11y(m);
+    const first = $('input:not([type=hidden]),select,textarea', m) || $('.df .btn.primary, .df button, button', m); first && first.focus();
+  }
+  function closeModal() {
+    const m = $('#modal'); m.classList.add('hidden'); m.innerHTML = '';
+    const back = state.modalFrom; state.modalFrom = null;
+    if (back && back.isConnected && back.focus) back.focus();
+  }
+  // Tab stays inside an open form or message
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const m = $('#modal'); if (m.classList.contains('hidden')) return;
+    const f = $$('button:not(:disabled), input:not(:disabled):not([type=hidden]), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]', m).filter(x => x.offsetParent !== null);
+    if (!f.length) return;
+    const i = f.indexOf(document.activeElement);
+    if (e.shiftKey && (i <= 0)) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && (i === f.length - 1 || i < 0)) { e.preventDefault(); f[0].focus(); }
+  });
 
   const DETAIL_UI = {
     vehicle: [['reg', 'Registration'], ['vin', 'VIN / frame number'], ['engineNo', 'Engine number'], ['mileage', 'Mileage'], ['fuel', 'Fuel'], ['colour', 'Colour'], ['motDue', 'MOT due', 'date'], ['taxDue', 'Road tax due', 'date'], ['serviceDue', 'Next service due', 'date']],
@@ -3473,6 +3673,9 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       switch (act.dataset.action) {
         case 'new': itemForm(); break;
         case 'close': closeModal(); break;
+        case 'gsHide': lsSet('gsHidden', true); render(); toast('Getting started hidden. Ctrl+K can still take you anywhere.', 3500); break;
+        case 'pageHelp': pageHelp(state.view); break;
+        case 'shortcuts': shortcutsHelp(); break;
         case 'back': go('items'); break;
         case 'edit': itemForm(a); break;
         case 'dup': { const c = await run(() => keep.duplicateAsset(a.id), 'Copy made – photos and documents are not copied'); await refresh(); go('item', { itemId: c.id, tab: 'overview' }); break; }
@@ -3769,6 +3972,16 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       keep.setZoom(next).then(z => { state.snap.zoom = z; toast(`Text size ${Math.round(z * 100)}%`, 1200); if (state.view === 'settings') render(); });
       return;
     }
+    const typing = e.target.closest && e.target.closest('input, textarea, select, [contenteditable]');
+    const noModal = $('#modal').classList.contains('hidden');
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (state.snap && !state.snap.locked) { closeMenus(); if (noModal) palette(); } return; }
+    if (e.key === '?' && !typing && !e.ctrlKey && !e.altKey && state.snap && !state.snap.locked && !$('#palette')) { e.preventDefault(); shortcutsHelp(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && !noModal) { // save the open form
+      const form = $('#modal form'); if (form) { e.preventDefault(); if (form.requestSubmit) form.requestSubmit(); else form.dispatchEvent(new Event('submit', { cancelable: true })); }
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i' && noModal && state.snap && !state.snap.locked) { e.preventDefault(); go('budget'); fire('bImport'); return; }
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.closest && e.target.closest('#nav > button')) { e.preventDefault(); navKeyMove(e.target.closest('#nav > button'), e.key === 'ArrowUp' ? -1 : 1); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n' && $('#modal').classList.contains('hidden')) { e.preventDefault(); itemForm(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); if (state.view !== 'items') go('items'); setTimeout(() => $('#q') && $('#q').focus(), 0); }
   });
@@ -3848,6 +4061,16 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (key === 'n:settings' || key === 'n:dashboard') h.delete(key); // always reachable
     L.hidden = [...h]; lsSet('navLayout', L); applyNavLayout();
   }
+  /** Alt+Up or Alt+Down on a sidebar section moves it (the keyboard way to reorder). */
+  function navKeyMove(btn, dir) {
+    const nav = $('#nav'), vis = [...nav.children].filter(el => !el.classList.contains('navhidden') && !el.classList.contains('navempty'));
+    const i = vis.indexOf(btn), j = i + dir;
+    if (i < 0 || j < 0 || j >= vis.length) return;
+    if (dir < 0) nav.insertBefore(btn, vis[j]); else nav.insertBefore(btn, vis[j].nextSibling);
+    saveNavLayout(); btn.focus();
+    const label = (btn.textContent || '').trim(), near = (vis[j].textContent || '').trim();
+    toast(`${label} moved ${dir < 0 ? 'above' : 'below'} ${near}`, 1800);
+  }
   function resetNavLayout() { try { localStorage.removeItem('navLayout'); } catch (_) {} const nav = $('#nav'), els = Object.fromEntries([...nav.children].map(el => [navKey(el), el])); for (const k of STANDARD_NAV) nav.appendChild(els[k]); applyNavLayout(); }
   // hold for a moment, then drag up or down; let go to drop. A quick click still opens the page.
   (() => {
@@ -3916,6 +4139,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   }
 
   applyNavLayout();
+  document.body.classList.toggle('simple', !!lsGet('simple', false));
 
   $$('[data-icon]').forEach(el => { el.outerHTML = icon(el.dataset.icon); });
   // The search box at the top of the menu searches everything: items (and the words in their receipts and

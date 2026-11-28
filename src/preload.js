@@ -1,13 +1,16 @@
 'use strict';
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
+// the original system message behind the last plain-words error (errors lose extra fields crossing into the window)
+let lastError = null;
 async function call(ch, ...args) {
   const r = await ipcRenderer.invoke(ch, ...args);
-  if (!r.ok) { const e = new Error(r.error); e.code = r.code; throw e; }
+  if (!r.ok) { lastError = { message: r.error, details: r.details || null, code: r.code || null, channel: ch }; const e = new Error(r.error); e.code = r.code; throw e; }
   return r.value;
 }
 
 contextBridge.exposeInMainWorld('keep', {
+  lastError: () => lastError,
   getData: () => call('data:get'),
   saveAsset: (a) => call('asset:save', a),
   deleteAsset: (id) => call('asset:delete', id),
