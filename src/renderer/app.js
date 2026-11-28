@@ -50,8 +50,18 @@
 
   // ---------- helpers ----------
   function toast(msg, ms = 2600) {
-    const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden');
-    clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), ms);
+    const t = $('#toast');
+    // a change that can be undone: keep the Undo button on whatever message follows it
+    const u = state.undo && Date.now() - state.undo.at < 1500 && !/^⚠/.test(msg) ? state.undo : null;
+    t.textContent = msg; t.classList.remove('hidden'); t.style.position = '';
+    if (u) {
+      ms = Math.max(ms, 10000);
+      const b = document.createElement('button'); b.className = 'undo'; b.type = 'button'; b.textContent = 'Undo';
+      b.onclick = async () => { state.undo = null; t.classList.add('hidden'); try { const label = await keep.undo(); await refresh(); toast(`↶ Undone: ${label}`); } catch (e) { toast('⚠ ' + e.message, 4000); } };
+      const bar = document.createElement('span'); bar.className = 'ubar'; bar.style.animationDuration = ms + 'ms';
+      t.append(b, bar);
+    }
+    clearTimeout(toast.t); toast.t = setTimeout(() => { t.classList.add('hidden'); if (u && state.undo === u) state.undo = null; }, ms);
   }
   async function run(fn, okMsg) {
     try { const r = await fn(); if (okMsg) toast(okMsg); return r; }
@@ -66,7 +76,28 @@
     const sec = state.snap.security;
     $('#lockBtn').classList.toggle('hidden', !sec.encrypted);
     $('#vaultState').textContent = sec.vault.exists ? (sec.vault.unlocked ? 'open' : 'locked') : '';
+    if (!state.resumed) { state.resumed = true; resumePage(); }
     render();
+  }
+  /** Movement on or off: the setting, or Windows' own "Animation effects" (reduced motion). */
+  function applyMotion() {
+    const m = lsGet('motion', 'system');
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.body.classList.toggle('anim', m === 'on' || (m === 'system' && !reduce));
+  }
+  // ---------- pick up where you left off: the page, and each list's sort and filters (saved on this PC) ----------
+  const RESUMABLE = ['dashboard', 'reminders', 'items', 'item', 'docs', 'files', 'places', 'trips', 'budget', 'policies', 'reports', 'phone', 'data', 'help', 'settings'];
+  function resumePage() {
+    const p = lsGet('lastPage', null);
+    if (p && p.f && typeof p.f === 'object') state.f = Object.assign({}, state.f, p.f);
+    if (p && p.btab) state.btab = p.btab;
+    if (!lsGet('resume', true) || !p || !RESUMABLE.includes(p.view)) return;
+    if (p.view === 'item' && !(state.snap.data.assets || []).some(a => a.id === p.itemId)) return;
+    state.view = p.view; state.itemId = p.view === 'item' ? p.itemId : null; if (p.tab) state.tab = p.tab;
+  }
+  function rememberPage() {
+    if (!state.snap || state.snap.locked || !RESUMABLE.includes(state.view)) return;
+    lsSet('lastPage', { view: state.view, itemId: state.itemId, tab: state.tab, btab: state.btab, f: Object.assign({}, state.f, { q: '' }) });
   }
 
   // ---------- lock screen ----------
@@ -803,7 +834,7 @@
         : `<div class="faint small">Your stages (name, and how many days they have to reply; 0 if none):</div>${[0, 1, 2].map(i => { const cs = (v.customSteps || [])[i] || {}; return `<div style="display:flex;gap:8px;margin-top:4px"><input name="csn${i}" placeholder="Stage ${i + 1}" value="${esc(cs.name || '')}" style="flex:1"><input name="csd${i}" type="number" min="0" max="365" value="${cs.days || ''}" style="width:90px" placeholder="days"></div>`; }).join('')}`;
     };
     el.type.onchange = showSteps; showSteps();
-    if (c) $('#cpfDel').onclick = async () => { if (confirm('Delete this complaint? Its letters stay in the case.')) { await run(() => keep.complaintDelete(c.id)); closeModal(); await refresh(); } };
+    if (c) $('#cpfDel').onclick = async () => { if (true) { await run(() => keep.complaintDelete(c.id)); closeModal(); await refresh(); } };
     f.onsubmit = async (ev) => {
       ev.preventDefault();
       const out = { id: c ? c.id : undefined, type: el.type.value, title: el.title.value, org: el.org.value, caseName: el.caseName.value.trim(), awareOn: el.awareOn.value };
@@ -1217,7 +1248,7 @@
       <label class="f">Balance as of<input type="date" name="asOf" value="${esc(d.asOf || new Date().toISOString().slice(0, 10))}"></label>
       <label class="f s3">Notes<textarea name="notes" rows="2" maxlength="1000">${esc(d.notes || '')}</textarea></label><div class="err s3" id="debtErr"></div></div>
       <div class="df">${d.id ? `<button type="button" class="btn danger" id="debtDel">${icon('trash')}Delete</button><div style="flex:1"></div>` : ''}<button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
-    if ($('#debtDel')) $('#debtDel').onclick = async () => { if (!confirm('Delete this debt?')) return; await run(() => keep.budgetDebtDelete(d.id)); closeModal(); await refresh(); };
+    if ($('#debtDel')) $('#debtDel').onclick = async () => { await run(() => keep.budgetDebtDelete(d.id)); closeModal(); await refresh(); };
     $('#debtForm').onsubmit = async (ev) => {
       ev.preventDefault();
       const el = ev.target.elements, bal = toPence(el.balance.value || '0'), min = toPence(el.minimum.value || '0'), apr = Number(String(el.apr.value || '0').replace('%', ''));
@@ -1345,7 +1376,7 @@
       <div class="err s3" id="goalErr"></div></div>
       <div class="df">${g.id ? `<button type="button" class="btn danger" id="goalDel">${icon('trash')}Delete</button><div style="flex:1"></div>` : ''}<button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
     const f = $('#goalForm');
-    if ($('#goalDel')) $('#goalDel').onclick = async () => { if (!confirm('Delete this goal? Transactions put towards it stay, but no longer count towards anything.')) return; await run(() => keep.budgetGoalDelete(g.id)); closeModal(); await refresh(); };
+    if ($('#goalDel')) $('#goalDel').onclick = async () => { await run(() => keep.budgetGoalDelete(g.id)); closeModal(); await refresh(); };
     f.onsubmit = async (ev) => {
       ev.preventDefault();
       const el = f.elements, target = toPence(el.target.value), start = el.start ? toPence(el.start.value || '0') : 0;
@@ -1711,7 +1742,7 @@
           <td class="meta">${kind === 'document' ? esc(e.docType) : e.folder ? esc(e.folder) : `<span class="faint">${esc(fileKind((e.files[0] || { name: '' }).name)[0])}</span>`}</td>
           <td class="meta">${e.sent ? `<span class="faint">To</span> ` : ''}${esc(e.from || '')}</td>
           <td class="meta nowrap">${e.docDate ? ukDate(e.docDate) : `<span class="faint">Added ${ukDate(e.createdAt)}</span>`}</td>
-          <td class="r meta">${e.files.length}${e.textPending ? ` <span class="faint" title="Reading the words">…</span>` : ''}</td></tr>`;
+          <td class="r meta nowrap">${e.files.length}${e.textPending ? ` <span class="faint" title="Reading the words">…</span>` : ''}${e.files.length ? ` <span class="dragout" draggable="true" data-dragout="${esc(e.id)}" title="Drag ${e.files.length === 1 ? 'the file' : 'its ' + e.files.length + ' files'} to your desktop, a folder or an email to copy ${e.files.length === 1 ? 'it' : 'them'} there">${icon('download')}</span>` : ''}</td></tr>`;
       }).join('')}</tbody></table></div>`;
   }
   function refreshLibList() { const kind = LIB[state.view] && LIB[state.view].kind; if (kind && $('#libList')) { $('#libList').innerHTML = libListHtml(kind); loadLibThumbs(); } }
@@ -1778,7 +1809,7 @@
     ${e.suggest && Object.keys(e.suggest).length ? `<div class="sugbar">${icon('search')}<span><b>OpenSafe read this letter.</b> Suggested: ${[e.suggest.from && `from <b>${esc(e.suggest.from)}</b>`, e.suggest.docDate && `dated <b>${ukDate(e.suggest.docDate)}</b>`, e.suggest.ref && `reference <b>${esc(e.suggest.ref)}</b>`].filter(Boolean).join(', ')}.</span><span class="spacer"></span><button class="btn small primary" data-action="libSugUse">${icon('check')}Use these</button><button class="btn small ghost" data-action="libSugNo">No thanks</button></div>` : ''}
     <div class="libgrid"><div class="libleft">
       <div class="card" id="libFiles"><h2>${icon('file')}Files <span class="faint">(${e.files.length})</span></h2>
-        ${e.files.length ? `<div class="rows">${e.files.map(x => { const k = fileKind(x.name); return `<div class="rowi libfile ${x.id === sel.id ? 'on' : ''}" data-libsel="${esc(x.id)}" title="Click to preview, double-click to open">${icon(k[1])}<span style="flex:1;min-width:0"><b class="ell">${esc(x.name)}</b><div class="meta">${k[0]} · ${fileSize(x.size || 0)} · ${(e.textByFile || {})[x.id] !== undefined ? '' : ''}<span data-textstate="${esc(x.id)}">${libTextState(e, x)}</span></div></span>
+        ${e.files.length ? `<div class="rows">${e.files.map(x => { const k = fileKind(x.name); return `<div class="rowi libfile ${x.id === sel.id ? 'on' : ''}" data-libsel="${esc(x.id)}" title="Click to preview, double-click to open. Drag the arrow to your desktop or a folder to copy it there.">${icon(k[1])}<span style="flex:1;min-width:0"><b class="ell">${esc(x.name)}</b><div class="meta">${k[0]} · ${fileSize(x.size || 0)} · ${(e.textByFile || {})[x.id] !== undefined ? '' : ''}<span data-textstate="${esc(x.id)}">${libTextState(e, x)}</span></div></span><span class="dragout" draggable="true" data-dragout="${esc(e.id)}" data-file="${esc(x.id)}" title="Drag to your desktop, a folder or an email to copy this file there">${icon('download')}</span>
           <button class="btn small primary" data-action="libFileView" data-file="${esc(x.id)}">${icon('file')}View</button>
           <span class="menuwrap"><button class="btn small" data-action="moreMenu">${icon('more')}</button><div class="menu hidden">
             <button data-action="libFileOpen" data-file="${esc(x.id)}">${icon('upload')}Open in another app</button>
@@ -1880,7 +1911,7 @@
       case 'libOpen': go('libitem', { libId: act.dataset.lib }); return true;
       case 'libEdit': if (e) libForm(e, false); return true;
       case 'libDone': if (e) { await run(() => keep.libSave({ id: e.id, actDone: true }), '✓ Marked as done'); await refresh(); } return true;
-      case 'libDel': if (e && confirm(`Delete "${e.title}"?\n\nIt goes to Deleted ${e.kind === 'document' ? 'documents' : 'data'} for 30 days, so you can restore it.`)) { const ok = await run(() => keep.libDelete(e.id)); if (ok) { toast('Deleted. You can restore it for 30 days.', 4000); await refresh(); go(libKindPage(e.kind)); } } return true;
+      case 'libDel': if (e) { const ok = await run(() => keep.libDelete(e.id)); if (ok) { toast('Deleted. You can restore it for 30 days.', 4000); await refresh(); go(libKindPage(e.kind)); } } return true;
       case 'libVault': if (e) { const to = !!act.dataset.to; const ok = await run(() => keep.libVault(e.id, to), to ? '✓ Moved into the vault' : '✓ Moved out of the vault'); if (ok) await refresh(); } return true;
       case 'libFileOpen': { const id = e ? e.id : vstate.id; if (id) await run(() => keep.libOpen(id, act.dataset.file)); return true; }
       case 'libFileView': if (e) await libViewOpen(e.id, act.dataset.file); return true;
@@ -2079,7 +2110,15 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       else await libMoveIds(info.ids, to, to.kind === 'document' ? 'Documents' : to.folder ? 'Data › ' + to.folder : 'Data');
     }
   }
+  // dragging a file out of OpenSafe, to the desktop, a folder or an email: Windows does the copying
   document.addEventListener('dragstart', (e) => {
+    const out = e.target.closest && e.target.closest('[data-dragout]');
+    if (!out) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    keep.dragOut(out.dataset.dragout, out.dataset.file || '');
+  }, true);
+  document.addEventListener('dragstart', (e) => {
+    if (e.target.closest && e.target.closest('[data-dragout]')) return;
     const libRow = e.target.closest && e.target.closest('tr[data-lib][draggable]');
     const itemEl = e.target.closest && e.target.closest('[data-open][draggable]');
     if (!libRow && !itemEl) return;
@@ -2111,6 +2150,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.27.0', 'Your own layout, and easier to use', ['<b>Hold and drag</b> sections of the sidebar to reorder them; right-click to hide one. The sidebar is now grouped as Your things, Paperwork, Money and Tools.', '<b>Undo</b> after deleting or changing something (or Ctrl+Z), <b>text size</b> (or Ctrl + and −), and OpenSafe <b>opens where you left off</b>.', 'More depth and gentle <b>animations</b> (Settings to turn them off), and <b>drag files out</b> of Documents and Data to your desktop or an email.']],
     ['2.26.0', 'A bit more colour', ['Each part of OpenSafe has its own colour, in the sidebar, by each page\'s heading and on its cards: the teal stays.', '<b>Notebook tabs</b> on Bills &amp; budget and on each item: each tab is its own colour, and the open one joins the page.', 'Colour in dark mode too, in brighter shades.']],
     ['2.25.0', 'PDF statements and whole folders', ['<b>PDF bank statements</b>, including scanned ones: every row is checked against the statement\'s running balance before it\'s added.', 'Import <b>several statements or a whole folder</b> at once; months already imported (from a CSV or PDF) aren\'t added twice.', '<b>Add a folder…</b> in Documents and Data adds every file in it, each as its own entry. You can also drag a folder in.']],
     ['2.24.0', 'Ways to save', ['A new <b>Ways to save</b> tab in Bills &amp; budget: possible double charges, bank charges, small spending that adds up, categories creeping up, and bills and subscriptions to review, each with what it\'s worth a year.', 'Cancel a subscription and the saving is counted in <b>Savings you\'ve made</b>; turn what you\'d save into a savings goal in one click.']],
@@ -2164,6 +2204,9 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     ['save', 1, 'Ways to save', 'Bills &amp; budget → Ways to save, after importing a few months of statements. Check each finding against your statement: a "double charge" may be two real purchases, and a "fee" may not be one (press It\'s fine or Not a charge).'],
     ['pdfstatement', 1, 'PDF bank statements', 'Bills &amp; budget → Import bank CSV… → Choose files… and pick a PDF statement from Starling, Nationwide or NatWest. The preview should say every row adds up to the printed balance. If it can\'t find the table, or rows don\'t add up, tell me which bank: the reader can be taught its layout.'],
     ['addfolder', 2, 'Add a folder', 'Documents → Add a folder… and choose a folder with a few files and a folder inside it. Each file should become its own document, filed under the folder\'s name.'],
+    ['sidebar', 1, 'Reorder the sidebar', 'Hold the mouse button down on a sidebar section for a moment, then drag it up or down and let go. Close and reopen OpenSafe: the order should stay. Right-click a section to hide it; Settings → Sidebar puts it back.'],
+    ['undo', 1, 'Undo', 'Delete an item: the message at the bottom should have Undo, and pressing it should bring the item straight back. Change a transaction\'s category and press Ctrl+Z.'],
+    ['dragout', 2, 'Drag a file out', 'Documents → drag the arrow at the end of a row onto your desktop. A copy of the file should appear there; the original stays in OpenSafe.'],
     ['kinpack', 1, 'If something happens to me', 'Import & backup → <b>Make the pack…</b>. Tick a document, set a passphrase, save. Double-click the saved file: it should open in your browser, refuse a wrong passphrase, and show everything with the right one. Try opening a document from it, and try it on your phone too.'],
     ['twopc', 3, 'Two PCs (only if you have a second PC)', 'Choose the same OneDrive folder on both under Import & backup → Two PCs. Add an item on one; once OneDrive has copied it (usually a few minutes), it should appear on the other.']
   ];
@@ -2440,13 +2483,14 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- render ----------
   function render() {
     if (!state.snap) return;
+    rememberPage();
     const navView = state.view === 'item' || state.view === 'bin' ? 'items' : state.view === 'libitem' ? libKindPage((libEntry(state.libId) || {}).kind) : state.view === 'case' ? 'docs' : state.view;
     $$('.side [data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === navView));
     const v = $('#view');
     // the page takes its section's colour (the heading mark, card icons, section titles)
     const navBtn = $(`.side [data-nav="${navView}"]`), c = (navBtn && navBtn.dataset.c) || '1';
     v.style.setProperty('--page', `var(--c${c})`); v.style.setProperty('--page-soft', `var(--c${c}s)`);
-    const pageKey = [state.view, state.itemId, state.libId].join('|');
+    const pageKey = [state.view, state.itemId, state.libId, state.view === 'budget' ? state.btab : '', state.view === 'item' ? state.tab : ''].join('|');
     if (pageKey !== state.lastPageKey) { state.lastPageKey = pageKey; v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
     else v.classList.remove('enter');
     const views = { dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, budget: viewBudget };
@@ -2465,6 +2509,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (state.view === 'reports') spendingCard();
     if (state.view === 'trips' && $('#extraForm')) $('#extraForm').onsubmit = async (e) => { e.preventDefault(); const v = e.target.text.value; if (!v.trim()) return; await run(() => keep.addTripExtra(state.tripId, v)); await refresh(); };
     if (state.view === 'settings' && !state.bg) keep.bgGet().then(b => { state.bg = b; if (state.view === 'settings' && $('#bgOn')) { $('#bgOn').checked = b.enabled; $('#weeklyOn').checked = b.weekly !== false; } }).catch(() => {});
+    if (state.view === 'settings' && $('#resumeOn')) $('#resumeOn').onchange = (ev) => { lsSet('resume', ev.target.checked); toast(ev.target.checked ? '✓ OpenSafe will open where you left off' : 'OpenSafe will open on Home', 2500); };
+    if (state.view === 'settings') $$('[data-navshow]').forEach(c => { c.onchange = () => setNavHidden(c.dataset.navshow, !c.checked); });
     if (state.view === 'settings' && $('#weeklyOn')) $('#weeklyOn').onchange = async (ev) => { const on = ev.target.checked; await run(() => keep.summarySet(on), on ? '✓ Monday summary on' : 'Monday summary off'); if (state.bg) state.bg.weekly = on; };
   }
 
@@ -3159,6 +3205,13 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       <div class="card"><h2>${icon('sun')}Appearance</h2>
         <p class="muted">Light or dark colours. "Match Windows" follows your Windows setting.</p>
         <span class="seg">${['system', 'light', 'dark'].map(t => `<button data-action="theme" data-theme="${t}" class="${(state.snap.theme || 'system') === t ? 'on' : ''}">${{ system: 'Match Windows', light: 'Light', dark: 'Dark' }[t]}</button>`).join('')}</span></div>
+      <div class="card"><h2>${icon('search')}Text size and movement</h2>
+        <p class="muted">Make everything bigger or smaller. Ctrl and + or − does the same, and Ctrl and 0 goes back to normal.</p>
+        <span class="seg">${[[0.9, 'Small'], [1, 'Normal'], [1.15, 'Large'], [1.3, 'Extra large']].map(([f, l]) => `<button data-action="zoom" data-f="${f}" class="${Math.abs((state.snap.zoom || 1) - f) < 0.03 ? 'on' : ''}">${l}</button>`).join('')}</span>
+        <div style="border-top:1px solid var(--line2);padding-top:12px;margin-top:14px"><b>Animations</b><p class="muted" style="margin:6px 0 8px">Pages, menus and lists move in gently. Turn them off for a calmer screen; "Match Windows" follows Windows' own "Animation effects" setting.</p>
+        <span class="seg">${[['system', 'Match Windows'], ['on', 'On'], ['off', 'Off']].map(([k, l]) => `<button data-action="motion" data-m="${k}" class="${(lsGet('motion', 'system')) === k ? 'on' : ''}">${l}</button>`).join('')}</span></div>
+        <div style="border-top:1px solid var(--line2);padding-top:12px;margin-top:14px"><label class="switch" style="font-weight:500"><input type="checkbox" id="resumeOn" ${lsGet('resume', true) ? 'checked' : ''}> When OpenSafe opens, go back to the page I was on</label></div></div>
+      ${sidebarCard()}
       <div class="card"><h2>${icon('download')}Updates</h2>
         <p style="margin-top:0">You're running version <b>${esc(state.snap.version)}</b>.</p>
         <p class="muted" id="updMsg">${esc(updText())}</p>
@@ -3430,7 +3483,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'openDoc': await run(() => keep.openAttachment(a.id, act.dataset.file, act.dataset.name)); break;
         case 'newService': serviceForm(a); break;
         case 'editService': if (!e.target.closest('button')) serviceForm(a, a.service.find(s => s.id === act.dataset.sid)); break;
-        case 'rmService': e.stopPropagation(); if (confirm('Delete this service entry?')) { await run(() => keep.deleteService(a.id, act.dataset.sid), 'Deleted'); await refresh(); } break;
+        case 'rmService': e.stopPropagation(); { await run(() => keep.deleteService(a.id, act.dataset.sid), 'Deleted'); await refresh(); } break;
         case 'binRestore': { const r = await run(() => keep.restoreItem(act.dataset.id)); toast(`✓ ${r.name} restored`); await refresh(); break; }
         case 'binPurge': { const ok = await run(() => keep.purgeItem(act.dataset.id)); if (ok) { toast('Deleted for good'); await refresh(); } break; }
         case 'binEmpty': { const n = await run(() => keep.emptyBin()); if (n) { toast(`${n} item${n === 1 ? '' : 's'} deleted for good`); await refresh(); } break; }
@@ -3510,7 +3563,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'polEdit': policyForm((state.snap.data.policies || []).find(p => p.id === act.dataset.pid)); break;
         case 'polRenew': renewForm(state.snap.data.policies.find(x => x.id === act.dataset.pid)); break;
         case 'polAddYear': e.preventDefault(); renewForm(state.snap.data.policies.find(x => x.id === act.dataset.pid), true); break;
-        case 'polHistRm': if (confirm('Delete this year from the premium history?')) { await run(() => keep.removePolicyHistory(act.dataset.pid, act.dataset.hid), 'Deleted'); await refresh(); } break;
+        case 'polHistRm': { await run(() => keep.removePolicyHistory(act.dataset.pid, act.dataset.hid), 'Deleted'); await refresh(); } break;
         case 'polItems': policyItemsForm((state.snap.data.policies || []).find(p => p.id === act.dataset.pid)); break;
         case 'polDel': { const ok = await run(() => keep.deletePolicy(act.dataset.pid)); if (ok) { toast('Policy deleted'); await refresh(); } break; }
         case 'abFolder': { const f = await run(() => keep.chooseBackupFolder()); if (f) { $('#abFolder').value = f; } break; }
@@ -3524,13 +3577,15 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
           await refresh(); break;
         }
         case 'theme': await keep.setTheme(act.dataset.theme); await refresh(); break;
+        case 'zoom': await keep.setZoom(Number(act.dataset.f)); await refresh(); break;
+        case 'motion': lsSet('motion', act.dataset.m); applyMotion(); render(); break;
         case 'claimSel': claimForm([...state.sel]); break;
         case 'labelsSel': labelsForm([...state.sel]); break;
         case 'bulkSel': bulkForm([...state.sel]); break;
         case 'labelOne': labelsForm([a.id]); break;
         case 'pickParts': partsForm(a); break;
         case 'addValuation': valuationForm(a); break;
-        case 'rmValuation': if (confirm('Delete this valuation from the history? The item\'s value now isn\'t changed.')) { await run(() => keep.removeValuation(a.id, act.dataset.vid), 'Deleted'); await refresh(); } break;
+        case 'rmValuation': { await run(() => keep.removeValuation(a.id, act.dataset.vid), 'Deleted'); await refresh(); } break;
         case 'bcLookup': barcodeLookup(a); break;
         case 'bTab': e.preventDefault(); state.btab = act.dataset.t; state.bPick = new Set(); render(); break;
         case 'bMonth': state.bm = shiftMonth(state.bm || nowKey(), Number(act.dataset.n)); state.bPick = new Set(); render(); break;
@@ -3542,6 +3597,9 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'bAskYes': { const q = state.bAsk; state.bAsk = null; const n = await run(() => keep.budgetTxCategory([q.id], q.cat, q.text)); await refresh(); toast(`✓ Rule saved${n > 1 ? `: ${n} transactions now in ${(bcat(q.cat) || {}).name}` : ''}`, 4000); break; }
         case 'bAskNo': state.bAsk = null; render(); break;
         case 'bOpenRegular': state.btab = 'regular'; go('budget'); { const r = bdata().regular.find(x => x.id === act.dataset.id); if (r) regularForm(r); } break;
+        case 'navHide': setNavHidden(act.dataset.key, true); toast(`"${act.dataset.label}" hidden. Settings → Sidebar to show it again.`, 4000); break;
+        case 'navHow': toast('Hold the mouse button down on a section for a moment, then drag it up or down.', 4500); break;
+        case 'navReset': resetNavLayout(); if (state.view === 'settings') render(); toast('✓ Sidebar back to the standard order, everything showing', 3000); break;
         case 'bGoalNew': goalForm(null); break;
         case 'bSettings': e.preventDefault(); budgetSettingsForm(); break;
         case 'bReview': { const a = act.dataset.a; if (a === 'cancel' && !confirm('Have you cancelled it with the company? This takes it out of your plan from today and counts the saving.')) break; await run(() => keep.budgetReview(act.dataset.id, a), a === 'cancel' ? '✓ Taken out of your plan, saving counted' : '✓ Kept'); await refresh(); break; }
@@ -3571,10 +3629,10 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'bRegNew': regularForm(null, act.dataset.kind); break;
         case 'bRegEdit': regularForm(bdata().regular.find(r => r.id === act.dataset.id)); break;
         case 'bSelNone': state.bPick = new Set(); render(); break;
-        case 'bSelDel': { const ids = [...state.bPick]; if (confirm(`Delete ${ids.length} transaction${ids.length === 1 ? '' : 's'}? Importing the same statement again would add ${ids.length === 1 ? 'it' : 'them'} back.`)) { await run(() => keep.budgetTxDelete(ids), 'Deleted'); state.bPick = new Set(); await refresh(); } break; }
+        case 'bSelDel': { const ids = [...state.bPick]; { await run(() => keep.budgetTxDelete(ids), 'Deleted'); state.bPick = new Set(); await refresh(); } break; }
         case 'bSelCase': { const ids = [...state.bPick]; const name = await promptText('Add to a case', 'Case name (leave blank to take them off a case)', '', (state.snap.data.libCases || []).map(c => c.name)); if (name === null || name === undefined) break; await run(() => keep.budgetTxCase(ids, name.trim()), name.trim() ? `✓ Added to ${name.trim()}` : 'Taken off the case'); state.bPick = new Set(); await refresh(); break; }
         case 'bRuleDel': await run(() => keep.budgetRuleDelete(act.dataset.text)); await refresh(); budgetRulesForm(); break;
-        case 'bUndo': { if (!confirm('Take back this import? Every transaction it added is removed.')) break; const n = await run(() => keep.budgetUndo(act.dataset.id)); await refresh(); budgetImportsForm(); toast(`Removed ${n} transaction${n === 1 ? '' : 's'}`); break; }
+        case 'bUndo': { const n = await run(() => keep.budgetUndo(act.dataset.id)); await refresh(); budgetImportsForm(); toast(`Removed ${n} transaction${n === 1 ? '' : 's'}`); break; }
         case 'kinOpen': { const d = await run(() => keep.kinInfo()); if (d) kinForm(d); break; }
         case 'watchChoose': { const st = await run(() => keep.watchChoose(act.dataset.kind)); if (st) toast(`✓ Watching that folder for ${st.kind === 'data' ? 'Data' : 'Documents'}`, 4000); await refresh(); break; }
         case 'watchStop': await run(() => keep.watchStop(), 'Stopped watching the folder'); await refresh(); break;
@@ -3619,7 +3677,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'ctxMove': { const ids = JSON.parse(act.dataset.ids); placePicker(ids.length === 1 ? `Move ${(asset(ids[0]) || {}).name}` : `Move ${ids.length} items`, (loc) => moveItemsTo(ids, loc)); break; }
         case 'ctxDup': { const c = await run(() => keep.duplicateAsset(act.dataset.id), 'Copy made – photos and documents are not copied'); if (c) { await refresh(); go('item', { itemId: c.id, tab: 'overview' }); } break; }
         case 'ctxLabel': { const p = await run(() => keep.labels([act.dataset.id], { copies: 1, skip: 0 })); if (p) toast('✓ Label saved. Print at 100% (no "fit to page").', 5000); break; }
-        case 'ctxDel': { const x = asset(act.dataset.id); if (x && confirm(`Delete "${x.name}"?\n\nIt goes to Deleted items for 30 days.`)) { const ok = await run(() => keep.deleteAsset(x.id)); if (ok) { toast('Moved to Deleted items. You can restore it for 30 days.', 4500); await refresh(); if (state.itemId === x.id) go('items'); } } break; }
+        case 'ctxDel': { const x = asset(act.dataset.id); if (x) { const ok = await run(() => keep.deleteAsset(x.id)); if (ok) { toast('Moved to Deleted items. You can restore it for 30 days.', 4500); await refresh(); if (state.itemId === x.id) go('items'); } } break; }
         case 'ctxLinkDoc': linkDocToItem(act.dataset.id); break;
         case 'goReports': go('reports'); break;
         case 'labelsShown': { const ids = filtered().map(x => x.id); if (!ids.length) { toast('No items shown'); break; } state.sel = new Set(ids); render(); setTimeout(() => { const b = $('[data-action=labelsSel]'); if (b) b.click(); }, 50); break; }
@@ -3630,7 +3688,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'tripEdit': tripForm(state.snap.data.trips.find(t => t.id === state.tripId)); break;
         case 'tripPick': tripPicker(state.snap.data.trips.find(t => t.id === state.tripId)); break;
         case 'tripReset': if (confirm('Untick everything on this list?')) { await run(() => keep.resetTrip(state.tripId)); await refresh(); } break;
-        case 'tripDel': if (confirm('Delete this packing list? The items themselves aren\'t changed.')) { await run(() => keep.deleteTrip(state.tripId), 'Deleted'); state.tripId = null; await refresh(); } break;
+        case 'tripDel': { await run(() => keep.deleteTrip(state.tripId), 'Deleted'); state.tripId = null; await refresh(); } break;
         case 'tripExtraRm': await run(() => keep.removeTripExtra(state.tripId, act.dataset.xid)); await refresh(); break;
         case 'useDateHint': await run(() => keep.saveAsset({ id: a.id, purchaseDate: act.dataset.date }), 'Date bought set'); await refresh(); break;
         case 'dismissDateHint': await run(() => keep.dismissDateHint(a.id)); await refresh(); break;
@@ -3704,6 +3762,13 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   document.addEventListener('keydown', (e) => {
     if (vstate.id && e.key === 'Escape' && $('#modal').classList.contains('hidden')) { e.preventDefault(); libViewClose(); return; }
     if (e.key === 'Escape') { $('#lightbox').classList.add('hidden'); if (!state.rk) closeModal(); }
+    if ((e.ctrlKey || e.metaKey) && ['=', '+', '-', '_', '0'].includes(e.key)) {
+      e.preventDefault();
+      const steps = [0.8, 0.9, 1, 1.15, 1.3, 1.45, 1.6], cur = state.snap.zoom || 1;
+      const next = e.key === '0' ? 1 : e.key === '-' || e.key === '_' ? [...steps].reverse().find(x => x < cur - 0.01) || 0.8 : steps.find(x => x > cur + 0.01) || 1.6;
+      keep.setZoom(next).then(z => { state.snap.zoom = z; toast(`Text size ${Math.round(z * 100)}%`, 1200); if (state.view === 'settings') render(); });
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n' && $('#modal').classList.contains('hidden')) { e.preventDefault(); itemForm(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); if (state.view !== 'items') go('items'); setTimeout(() => $('#q') && $('#q').focus(), 0); }
   });
@@ -3738,12 +3803,120 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (after > before) toast(`📱 New item from your phone: ${state.snap.data.assets[after - 1].name}`, 4000);
   });
   keep.onNav((w) => go(w));
+  keep.onUndo((u) => { state.undo = { id: u.id, label: u.label, at: Date.now() }; setTimeout(() => { if (state.undo && state.undo.id === u.id && $('#toast').classList.contains('hidden')) toast(u.label); }, 300); });
+  // Ctrl+Z undoes the last change (when not typing)
+  document.addEventListener('keydown', async (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || e.shiftKey) return;
+    if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
+    e.preventDefault();
+    try { const label = await keep.undo(); state.undo = null; await refresh(); toast(`↶ Undone: ${label}`); } catch (ex) { toast('⚠ ' + ex.message, 3500); }
+  });
   keep.onSecurity(() => refresh());
   keep.onRecallProgress((p) => { if (state.recallBusy) { state.recallBusy = `${p.n} of ${p.total}`; if (state.view === 'dashboard') render(); } });
   keep.onUpdate((u) => { const was = state.upd && state.upd.state; state.upd = u; renderUpdate(); if (state.view === 'settings' && was !== u.state) render(); });
   keep.updateStatus().then((u) => { state.upd = u; renderUpdate(); });
 
   // Icons in the menu, and the search box at the top of it (searches items as you type).
+  $$('[data-icon]').forEach(el => { el.outerHTML = icon(el.dataset.icon); });
+  // ---------- the sidebar: your own order (hold and drag), and sections you hide ----------
+  // Saved on this PC. Keys are the buttons' data-nav and the headings' data-navh.
+  const navKey = (el) => el.dataset.nav ? 'n:' + el.dataset.nav : 'h:' + el.dataset.navh;
+  const STANDARD_NAV = [...$('#nav').children].map(navKey);
+  function applyNavLayout() {
+    const nav = $('#nav'), L = lsGet('navLayout', null);
+    const els = Object.fromEntries([...nav.children].map(el => [navKey(el), el]));
+    if (L && Array.isArray(L.order)) {
+      const seen = new Set();
+      for (const k of L.order.concat(STANDARD_NAV)) if (els[k] && !seen.has(k)) { seen.add(k); nav.appendChild(els[k]); }
+    }
+    const hidden = new Set((L && L.hidden) || []);
+    for (const [k, el] of Object.entries(els)) el.classList.toggle('navhidden', hidden.has(k));
+    // a heading with nothing showing under it is hidden too
+    let head = null, any = false;
+    const settle = () => { if (head) head.classList.toggle('navempty', !any); };
+    for (const el of nav.children) { if (el.dataset.navh) { settle(); head = el; any = false; } else if (!el.classList.contains('navhidden')) any = true; }
+    settle();
+  }
+  function saveNavLayout(extra) {
+    const L = Object.assign({ order: [], hidden: [] }, lsGet('navLayout', {}), extra || {});
+    L.order = [...$('#nav').children].map(navKey);
+    lsSet('navLayout', L); applyNavLayout();
+  }
+  function setNavHidden(key, hide) {
+    const L = Object.assign({ order: [...$('#nav').children].map(navKey), hidden: [] }, lsGet('navLayout', {}));
+    const h = new Set(L.hidden || []); if (hide) h.add(key); else h.delete(key);
+    if (key === 'n:settings' || key === 'n:dashboard') h.delete(key); // always reachable
+    L.hidden = [...h]; lsSet('navLayout', L); applyNavLayout();
+  }
+  function resetNavLayout() { try { localStorage.removeItem('navLayout'); } catch (_) {} const nav = $('#nav'), els = Object.fromEntries([...nav.children].map(el => [navKey(el), el])); for (const k of STANDARD_NAV) nav.appendChild(els[k]); applyNavLayout(); }
+  // hold for a moment, then drag up or down; let go to drop. A quick click still opens the page.
+  (() => {
+    const nav = $('#nav');
+    let hold = null, drag = null, justDragged = false;
+    nav.addEventListener('pointerdown', (e) => {
+      const el = e.target.closest('#nav > button, #nav > .navh');
+      if (!el || e.button !== 0) return;
+      const sx = e.clientX, sy = e.clientY;
+      hold = { el, sx, sy, t: setTimeout(() => start(el, e.pointerId, sy), 380) };
+    });
+    const start = (el, pid, y) => {
+      hold = null;
+      const r = el.getBoundingClientRect();
+      const ph = document.createElement('div'); ph.className = 'navph'; ph.style.height = r.height + 'px';
+      el.after(ph);
+      el.classList.add('navlift'); el.style.width = r.width + 'px'; el.style.top = r.top + 'px'; el.style.left = r.left + 'px';
+      // it stays in the sidebar (so it keeps its look), lifted above the others
+      drag = { el, ph, dy: y - r.top };
+      try { el.setPointerCapture(pid); } catch (_) {}
+      document.body.classList.add('navdragging');
+    };
+    window.addEventListener('pointermove', (e) => {
+      if (hold && Math.hypot(e.clientX - hold.sx, e.clientY - hold.sy) > 6) { clearTimeout(hold.t); hold = null; }
+      if (!drag) return;
+      e.preventDefault();
+      drag.el.style.top = (e.clientY - drag.dy) + 'px';
+      const sibs = [...nav.children].filter(c => c !== drag.ph && c !== drag.el && !c.classList.contains('navhidden') && !c.classList.contains('navempty'));
+      const after = sibs.find(c => { const b = c.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; });
+      if (after) nav.insertBefore(drag.ph, after); else nav.appendChild(drag.ph);
+      // scroll the sidebar when dragging near its edges
+      const nb = nav.getBoundingClientRect(); if (e.clientY < nb.top + 24) nav.scrollTop -= 8; else if (e.clientY > nb.bottom - 24) nav.scrollTop += 8;
+    }, { passive: false });
+    const finish = () => {
+      if (hold) { clearTimeout(hold.t); hold = null; }
+      if (!drag) return;
+      const { el, ph } = drag; drag = null;
+      el.classList.remove('navlift'); el.style.width = el.style.top = el.style.left = '';
+      ph.replaceWith(el);
+      el.classList.add('navdropped'); setTimeout(() => el.classList.remove('navdropped'), 400);
+      document.body.classList.remove('navdragging');
+      justDragged = true; setTimeout(() => { justDragged = false; }, 50);
+      saveNavLayout();
+      toast('✓ Sidebar order saved. Right-click a section to hide it; Settings → Sidebar to put it back.', 3500);
+    };
+    window.addEventListener('pointerup', finish); window.addEventListener('pointercancel', finish);
+    nav.addEventListener('click', (e) => { if (justDragged) { e.stopPropagation(); e.preventDefault(); } }, true);
+    nav.addEventListener('contextmenu', (e) => {
+      const el = e.target.closest('#nav > button, #nav > .navh'); if (!el) return;
+      e.preventDefault(); e.stopPropagation();
+      const key = navKey(el), label = el.textContent.trim();
+      contextMenu(e.clientX, e.clientY, [
+        key !== 'n:dashboard' && el.dataset.nav && { label: `Hide "${label}" from the sidebar`, icon: 'more', action: 'navHide', data: { key, label } },
+        { label: 'Change the order: hold a section, then drag it', icon: 'chevron', action: 'navHow' },
+        { label: 'Back to the standard order', icon: 'back', action: 'navReset' }]);
+    });
+  })();
+  /** Settings card: show or hide each section; standard order. */
+  function sidebarCard() {
+    const L = lsGet('navLayout', {}), hidden = new Set(L.hidden || []);
+    const btns = [...$('#nav').querySelectorAll(':scope > button')];
+    return `<div class="card tile" id="sidebarCard"><h2>${icon('more')}Sidebar</h2>
+      <p class="muted">Untick what you don't use. To change the order, hold a section in the sidebar for a moment, then drag it.</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 14px">${btns.map(b => { const k = navKey(b); return `<label class="switch"><input type="checkbox" data-navshow="${esc(k)}" ${hidden.has(k) ? '' : 'checked'} ${k === 'n:dashboard' ? 'disabled' : ''}> ${esc(b.textContent.trim())}</label>`; }).join('')}</div>
+      <div class="acts" style="margin-top:10px"><button class="btn" data-action="navReset">${icon('back')}Standard order, show everything</button></div></div>`;
+  }
+
+  applyNavLayout();
+
   $$('[data-icon]').forEach(el => { el.outerHTML = icon(el.dataset.icon); });
   // The search box at the top of the menu searches everything: items (and the words in their receipts and
   // manuals), Documents and Data, as you type.

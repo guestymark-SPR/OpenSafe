@@ -26,6 +26,8 @@ if (process.platform === 'win32') app.setAppUserModelId('com.guestymark.opensafe
 
 // Optional override for testing: OPENSAFE_DATA_DIR
 const DATA_DIR = process.env.OPENSAFE_DATA_DIR || path.join(app.getPath('userData'), 'data');
+// tests: each run also gets its own window storage (sidebar order, last page), so one test can't affect the next
+if (process.env.OPENSAFE_DATA_DIR) app.setPath('userData', path.join(path.dirname(path.resolve(DATA_DIR)), 'window-storage'));
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'keep', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
@@ -85,7 +87,8 @@ function budgetNow() {
   const rates = store.data.settings.depreciation || {};
   const belongings = b.settings.belongings ? store.allAssets().filter(a => !['Sold', 'Disposed', 'Lost / Stolen', 'Given back', 'Borrowed'].includes(a.status)).reduce((t, a) => t + Math.round(valueNow(a, rates) * 100), 0) : 0;
   const nw = B.netWorth({ accounts, other: b.other, belongings, debts: b.debts });
-  if (accounts.length || b.other.length || b.debts.length) { try { store.recordNetWorth(today.slice(0, 7), nw); } catch (_) {} }
+  // the monthly note isn't a change of yours, so it doesn't stop an Undo
+  if (accounts.length || b.other.length || b.debts.length) { const s0 = saveSeq; try { store.recordNetWorth(today.slice(0, 7), nw); } catch (_) {} if (lastUndo && lastUndo.after === s0) lastUndo.after = saveSeq; }
   const debts = B.debtPlan(b.debts, { extra: b.settings.debtExtra, order: b.settings.debtOrder, start: B.nextKey(today.slice(0, 7)) });
   // alerts: limits, the forecast, unusual payments, price rises in the last 30 days
   const s = months[nowKey], car = carried[nowKey] || {};
@@ -316,6 +319,44 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(init);
 }
 
+// ---- Undo: the last change that can be undone, for a minute, as long as nothing else has changed since ----
+// Only changes to OpenSafe's own records: deleting items and documents moves them to the bin (their files stay),
+// so putting the records back is enough. Anything that removes a file from disk isn't offered.
+const UNDOABLE = {
+  'asset:delete': 'Item deleted', 'asset:deleteMany': (ids) => `${(ids || []).length} items deleted`, 'asset:bulk': (ids) => `${(ids || []).length} item${(ids || []).length === 1 ? '' : 's'} changed`,
+  'lib:delete': 'Deleted', 'lib:move': 'Moved', 'lib:renameCase': 'Case renamed', 'lib:markRemove': 'Highlight removed',
+  'trip:delete': 'Packing list deleted', 'policy:delete': 'Policy deleted', 'complaint:delete': 'Complaint deleted', 'policy:historyRemove': 'Premium year deleted', 'service:delete': 'Service entry deleted', 'value:remove': 'Valuation removed',
+  'budget:txCategory': 'Category changed', 'budget:txDelete': 'Transactions deleted', 'budget:txCase': 'Case changed', 'budget:txSplits': 'Split changed', 'budget:txGoal': 'Goal changed',
+  'budget:review': (id, a) => a === 'cancel' ? 'Bill marked cancelled' : 'Bill kept', 'budget:regularDelete': 'Bill deleted', 'budget:goalDelete': 'Goal deleted', 'budget:debtDelete': 'Debt deleted',
+  'budget:otherDelete': 'Deleted', 'budget:categories': 'Categories changed', 'budget:ruleDelete': 'Rule deleted', 'budget:undo': 'Import taken back', 'budget:dismiss': 'Hidden', 'budget:ignoreFound': 'Hidden',
+  'budget:savingMadeRemove': 'Removed', 'budget:goalMoneyRemove': 'Removed'
+};
+let saveSeq = 0, lastUndo = null;
+function undoPoint() {
+  return { data: JSON.stringify(store.data), vault: store.vault ? JSON.stringify(store.vault) : null, seq: saveSeq };
+}
+function offerUndo(before, label) {
+  if (saveSeq === before.seq) return; // nothing changed
+  lastUndo = Object.assign(before, { label, at: Date.now(), after: saveSeq, id: crypto.randomBytes(6).toString('hex') });
+  if (win && !win.isDestroyed()) win.webContents.send('undo:offer', { id: lastUndo.id, label });
+}
+function doUndo() {
+  const u = lastUndo; lastUndo = null;
+  if (!u) throw new Error('There\'s nothing to undo.');
+  if (Date.now() - u.at > 60000) throw new Error('It\'s too late to undo that (it\'s only possible for a minute).');
+  if (saveSeq !== u.after) throw new Error('Something else has changed since, so it can\'t be undone safely.');
+  store.data = JSON.parse(u.data);
+  if (u.vault && store.vault) store.vault = JSON.parse(u.vault);
+  store.save();
+  notifyChanged();
+  return u.label;
+}
+
+// temporary copies made for dragging files out; removed when OpenSafe closes and at the next start
+function dragTempRoot() { return path.join(app.getPath('temp'), 'OpenSafe drag-out'); }
+function clearDragTemp() { try { fs.rmSync(dragTempRoot(), { recursive: true, force: true }); } catch (_) {} }
+app.on('will-quit', clearDragTemp);
+app.whenReady().then(clearDragTemp);
 function notifyChanged() {
   if (win && !win.isDestroyed()) win.webContents.send('data:changed');
 }
@@ -342,7 +383,7 @@ async function init() {
   applyTheme();
   store = new Store(DATA_DIR);
   sync = new Sync(store);
-  store.onSave = () => { if (sync.noteSaved()) scheduleSyncPush(); };
+  store.onSave = () => { saveSeq++; if (sync.noteSaved()) scheduleSyncPush(); };
   let startPlan = null;
   try { startPlan = syncFiles(); } catch (e) { sync.setError(e.message); } // before anything is read, so OpenSafe opens the newest copy
   if (!store.isEncrypted()) { store.load(); sync.afterLoad(); } // with protection on, data is read after the password
@@ -643,6 +684,7 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.once('ready-to-show', () => win.show());
+  win.webContents.on('did-finish-load', () => { const z = readPrefs().zoom; if (z && z !== 1) win.webContents.setZoomFactor(z); });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.on('closed', () => { win = null; });
 }
@@ -686,6 +728,7 @@ function snapshot() {
     watch,
     security: store.securityState(),
     theme: readPrefs().theme || 'system',
+    zoom: readPrefs().zoom || 1,
     summary: store.summary(),
     reminders: store.reminders(),
     lists: { statuses: STATUSES, conditions: CONDITIONS, docTypes: DOC_TYPES, policyTypes: POLICY_TYPES, libraryTypes: LIBRARY_DOC_TYPES, libraryFolders: store.libraryFolders() },
@@ -734,7 +777,36 @@ function addFilesFromPaths(assetId, kind, docType, paths) {
 
 function registerIpc() {
   const h = (ch, fn) => ipcMain.handle(ch, async (_e, ...args) => {
-    try { const value = await fn(...args); if (bgEnabled() && !/^(data:get|update:|phone:status|spending:)/.test(ch)) scheduleSoon(); return { ok: true, value }; } catch (e) { return { ok: false, error: e.message, code: e.code }; }
+    const label = UNDOABLE[ch] && store.data ? (typeof UNDOABLE[ch] === 'function' ? UNDOABLE[ch](...args) : UNDOABLE[ch]) : null;
+    const before = label ? undoPoint() : null;
+    try {
+      const value = await fn(...args);
+      if (before) offerUndo(before, label);
+      if (bgEnabled() && !/^(data:get|update:|phone:status|spending:)/.test(ch)) scheduleSoon();
+      return { ok: true, value };
+    } catch (e) { return { ok: false, error: e.message, code: e.code }; }
+  });
+  h('undo:do', () => doUndo());
+  // dragging a Documents or Data file out to Windows: a temporary copy is handed to Windows to copy
+  ipcMain.on('drag:out', (event, entryId, fileId) => {
+    try {
+      const e = store.libraryView().find(x => x.id === entryId);
+      if (!e) return;
+      const files = fileId ? e.files.filter(f => f.id === fileId) : e.files;
+      if (!files.length) return;
+      const dir = path.join(dragTempRoot(), crypto.randomBytes(6).toString('hex'));
+      fs.mkdirSync(dir, { recursive: true });
+      const used = new Set(), paths = [];
+      for (const f of files.slice(0, 50)) {
+        const { name, buffer } = store.readLibraryFile(e.id, f.id);
+        let n = String(name || 'file').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 150) || 'file';
+        if (used.has(n.toLowerCase())) { const ext = path.extname(n); n = path.basename(n, ext) + ' (' + (paths.length + 1) + ')' + ext; }
+        used.add(n.toLowerCase());
+        const p = path.join(dir, n); fs.writeFileSync(p, buffer); paths.push(p);
+      }
+      if (process.env.OPENSAFE_TEST_NO_OS_DRAG) return; // tests: there's no real mouse held down for Windows to follow
+      event.sender.startDrag({ files: paths, file: paths[0], icon: nativeImage.createFromPath(path.join(__dirname, 'renderer', 'icon.png')).resize({ width: 32, height: 32 }) });
+    } catch (err) { if (win && !win.isDestroyed()) win.webContents.send('toast', 'That file couldn\'t be dragged out: ' + err.message); }
   });
   h('policy:renew', (id, v) => store.renewPolicy(String(id), v || {}));
   h('policy:history', (id, v) => store.addPolicyHistory(String(id), v || {}));
@@ -1316,6 +1388,8 @@ function registerIpc() {
   });
   h('autobackup:set', (patch) => store.setAutoBackup(patch || {}));
   h('autobackup:runNow', () => { const r = store.runAutoBackup(); if (!r.ok) throw new Error(r.error); return r.dest; });
+  // text size: the whole window scaled, remembered on this PC
+  h('ui:zoom', (f) => { const z = Math.max(0.8, Math.min(1.6, Number(f) || 1)); const p = readPrefs(); p.zoom = Math.round(z * 100) / 100; writePrefs(p); if (win && !win.isDestroyed()) win.webContents.setZoomFactor(p.zoom); return p.zoom; });
   h('theme:set', (t) => { const p = readPrefs(); p.theme = ['light', 'dark', 'system'].includes(t) ? t : 'system'; writePrefs(p); applyTheme(); return p.theme; });
 
   // ---- security ----
@@ -1348,17 +1422,8 @@ function registerIpc() {
 
   h('data:get', () => snapshot());
   h('asset:save', (a) => store.saveAsset(a));
-  h('asset:delete', async (id) => {
-    const a = store.getAsset(id);
-    if (!a) return false;
-    const r = await dialog.showMessageBox(win, {
-      type: 'warning', buttons: ['Delete', 'Cancel'], defaultId: 1, cancelId: 1,
-      title: 'Delete item', message: `Delete "${a.name}"?`,
-      detail: `It goes to Deleted items with its ${a.photos.length} photo(s) and ${a.documents.length} document(s). You can restore it from there for 30 days, after which it's deleted for good.`
-    });
-    if (r.response !== 0) return false;
-    return store.deleteAsset(id);
-  });
+  // one item: no "are you sure" any more; it goes to Deleted items, and Undo (or Ctrl+Z) brings it straight back
+  h('asset:delete', (id) => store.getAsset(id) ? store.deleteAsset(id) : false);
   h('asset:duplicate', (id) => store.duplicateAsset(id));
   // Spreadsheet import: pick a CSV, show its columns with a suggested mapping, then import.
   let pendingCsv = null;

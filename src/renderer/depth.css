@@ -1,0 +1,91 @@
+/* OpenSafe 2.27: more depth and movement. Loaded last. Movement only when body has .anim
+   (Settings → Text size and movement; "Match Windows" follows Windows' Animation effects). */
+
+/* ---------- depth ---------- */
+:root{
+  --lift:0 1px 0 rgba(255,255,255,.7) inset,0 1px 2px rgba(16,32,30,.07),0 6px 18px rgba(16,32,30,.07);
+  --lift-hover:0 1px 0 rgba(255,255,255,.7) inset,0 4px 10px rgba(16,32,30,.08),0 16px 34px rgba(16,32,30,.12);
+}
+@media (prefers-color-scheme: dark){:root{
+  --lift:0 1px 0 rgba(255,255,255,.04) inset,0 1px 2px rgba(0,0,0,.4),0 8px 22px rgba(0,0,0,.35);
+  --lift-hover:0 1px 0 rgba(255,255,255,.05) inset,0 6px 14px rgba(0,0,0,.45),0 18px 40px rgba(0,0,0,.45);
+}}
+/* the page: a soft wash of the section's colour at the top, so pages aren't one flat grey */
+.mainwrap{background:radial-gradient(1200px 260px at 30% -60px,color-mix(in srgb,var(--page,var(--c1)) 9%,transparent),transparent 70%),var(--bg)}
+#view{background:transparent}
+/* cards sit up off the page */
+.card{box-shadow:var(--lift);background:linear-gradient(180deg,color-mix(in srgb,var(--surface) 100%,#fff 0%),color-mix(in srgb,var(--surface) 97%,var(--bg)))}
+.card.stat,.bstats .tile{background:linear-gradient(180deg,var(--surface) 55%,color-mix(in srgb,var(--surface) 92%,var(--bg)))}
+table.list{box-shadow:var(--lift)}
+.card table.list{box-shadow:none}
+/* buttons: a light top edge and a soft shadow underneath; pressed ones sink */
+.btn{box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 1px 2px rgba(16,32,30,.08)}
+.btn:active:not(:disabled){transform:translateY(1px) scale(.985);box-shadow:0 1px 1px rgba(16,32,30,.12) inset}
+.btn.primary{box-shadow:0 1px 0 rgba(255,255,255,.22) inset,0 2px 6px color-mix(in srgb,var(--accent) 35%,transparent)}
+/* the open tab stands up a little */
+.tabs button.on{box-shadow:inset 0 4px 0 var(--tab),0 -4px 10px -6px color-mix(in srgb,var(--tab) 60%,transparent)}
+/* the sidebar: a faint light edge and a glow on the open section */
+.side{box-shadow:inset -1px 0 0 var(--side-line),4px 0 18px rgba(0,0,0,.12)}
+nav button.on[data-c]{box-shadow:0 0 0 1px color-mix(in srgb,var(--cb) 25%,transparent) inset}
+/* hidden sections, and dragging to reorder */
+#nav > .navhidden,#nav > .navempty{display:none}
+.navlift{position:fixed;z-index:80;pointer-events:none;background:color-mix(in srgb,var(--side) 70%,#2a5a54)!important;color:#fff!important;border-radius:9px;
+  box-shadow:0 14px 30px rgba(0,0,0,.4),0 0 0 1px rgba(255,255,255,.12) inset;transform:scale(1.04) rotate(-.6deg);transition:transform .12s}
+.navph{border:1.5px dashed rgba(255,255,255,.28);border-radius:8px;margin:1px 0;background:rgba(255,255,255,.04)}
+body.navdragging,body.navdragging *{cursor:grabbing!important;user-select:none}
+.navdropped{animation:nav-drop .38s var(--ease-out)}
+@keyframes nav-drop{0%{background:rgba(255,255,255,.16)}100%{background:transparent}}
+.navh{cursor:default}
+
+/* ---------- movement (only with .anim) ---------- */
+body.anim #view.enter > *{animation:rise .32s var(--ease-out) both}
+body.anim #view.enter > *:nth-child(2){animation-delay:.03s}body.anim #view.enter > *:nth-child(3){animation-delay:.06s}
+body.anim #view.enter > *:nth-child(4){animation-delay:.09s}body.anim #view.enter > *:nth-child(5){animation-delay:.12s}
+body.anim #view.enter > *:nth-child(n+6){animation-delay:.15s}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+/* figure tiles pop in one after another */
+body.anim #view.enter .card.stat,body.anim #view.enter .bstats .tile{animation:pop .4s var(--ease-out) both}
+body.anim #view.enter .card.stat:nth-child(2),body.anim #view.enter .bstats .tile:nth-child(2){animation-delay:.05s}
+body.anim #view.enter .card.stat:nth-child(3),body.anim #view.enter .bstats .tile:nth-child(3){animation-delay:.1s}
+body.anim #view.enter .card.stat:nth-child(4),body.anim #view.enter .bstats .tile:nth-child(4){animation-delay:.15s}
+@keyframes pop{from{opacity:0;transform:translateY(6px) scale(.97)}to{opacity:1;transform:none}}
+/* bars and meters fill up */
+body.anim #view.enter .bmeter span,body.anim #view.enter .bars .fill{animation:fill .7s var(--ease-out) .1s both;transform-origin:left}
+@keyframes fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+body.anim #view.enter .viz svg path,body.anim #view.enter .viz svg rect:not(.vhit){animation:grow .55s var(--ease-out) both;transform-box:fill-box;transform-origin:bottom}
+@keyframes grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+body.anim #view.enter .viz .vline{stroke-dasharray:2400;animation:draw 1s var(--ease-out) both}
+@keyframes draw{from{stroke-dashoffset:2400}to{stroke-dashoffset:0}}
+/* list rows slide in (the first few) */
+body.anim #view.enter table.list tbody tr:nth-child(-n+12){animation:rowin .3s var(--ease-out) both}
+body.anim #view.enter table.list tbody tr:nth-child(2){animation-delay:.02s}body.anim #view.enter table.list tbody tr:nth-child(3){animation-delay:.04s}
+body.anim #view.enter table.list tbody tr:nth-child(4){animation-delay:.06s}body.anim #view.enter table.list tbody tr:nth-child(5){animation-delay:.08s}
+body.anim #view.enter table.list tbody tr:nth-child(n+6){animation-delay:.1s}
+@keyframes rowin{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
+/* hover: cards and clickable rows lift */
+body.anim .card.stat,body.anim .bstats .tile,body.anim .goal,body.anim .icard,body.anim .dash .card{transition:transform .18s var(--ease),box-shadow .18s var(--ease)}
+body.anim .card.stat:hover,body.anim .bstats .tile:hover,body.anim .goal:hover,body.anim .dash .card:hover{transform:translateY(-2px);box-shadow:var(--lift-hover)}
+body.anim table.list tbody tr[data-action],body.anim table.list tbody tr[data-open],body.anim table.list tbody tr[data-lib]{transition:background .15s,transform .15s var(--ease)}
+body.anim table.list tbody tr[data-action]:hover,body.anim table.list tbody tr[data-open]:hover,body.anim table.list tbody tr[data-lib]:hover{transform:translateX(2px)}
+body.anim nav button:hover:not(.on){transform:translateX(2px)}
+body.anim .tabs button{transition:opacity .15s,transform .15s var(--ease),padding .15s var(--ease)}
+/* the toast springs up; Undo gets a countdown bar */
+body.anim .toast:not(.hidden){animation:toast-in .35s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes toast-in{from{opacity:0;transform:translate(-50%,14px) scale(.96)}to{opacity:1;transform:translate(-50%,0)}}
+.toast .undo{margin-left:12px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3);color:inherit;border-radius:7px;padding:3px 10px;font-weight:650;cursor:pointer;font:inherit}
+.toast .undo:hover{background:rgba(255,255,255,.26)}
+.toast .ubar{position:absolute;left:10px;right:10px;bottom:4px;height:2px;border-radius:2px;background:rgba(255,255,255,.35);transform-origin:left;animation:ubar linear both}
+@keyframes ubar{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+/* switches and checkboxes */
+body.anim input[type=checkbox]{transition:transform .12s}
+body.anim input[type=checkbox]:active{transform:scale(.88)}
+@media print{.mainwrap{background:none}.card{box-shadow:none;background:#fff}}
+body:not(.anim) main.enter > *{animation:none}
+.toast .undo{background:color-mix(in srgb,currentColor 14%,transparent);border-color:color-mix(in srgb,currentColor 32%,transparent)}
+.toast .ubar{background:color-mix(in srgb,currentColor 40%,transparent)}
+/* drag a file out to Windows */
+.dragout{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;color:var(--muted);cursor:grab;vertical-align:middle;margin-left:4px;opacity:.55;transition:opacity .15s,background .15s,color .15s}
+.dragout svg{width:15px;height:15px;transform:rotate(-90deg)}
+tr:hover .dragout,.libfile:hover .dragout,.dragout:focus{opacity:1}
+.dragout:hover{background:color-mix(in srgb,var(--page,var(--accent)) 14%,transparent);color:var(--page,var(--accent))}
+.dragout:active{cursor:grabbing}

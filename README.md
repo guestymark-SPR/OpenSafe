@@ -129,6 +129,12 @@ Emails, Word files and saved web pages are shown with scripts switched off. Use 
 
 **Filters:** besides Type (or Folder) and Sort, Documents and Data can be filtered by **From / to**, **Tag**, **Case** and **Sent** (sent by me, or waiting for a reply). Each filter appears once there's something to choose.
 
+**Your sidebar:** sections are grouped as Your things, Paperwork, Money and Tools. To change the order, hold a section down for a moment, then drag it up or down (between groups too). Right-click a section to hide it; **Settings → Sidebar** shows hidden ones again or puts everything back to the standard order. These are kept on this PC.
+
+**Easier to use:** **Settings → Text size and movement**: four text sizes (Ctrl and + or − does the same, Ctrl and 0 goes back to normal); animations on, off, or matching Windows' Animation effects; and whether OpenSafe opens on the page you were on (each list also remembers its sort and filters). After deleting or changing something (an item, a document, a category, a bill, a goal), the message at the bottom has **Undo** for 10 seconds, and **Ctrl+Z** undoes the last change for up to a minute, as long as nothing else has changed since. Changes that remove a file from your PC can't be undone this way, so those still ask first.
+
+**Drag files out:** in Documents and Data, drag the arrow at the end of a row (or beside a file in an entry) to your desktop, a folder or an email to copy the file there. Windows does the copying from a temporary copy that's removed when OpenSafe closes.
+
 **Add a folder:** in Documents or Data, **Add a folder…** (or drag a folder in) adds every file in it and in the folders inside it, each as its own entry, with the folder names kept. Your files stay where they are. Files already in OpenSafe, and the same file twice in the folder, are left out; Windows' hidden files (Thumbs.db, desktop.ini, Office's ~$ files) are skipped. Up to 1,000 files at a time.
 
 **Watch a folder:** **Import & backup → Watch a folder** takes anything saved into a folder you choose (your scanner's folder, or one you save emails and downloads into) and adds it to Documents (each file its own document) or Data, once the file has finished saving. Each file is then moved into an **Added to OpenSafe** folder inside it; a file that's already kept is just moved. Temporary files (such as unfinished downloads) are left alone, and while OpenSafe is locked or closed, files wait. The folder is set per PC.

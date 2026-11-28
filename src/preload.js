@@ -137,6 +137,7 @@ contextBridge.exposeInMainWorld('keep', {
   orderRead: (id) => call('order:read', id),
   orderMake: (id, p) => call('order:make', id, p),
   kinInfo: () => call('kin:info'),
+  setZoom: (f) => call('ui:zoom', f),
   budgetBanks: () => call('budget:banks'),
   budgetRead: (bank, mode) => call('budget:read', bank, mode),
   budgetPdfPassword: (token, pw) => call('budget:pdfPassword', token, pw),
@@ -206,5 +207,8 @@ contextBridge.exposeInMainWorld('keep', {
   openLink: (url) => call('lib:openLink', url),
   libPdfPage: (id, fileId, n, width) => call('lib:pdfPage', id, fileId, n, width),
   libMailAttachment: (id, fileId, index, how) => call('lib:mailAttachment', id, fileId, index, how),
-  onNav: (fn) => ipcRenderer.on('nav', (_e, where) => fn(where))
+  onNav: (fn) => ipcRenderer.on('nav', (_e, where) => fn(where)),
+  onUndo: (fn) => ipcRenderer.on('undo:offer', (_e, u) => fn(u)),
+  undo: () => call('undo:do'),
+  dragOut: (entryId, fileId) => ipcRenderer.send('drag:out', String(entryId), String(fileId || ''))
 });

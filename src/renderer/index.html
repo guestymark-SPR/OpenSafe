@@ -5,6 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' keep: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="premium.css">
+<link rel="stylesheet" href="depth.css">
 <title>OpenSafe</title>
 </head>
 <body>
@@ -14,17 +15,18 @@
   <nav id="nav">
     <button data-nav="dashboard" data-c="1"><span data-icon="home"></span>Home</button>
     <button data-nav="reminders" data-c="7"><span data-icon="bell"></span>Reminders <b id="remBadge" class="badge hidden"></b></button>
-    <div class="navh">Inventory</div>
+    <div class="navh" data-navh="things">Your things</div>
     <button data-nav="items" data-c="2"><span data-icon="box"></span>Items</button>
-    <button data-nav="docs" data-c="5"><span data-icon="letter"></span>Documents</button>
-    <button data-nav="files" data-c="8"><span data-icon="folder"></span>Data</button>
     <button data-nav="places" data-c="6"><span data-icon="pin"></span>Places</button>
     <button data-nav="trips" data-c="4"><span data-icon="bag"></span>Packing lists</button>
-    <div class="navh">Protection</div>
-    <button data-nav="budget" data-c="3"><span data-icon="pound"></span>Bills &amp; budget</button>
+    <div class="navh" data-navh="paperwork">Paperwork</div>
+    <button data-nav="docs" data-c="5"><span data-icon="letter"></span>Documents</button>
+    <button data-nav="files" data-c="8"><span data-icon="folder"></span>Data</button>
     <button data-nav="policies" data-c="1"><span data-icon="shield"></span>Insurance</button>
     <button data-nav="vault" data-c="5" id="vaultNav"><span data-icon="lock"></span>Vault <b id="vaultState" class="vstate"></b></button>
-    <div class="navh">Tools</div>
+    <div class="navh" data-navh="money">Money</div>
+    <button data-nav="budget" data-c="3"><span data-icon="pound"></span>Bills &amp; budget</button>
+    <div class="navh" data-navh="tools">Tools</div>
     <button data-nav="reports" data-c="8"><span data-icon="printer"></span>Reports &amp; printing</button>
     <button data-nav="phone" data-c="2"><span data-icon="phone"></span>Phone app</button>
     <button data-nav="data" data-c="6"><span data-icon="database"></span>Import &amp; backup</button>
