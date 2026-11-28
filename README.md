@@ -84,7 +84,7 @@ On an item's page, **Edit** and **Log service** are always shown; less-used acti
 - **Read a serial number from a photo:** **Read label** on a photo of a rating plate, sticker or box reads the serial and model number on this PC (nothing is uploaded) and lets you copy them into the item.
 - **Insurance premium history:** **Renewed…** on a policy keeps last year's insurer, premium and excess, and shows the change each year. Earlier years can be added from old paperwork.
 - **Date bought from photos:** for items with no date bought, OpenSafe suggests the date the first photo was taken (from the photo's own data). Capture reads it before shrinking a photo, so phone photos work too.
-- **Packing lists:** **Packing lists** on the PC: make a list for a trip from your items plus other things to take (sun cream, passport), and tick them off as packed and back home. On the phone (load a new inventory file), **Items → Packing lists** shows the list in Packing and Coming home modes; tap to tick, or scan item labels. Ticks made on the phone stay on the phone.
+- **Packing lists:** **Packing lists** on the PC: make a list for a trip from your items plus other things to take (sun cream, passport), and tick them off as packed and back home. On the phone (load a new inventory file), **Items → Packing lists** shows the list in Packing and Coming home modes; tap to tick, or scan item labels. Ticks made on the phone go back to the PC with your next **Send to PC** (OpenSafe 2.31 or later).
 - **Sell an item:** **More → Sell…** on an item's page drafts an advert title and description from its details (brand, model, condition, when and where bought, parts in the set, receipt and manual), and saves its photos to a folder for uploading. It never includes your notes, serial number or price paid.
 - **Insurance claim pack:** select items, or use **More → Insurance claim pack…** on an item, to get one PDF for your insurer. It has a cover page with the incident details and totals, then every photo, serial numbers, purchase details and receipt photos for each item. Receipt PDFs are added at the end.
 - **Receipt reading:** click **Read receipt** on a receipt photo to fill in the shop, date and price paid. It uses Tesseract OCR and runs offline on your PC, so nothing is uploaded.
@@ -187,6 +187,7 @@ Emails, Word files and saved web pages are shown with scripts switched off. Use 
 - **Ways to save**: looks through your imported statements (the last 90 days) for money you could save, each with what it's worth a year: possible **double charges** (the same amount to the same place within a day, £10 or more), **bank charges and interest**, **small spending that adds up** (places you pay 6 or more times, £15 or less a time), **categories going up** (last 3 months against the 3 before, with a one-click limit), and **bills and subscriptions to review**, price rises first. "I've cancelled it" (after you've cancelled with the company) takes the bill out of your plan and counts the saving; "Keep" hides it for six months. It also shows how much was left over each month, and turns a saving into a savings goal. It uses only your own statements, not other companies' prices.
 - A bill with a **contract end** date gives a reminder four weeks before ("Look for a better deal") as well as on the day.
 - **Cases**: tick transactions and **Add to a case…**; the case page then shows the money in and out on it.
+- **Receipts from your phone**: receipts photographed with **Spending receipt** in OpenSafe Capture arrive with your next import from the phone. Each picture goes into **Data → Receipts**. A **cash** receipt becomes a transaction in a **Cash** account, with its category and note. A **card** receipt is matched to the payment with the same amount from a day before to 4 days after the receipt's date, either straight away if that statement is already imported, or when you import it. The transaction then shows **Receipt**, which opens the picture. If two payments of the same amount fall in that window, it takes the one nearest the receipt's date, so check it. If you also count cash machine withdrawals as spending, cash receipts count that money twice: put withdrawals in **Transfers** to count only the receipts.
 
 **Same file twice:** adding a file that's already kept (exactly the same file, in Documents or Data, or in the vault while it's unlocked) asks first: **Skip those** or **Add anyway**.
 
@@ -246,8 +247,8 @@ OpenSafe Capture is a small app for your phone or tablet that works offline. You
 
 The bar along the bottom has four sections and the **+** button:
 
-- **Home:** good morning/evening, a tile for what's waiting to send and one for your inventory, quick buttons (scan a label, scan a letter, scan a room, photograph an item), and everything on this phone (new items, scanned documents, changes from scanning labels).
-- **Scan:** scan an item's label, stock check, scan a document, scan a room.
+- **Home:** good morning/evening, a tile for what's waiting to send and one for your inventory, **Coming up** (what's due in the next 30 days), quick buttons (scan a label, scan a letter, spending receipt, photograph an item), and everything on this phone (new items, scanned documents, spending receipts, changes from scanning labels).
+- **Scan:** scan an item's label, stock check, scan a document, scan a room, spending receipt, log a service.
 - **Items:** your inventory from the PC (read-only), with search, the grab list, packing lists and documents.
 - **Send:** what's waiting, **Send to PC**, how it gets there, and **Send everything again**.
 
@@ -302,6 +303,28 @@ What it can't do:
 - If there are several of the same thing, it counts the most it saw at once. Panning past three chairs one at a time may give one chair; check the list.
 
 How it works: it uses Google's free [MediaPipe](https://developers.google.com/edge/mediapipe/solutions/vision/object_detector) object detector (Apache-2.0, in `mobile/detector/`) with Google's EfficientDet-Lite0 model. The first scan needs the internet once to download about 19 MB: the engine from this app's site, and the model from Google, which is checked against its SHA-256 before use. After that it works offline. The camera picture is processed on the phone and never sent anywhere. MediaPipe also tries to send usage statistics to Google; Capture's security policy blocks that address, so nothing is sent.
+
+### Adding items: vehicles, reading receipts and labels, and copying the last one
+
+- **Vehicle or boat:** choose *Car, van or motorbike* or *Boat* in the item form for the same boxes as on the PC: registration, mileage, VIN, engine number, fuel, MOT, road tax and service dates and colour, or a boat's name, engine hours, hull ID, MMSI, call sign, mooring and service date. Choosing the category *Vehicles* (or *Marine*) picks it for you. If the item is already on the PC, only its empty boxes are filled.
+- **Read the receipt:** after adding a photo of a receipt, **Read the receipt** fills in the shop, date and price paid, if those boxes are empty. **Read serial number from the last photo** does the same for a rating plate or label's serial and model numbers. The reading happens on the phone with [Tesseract.js](https://github.com/naptha/tesseract.js) (Apache-2.0, in `mobile/ocr/`), the same reader as the PC. The first time it needs the internet to download about 7 MB from this app's site. After that it works offline, and the picture never leaves the phone. It can misread, so check what it fills in.
+- **Same as last item:** when adding several things, the button at the top of a new item copies the category, place, brand, shop, date bought, condition and tags of the last item saved on this phone, into the boxes that are still empty.
+
+### Logging a service
+
+**Scan → Log a service**, then choose the vehicle or boat (or scan its label). For any other item, scan its label and choose **Log a service**. Enter what was done (Service, MOT, tyres, oil change and so on), the date, mileage or engine hours, cost, who did it, details and when the next one is due (**In 6 months**, **In a year** or **In 2 years** fill it in), and add a photo or PDF of the invoice. On the PC it's added to the item's service log with the invoice. A service is a new entry, so it's added even if you've edited the item on the PC since. The vehicle's mileage (or engine hours) is updated if the new reading is higher, and the next MOT, road tax or service date replaces an earlier one. Needs OpenSafe 2.31 or later on the PC.
+
+### Spending receipts
+
+**Spending receipt** (on Home or Scan): photograph a till receipt and it reads the shop, date and total. Choose the category (your Bills & budget categories, once you've loaded an inventory file from OpenSafe 2.31 or later) and **Card** or **Cash**, and **Save receipt**. It goes with your next **Send to PC**. See *Receipts from your phone* under Bills & budget for what happens on the PC.
+
+### Coming up
+
+With your inventory loaded, Home shows what's due in the next 30 days, and **See all** shows the next year. It covers warranties, MOT, road tax and services, insurance renewals, letters to reply to, complaints and things due back. It comes from the PC's reminders when you saved the inventory file, so save a new one now and then. Things you've changed on the phone since are taken into account: something marked as returned or sold drops off, and a service you log adds its next due date.
+
+### Lock with fingerprint
+
+**⋮ → Lock with fingerprint…** makes Capture ask for your fingerprint, face or screen lock (PIN, pattern or password) when it opens, and when you come back to it after a minute or more. While Capture is in the background, its screen is covered, so the app switcher doesn't show your things. It uses the phone's own screen lock through the browser (WebAuthn), so it needs Chrome on Android with a screen lock set up. It's a lock screen for the app, not extra encryption. The inventory copy is already encrypted with its passphrase, but new items, receipts and scans waiting to send are stored as they are. If the phone's screen lock is ever removed, Capture can't be unlocked until you clear its site data in Chrome, which also deletes anything not yet sent.
 
 ### Your inventory on the phone
 

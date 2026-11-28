@@ -55,7 +55,18 @@ function buildView(store, { includeVault = false, makeThumb, docs = null }) {
     items: t.items.filter(i => ids.has(i.assetId)).map(i => ({ id: i.assetId, packed: !!i.packed, back: !!i.back })),
     extras: t.extras.map(x => ({ id: x.id, text: x.text, packed: !!x.packed, back: !!x.back }))
   }));
-  const out = { exportedAt: new Date().toISOString(), count: items.length, items, trips };
+  // What's coming up for the next year (and anything overdue), for the phone's Home page. The phone works out the days left itself.
+  const vaultLib = new Set(((store.vault && store.vault.library) || []).map(e => e.id));
+  let coming = [];
+  try {
+    coming = store.reminders(new Date(), 400)
+      .filter(r => (r.assetId ? ids.has(r.assetId) : !(r.libraryId && vaultLib.has(r.libraryId) && !includeVault)))
+      .slice(0, 300).map(r => ({ date: r.date, kind: r.kind, name: r.assetName, itemId: r.assetId || '' }));
+  } catch (_) { coming = []; }
+  // Spending categories, for receipts photographed on the phone
+  let budgetCats = [];
+  try { budgetCats = store.budget().categories.filter(c => c.kind === 'spend').map(c => c.name); } catch (_) { budgetCats = []; }
+  const out = { exportedAt: new Date().toISOString(), count: items.length, items, trips, coming, budgetCats };
   if (docs && docs.length) out.docs = docs.map(d => Object.assign({}, d, { assetIds: (d.assetIds || []).filter(id => ids.has(id)) }));
   return out;
 }

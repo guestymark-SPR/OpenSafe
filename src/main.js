@@ -450,6 +450,8 @@ async function importFromPath(file) {
     catch (_) { throw new Error('This file isn\'t an OpenSafe export, or it was damaged while being copied.'); }
     res = store.importCapture(parsed);
     res.docs = await importPhoneDocuments(parsed);
+    res.spend = Array.isArray(parsed.spending) && parsed.spending.length ? store.importPhoneSpending(parsed.spending) : { cash: 0, linked: 0, waiting: 0, skipped: 0, errors: [] };
+    if (res.spend.cash || res.spend.linked || res.spend.waiting) libChanged();
     readSoon();
   } catch (e) {
     if (win) dialog.showMessageBox(win, { type: 'error', title: 'Import', message: 'Couldn\'t import that file', detail: e.message });
@@ -464,10 +466,17 @@ async function importFromPath(file) {
   if (res.changes) lines.push('', `${res.changes} change${res.changes === 1 ? '' : 's'} from scanning labels:`, ...res.changeLines.slice(0, 15), ...(res.changeLines.length > 15 ? [`…and ${res.changeLines.length - 15} more.`] : []));
   if (res.skippedChanges.length) lines.push('', 'Changes not applied:', ...res.skippedChanges.slice(0, 10));
   if (res.docs.added) lines.push(`${res.docs.added} scanned document${res.docs.added === 1 ? '' : 's'} added to Documents.`);
+  if (res.services) lines.push(`${res.services} service${res.services === 1 ? '' : 's'} added to service logs.`);
+  if (res.ticks) lines.push(`${res.ticks} packing-list tick${res.ticks === 1 ? '' : 's'} updated.`);
+  const sp = res.spend;
+  if (sp.cash) lines.push(`${sp.cash} cash receipt${sp.cash === 1 ? '' : 's'} added to Bills & budget (account "Cash").`);
+  if (sp.linked) lines.push(`${sp.linked} card receipt${sp.linked === 1 ? ' was' : 's were'} matched to ${sp.linked === 1 ? 'its payment' : 'their payments'} in Bills & budget.`);
+  if (sp.waiting) lines.push(`${sp.waiting} card receipt${sp.waiting === 1 ? '' : 's'} will be matched to ${sp.waiting === 1 ? 'its payment' : 'their payments'} when you import a bank statement that has ${sp.waiting === 1 ? 'it' : 'them'}. The receipt pictures are in Data → Receipts.`);
+  res.errors.push(...sp.errors);
   if (!lines.length) lines.push('Nothing new in this file. It was already imported.');
   res.errors.push(...res.docs.errors);
   if (res.errors.length) lines.push('', 'Not imported:', ...res.errors.slice(0, 10));
-  if (win) dialog.showMessageBox(win, { type: res.errors.length ? 'warning' : 'info', title: 'Import', message: res.added ? 'Items imported from your phone' : res.docs.added ? 'Documents imported from your phone' : res.changes ? 'Changes imported from your phone' : 'Import finished', detail: lines.join('\n').replace(/^\n+/, '') });
+  if (win) dialog.showMessageBox(win, { type: res.errors.length ? 'warning' : 'info', title: 'Import', message: res.added ? 'Items imported from your phone' : res.docs.added ? 'Documents imported from your phone' : res.changes ? 'Changes imported from your phone' : (sp.cash || sp.linked || sp.waiting) ? 'Receipts imported from your phone' : 'Import finished', detail: lines.join('\n').replace(/^\n+/, '') });
   return res;
 }
 

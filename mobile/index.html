@@ -20,7 +20,8 @@
   <button id="menuBtn" class="iconbtn" aria-label="Menu"><span data-icon="more"></span></button>
 </header>
 <div id="menu" class="menu hidden" role="menu">
-  <button data-act="exportAll" role="menuitem">Export everything again</button>
+  <button data-act="exportAll" role="menuitem">Send everything again</button>
+  <button data-act="lockSetup" role="menuitem" id="lockMenu">Lock with fingerprint…</button>
   <button data-act="lockInv" role="menuitem">Lock inventory (ask for passphrase again)</button>
   <button data-act="forgetInv" role="menuitem">Remove inventory from this phone</button>
   <button data-act="clearExported" role="menuitem">Remove exported items and changes</button>
@@ -36,11 +37,12 @@
       <button class="tile2 k3" data-goto="send"><span class="tl"><span data-icon="upload"></span>To send to PC</span><b id="dashSend">0</b><span class="tf" id="dashSendSub">Nothing waiting</span></button>
       <button class="tile2 k2" data-goto="inv"><span class="tl"><span data-icon="box"></span>Inventory</span><b id="dashInv">—</b><span class="tf" id="dashInvSub">Load it from your PC</span></button>
     </div>
+    <div id="coming" class="hidden"><div class="sectionh">Coming up</div><div class="card comingcard" id="comingList"></div></div>
     <div class="sectionh">Quick</div>
     <div class="quick">
       <button class="k1" data-act="scanItem"><span class="qi" data-icon="qr"></span>Scan a label</button>
       <button class="k5" data-act="docScan"><span class="qi" data-icon="letter"></span>Scan a letter</button>
-      <button class="k6" data-act="roomScan"><span class="qi" data-icon="search"></span>Scan a room</button>
+      <button class="k7" data-act="spend"><span class="qi" data-icon="pound"></span>Spending receipt</button>
       <button class="k4" data-act="new"><span class="qi" data-icon="camera"></span>Photo an item</button>
     </div>
   </section>
@@ -53,6 +55,8 @@
       <button class="scantile k2" data-act="stockCheck"><span class="si" data-icon="clipboard"></span><b>Stock check</b><span>Scan everything in a place and see what's missing</span></button>
       <button class="scantile k5" data-act="docScan"><span class="si" data-icon="letter"></span><b>Scan a document</b><span>Each page straightened and cleaned up, into a searchable PDF on your PC</span></button>
       <button class="scantile k6" data-act="roomScan"><span class="si" data-icon="search"></span><b>Scan a room</b><span>Recognises TVs, laptops, sofas, bikes and more, and makes draft items</span></button>
+      <button class="scantile k7" data-act="spend"><span class="si" data-icon="pound"></span><b>Spending receipt</b><span>Reads the shop, date and total, for Bills &amp; budget on your PC</span></button>
+      <button class="scantile k8" data-act="servicePick"><span class="si" data-icon="wrench"></span><b>Log a service</b><span>MOT, service, tyres or a repair, with the mileage and invoice</span></button>
     </div>
   </section>
 
@@ -102,6 +106,7 @@
     </div>
     <div class="sectionh" id="onPhoneHead">On this phone</div>
     <div id="docsBox" class="hidden"><h3 class="sectionh">Scanned documents</h3><div id="docList" class="list"></div></div>
+    <div id="spendBox" class="hidden"><h3 class="sectionh">Spending receipts</h3><div id="spendList" class="list"></div></div>
     <div id="changes" class="hidden"><h3 class="sectionh">Changes from scanning labels</h3><div id="changeList" class="list"></div><h3 class="sectionh" id="itemsHead">New items</h3></div>
     <div id="list" class="list"></div>
     <div id="empty" class="empty hidden">
@@ -113,6 +118,7 @@
 
   <!-- FORM -->
   <form id="form" class="hidden" autocomplete="off" novalidate>
+    <button type="button" class="btn copylast hidden" id="copyLast" data-act="copyLast"><span data-icon="copy"></span><span id="copyLastText">Same as last item</span></button>
     <section class="card">
       <h2>Photos</h2>
       <div id="thumbs" class="thumbs"></div>
@@ -120,6 +126,8 @@
         <label class="btn primary">📷 Take photo<input type="file" id="cam" accept="image/*" capture="environment" hidden></label>
         <label class="btn">🖼️ From gallery<input type="file" id="gallery" accept="image/*" multiple hidden></label>
       </div>
+      <button type="button" class="btn hidden" id="readLabelBtn" data-act="readLabel"><span data-icon="search"></span>Read serial number from the last photo</button>
+      <div id="labelMsg" class="muted small hidden"></div>
     </section>
     <section class="card">
       <h2>Item</h2>
@@ -138,6 +146,24 @@
       <label>Condition<select name="condition"><option value="">—</option><option>New</option><option>Excellent</option><option>Good</option><option>Fair</option><option>Poor</option></select></label>
     </section>
     <section class="card">
+      <h2>Vehicle or boat</h2>
+      <label>Is it a vehicle or boat?<select name="detKind" id="detKind"><option value="">No</option><option value="vehicle">Car, van or motorbike</option><option value="boat">Boat</option></select></label>
+      <div id="detVehicle" class="hidden">
+        <div class="row2"><label>Registration<input name="d_reg" maxlength="20" autocapitalize="characters"></label><label>Mileage<input name="d_mileage" inputmode="numeric" maxlength="20"></label></div>
+        <label>VIN / frame number<input name="d_vin" maxlength="40" autocapitalize="characters"></label>
+        <div class="row2"><label>Engine number<input name="d_engineNo" maxlength="40" autocapitalize="characters"></label><label>Fuel<input name="d_fuel" maxlength="30" list="fuels"></label></div>
+        <div class="row2"><label>MOT due<input name="d_motDue" type="date"></label><label>Road tax due<input name="d_taxDue" type="date"></label></div>
+        <div class="row2"><label>Service due<input name="d_serviceDue" type="date"></label><label>Colour<input name="d_colour" maxlength="30"></label></div>
+      </div>
+      <div id="detBoat" class="hidden">
+        <div class="row2"><label>Boat name<input name="b_boatName" maxlength="80"></label><label>Engine hours<input name="b_engineHours" inputmode="decimal" maxlength="20"></label></div>
+        <label>Hull ID (HIN)<input name="b_hin" maxlength="40" autocapitalize="characters"></label>
+        <div class="row2"><label>MMSI<input name="b_mmsi" inputmode="numeric" maxlength="20"></label><label>Call sign<input name="b_callSign" maxlength="20" autocapitalize="characters"></label></div>
+        <label>Mooring<input name="b_mooring" maxlength="120"></label>
+        <label>Service due<input name="b_serviceDue" type="date"></label>
+      </div>
+    </section>
+    <section class="card">
       <h2>Value</h2>
       <div class="row2">
         <label>Price paid (£)<input name="purchasePrice" inputmode="decimal" placeholder="0.00"></label>
@@ -153,6 +179,8 @@
       <h2>Receipts</h2>
       <div id="receipts" class="filelist"></div>
       <label class="btn">🧾 Add receipt (photo or PDF)<input type="file" id="receipt" accept="image/*,application/pdf" multiple hidden></label>
+      <button type="button" class="btn hidden" id="readReceiptBtn" data-act="readReceipt"><span data-icon="search"></span>Read the receipt: fill in shop, date and price</button>
+      <div id="receiptMsg" class="muted small hidden"></div>
     </section>
     <section class="card">
       <label>Notes<textarea name="notes" rows="3" maxlength="5000"></textarea></label>
@@ -183,6 +211,9 @@
   <div class="adjbox" id="docAdjBox"><canvas id="docAdjCanvas"></canvas><span class="hnd" id="docH0"></span><span class="hnd" id="docH1"></span><span class="hnd" id="docH2"></span><span class="hnd" id="docH3"></span></div>
   <div class="adjbar"><div class="seg2"><button class="btn" data-act="docMode" data-mode="clean">Black &amp; white</button><button class="btn" data-act="docMode" data-mode="colour">Colour</button><button class="btn" data-act="docRotate" aria-label="Rotate">⟳</button></div>
   <div class="row2"><button class="btn" data-act="docRetake">Retake</button><button class="btn primary" data-act="docUse">Use this page</button></div></div></div>
+<div id="lockScreen" class="lockscreen hidden" role="dialog" aria-modal="true" aria-label="OpenSafe Capture is locked"><img src="icons/icon-192.png" alt="" class="lockicon"><h2>OpenSafe Capture is locked</h2><p class="muted">Use your fingerprint or your phone's screen lock to open it.</p><button class="btn primary big" data-act="unlockApp" id="unlockBtn"><span data-icon="lock"></span>Unlock</button><div id="lockErr" class="error hidden" role="alert"></div></div>
+<datalist id="fuels"><option value="Petrol"><option value="Diesel"><option value="Electric"><option value="Hybrid"></datalist>
+<datalist id="svcTypes"><option value="Service"><option value="MOT"><option value="Tyres"><option value="Oil change"><option value="Chain and sprockets"><option value="Brakes"><option value="Battery"><option value="Repair"><option value="Inspection"><option value="Clean"><option value="Upgrade"><option value="Road tax"><option value="Antifouling"><option value="Engine service"></datalist>
 <datalist id="cats"></datalist>
 <datalist id="locs"></datalist>
 <script src="icons.js"></script>

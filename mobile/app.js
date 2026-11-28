@@ -10,6 +10,11 @@
   const FORMAT_VERSION_FILES = 3;    // changes that carry photos or receipts (needs OpenSafe 1.8 or later)
   const FORMAT_VERSION_DOCS = 4;     // scanned documents (needs OpenSafe 2.6 or later)
   const FORMAT_VERSION_SHARED = 5;   // files shared to Capture from other apps (needs OpenSafe 2.15 or later)
+  const FORMAT_VERSION_V6 = 6;       // vehicle details, services, spending receipts, packing ticks (needs OpenSafe 2.31 or later)
+  const NEEDS_V6 = '2.31';
+  // Vehicle and boat details: the same boxes as on the PC (src/store.js DETAIL_FIELDS)
+  const DET = { vehicle: ['reg', 'mileage', 'vin', 'engineNo', 'fuel', 'motDue', 'taxDue', 'serviceDue', 'colour'], boat: ['boatName', 'engineHours', 'hin', 'mmsi', 'callSign', 'mooring', 'serviceDue'] };
+  const detName = (kind, k) => (kind === 'boat' ? 'b_' : 'd_') + k;
   const DEFAULT_CATS = ['Vehicles', 'Electronics', 'Computers & Phones', 'Tools', 'Camping & Outdoor', 'Motorbike Gear', 'Marine', 'Furniture', 'Appliances', 'Jewellery & Watches', 'Sports & Hobbies', 'Clothing', 'Other'];
   const DEFAULT_LOCS = ['Home', 'Garage', 'Car', 'Storage', 'Boat'];
   const FIELDS = ['name', 'category', 'location', 'brand', 'model', 'serial', 'barcode', 'webLink', 'condition', 'purchasePrice', 'currentValue', 'purchaseDate', 'warrantyExpiry', 'supplier', 'notes', 'tags'];
@@ -61,7 +66,8 @@
     const t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
     clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), ms);
   }
-  function sheet(html) { $('sheetBody').innerHTML = html; $('sheet').classList.remove('hidden'); }
+  function drawIcons(root) { if (window.icon) for (const el of root.querySelectorAll('[data-icon]')) if (!el.firstChild) el.innerHTML = icon(el.dataset.icon); }
+  function sheet(html) { $('sheetBody').innerHTML = html; drawIcons($('sheetBody')); $('sheet').classList.remove('hidden'); }
   function closeSheet() { $('sheet').classList.add('hidden'); $('sheetBody').innerHTML = ''; }
   const urls = [];
   function blobUrl(b) { const u = URL.createObjectURL(b); urls.push(u); return u; }
@@ -159,18 +165,29 @@
     freeUrls();
     await loadUpdates();
     docs = (await allDocs().catch(() => [])).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    spends = (await spendsAll()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const pendTicks = await ticksPending();
     const pending = items.filter(i => !i.exportedAt);
     const pendU = updates.filter(u => !u.exportedAt);
     const pendD = docs.filter(d => !d.exportedAt);
-    $('pendingCount').textContent = [`${pending.length} item${pending.length === 1 ? '' : 's'}`, pendU.length && `${pendU.length} change${pendU.length === 1 ? '' : 's'}`, pendD.length && `${pendD.length} document${pendD.length === 1 ? '' : 's'}`].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
-    $('pendingText').textContent = (pending.length || pendU.length || pendD.length) ? 'ready to send' : ((items.length || updates.length || docs.length) ? 'everything has been sent' : 'nothing to send yet');
-    $('exportBtn').disabled = !pending.length && !pendU.length && !pendD.length;
-    const waiting = pending.length + pendU.length + pendD.length;
-    $('dashSend').textContent = waiting; $('dashSendSub').textContent = waiting ? (pendU.length || pendD.length ? $('pendingCount').textContent : 'Tap to send them') : 'Nothing waiting';
+    const pendS = spends.filter(x => !x.exportedAt);
+    $('pendingCount').textContent = whatText(pending.length, pendU.length, pendD.length, pendS.length, pendTicks.length, true);
+    const anyPending = pending.length || pendU.length || pendD.length || pendS.length || pendTicks.length;
+    $('pendingText').textContent = anyPending ? 'ready to send' : ((items.length || updates.length || docs.length || spends.length) ? 'everything has been sent' : 'nothing to send yet');
+    $('exportBtn').disabled = !anyPending;
+    const waiting = pending.length + pendU.length + pendD.length + pendS.length + (pendTicks.length ? 1 : 0);
+    $('dashSend').textContent = waiting; $('dashSendSub').textContent = waiting ? (pendU.length || pendD.length || pendS.length || pendTicks.length ? $('pendingCount').textContent : 'Tap to send them') : 'Nothing waiting';
     $('sendBadge').textContent = waiting; $('sendBadge').classList.toggle('hidden', !waiting);
     kvGet('inventory').then(f => { $('dashInv').textContent = inv ? `${inv.count} items` : f ? 'Locked' : '—'; $('dashInvSub').textContent = inv ? `Copied ${new Date(inv.exportedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : f ? 'Enter the passphrase to open it' : 'Load it from your PC'; }).catch(() => {});
-    $('onPhoneHead').classList.toggle('hidden', !(items.length || updates.length || docs.length));
-    $('empty').classList.toggle('hidden', items.length > 0 || updates.length > 0 || docs.length > 0);
+    $('onPhoneHead').classList.toggle('hidden', !(items.length || updates.length || docs.length || spends.length));
+    $('empty').classList.toggle('hidden', items.length > 0 || updates.length > 0 || docs.length > 0 || spends.length > 0);
+    $('spendBox').classList.toggle('hidden', !spends.length);
+    $('spendList').replaceChildren(...spends.map(x => {
+      const el = document.createElement('div'); el.className = 'item'; el.dataset.spend = x.id;
+      el.innerHTML = `${x.pic && /^image\//.test(x.pic.type) ? `<img src="${blobUrl(x.pic.blob)}" alt="">` : `<div class="ph">${window.icon ? icon('pound') : '£'}</div>`}<div class="t"><div class="n">${esc(x.shop || 'Receipt')} · ${esc(gbp(x.amount))}</div><div class="m">${esc([ukDate(x.date), x.category, x.paidWith === 'cash' ? 'Cash' : 'Card'].filter(Boolean).join(' · '))}</div>${x.note ? `<div class="m">${esc(x.note)}</div>` : ''}</div>${x.exportedAt ? '<span class="pill done">Sent</span>' : '<span class="pill">New</span>'}`;
+      return el;
+    }));
+    renderComing();
     $('docsBox').classList.toggle('hidden', !docs.length);
     $('docList').replaceChildren(...docs.map(d => {
       const el = document.createElement('div'); el.className = 'item'; el.dataset.doc = d.id;
@@ -205,6 +222,14 @@
     const f = $('form');
     f.reset();
     for (const k of FIELDS) if (f.elements[k]) f.elements[k].value = item ? (item[k] || '') : '';
+    const det = (item && item.details) || {};
+    f.elements.detKind.value = det.kind || '';
+    for (const kind of Object.keys(DET)) for (const k of DET[kind]) f.elements[detName(kind, k)].value = det.kind === kind ? (det[k] || '') : '';
+    showDetBoxes();
+    const last = !item && items.slice().sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt))[0];
+    $('copyLast').classList.toggle('hidden', !last);
+    if (last) { $('copyLastText').textContent = `Same as last item (${last.name.slice(0, 30)})`; $('copyLast').dataset.id = last.id; }
+    for (const id of ['labelMsg', 'receiptMsg']) $(id).classList.add('hidden');
     $('formErr').classList.add('hidden');
     $('deleteBtn').classList.toggle('hidden', !item);
     $('saveBtn').textContent = item ? 'Save changes' : 'Save item';
@@ -225,6 +250,7 @@
       d.querySelector('button').onclick = () => { editing.photos.splice(i, 1); renderPhotos(); };
       return d;
     }));
+    $('readLabelBtn').classList.toggle('hidden', !editing.photos.length);
   }
   function renderReceipts() {
     $('receipts').replaceChildren(...editing.receipts.map((r, i) => {
@@ -233,6 +259,7 @@
       d.querySelector('button').onclick = () => { editing.receipts.splice(i, 1); renderReceipts(); };
       return d;
     }));
+    $('readReceiptBtn').classList.toggle('hidden', !editing.receipts.some(r => /^image\//.test(r.type)));
   }
 
   async function addPhotos(files) {
@@ -262,6 +289,9 @@
     }
     const item = { ...editing };
     for (const k of FIELDS) item[k] = (f.elements[k].value || '').trim();
+    const kind = f.elements.detKind.value;
+    item.details = { kind };
+    if (kind) for (const k of DET[kind]) { const v = (f.elements[detName(kind, k)].value || '').trim(); if (v) item.details[k] = v; }
     item.updatedAt = new Date().toISOString();
     item.exportedAt = null; // new or changed: include in the next export
     try {
@@ -283,9 +313,20 @@
     });
   }
 
-  async function buildExport(list, ups, dlist = []) {
+  // Does this export need OpenSafe 2.31 or later on the PC?
+  const needsV6 = (list, ups, slist, ticks) => slist.length > 0 || ticks.length > 0 || ups.some(u => u.kind === 'service') || list.some(i => i.details && i.details.kind);
+  async function buildExport(list, ups, dlist = [], slist = [], ticks = []) {
     const hasFiles = ups.some(u => (u.photos && u.photos.length) || (u.documents && u.documents.length));
-    const out = { format: FORMAT, version: dlist.some(d => d.files && d.files.length) ? FORMAT_VERSION_SHARED : dlist.length ? FORMAT_VERSION_DOCS : hasFiles ? FORMAT_VERSION_FILES : ups.length ? FORMAT_VERSION_CHANGES : FORMAT_VERSION, app: 'OpenSafe Capture', exportedAt: new Date().toISOString(), device: navigator.userAgent.slice(0, 200), items: [] };
+    const out = { format: FORMAT, version: needsV6(list, ups, slist, ticks) ? FORMAT_VERSION_V6 : dlist.some(d => d.files && d.files.length) ? FORMAT_VERSION_SHARED : dlist.length ? FORMAT_VERSION_DOCS : hasFiles ? FORMAT_VERSION_FILES : ups.length ? FORMAT_VERSION_CHANGES : FORMAT_VERSION, app: 'OpenSafe Capture', exportedAt: new Date().toISOString(), device: navigator.userAgent.slice(0, 200), items: [] };
+    if (slist.length) {
+      out.spending = [];
+      for (const x of slist) {
+        const o = { id: x.id, createdAt: x.createdAt, date: x.date, amount: x.amount, shop: x.shop, category: x.category, paidWith: x.paidWith, note: x.note };
+        if (x.pic) o.receipt = { name: x.pic.name, type: x.pic.type, data: await blobToBase64(x.pic.blob) };
+        out.spending.push(o);
+      }
+    }
+    if (ticks.length) out.tripTicks = ticks;
     if (dlist.length) {
       out.documents = [];
       for (const d of dlist) {
@@ -298,6 +339,7 @@
     for (const it of list) {
       const x = { id: it.id, createdAt: it.createdAt, updatedAt: it.updatedAt };
       for (const k of FIELDS) x[k] = it[k] || '';
+      if (it.details && it.details.kind) x.details = it.details;
       x.photos = [];
       for (const p of it.photos) x.photos.push({ id: p.id, name: p.name, type: p.type, takenAt: p.takenAt || '', data: await blobToBase64(p.blob) });
       x.documents = [];
@@ -306,6 +348,7 @@
     }
     for (const u of ups) {
       const x = { id: u.id, itemId: u.itemId, itemName: u.itemName, at: u.at, kind: u.kind, changes: u.changes, summary: u.summary, note: u.note };
+      if (u.service) x.service = u.service;
       if (u.photos && u.photos.length) { x.photos = []; for (const p of u.photos) x.photos.push({ id: p.id, name: p.name, type: p.type, takenAt: p.takenAt || '', data: await blobToBase64(p.blob) }); }
       if (u.documents && u.documents.length) { x.documents = []; for (const d of u.documents) x.documents.push({ id: d.id, name: d.name, type: d.type, docType: 'Receipt', data: await blobToBase64(d.blob) }); }
       (out.updates = out.updates || []).push(x);
@@ -323,21 +366,23 @@
     const list = all ? items : items.filter(i => !i.exportedAt);
     const ups = all ? updates : updates.filter(u => !u.exportedAt);
     const dlist = all ? docs : docs.filter(d => !d.exportedAt);
-    if (!list.length && !ups.length && !dlist.length) { toast('Nothing to export'); return; }
+    const slist = all ? spends : spends.filter(x => !x.exportedAt);
+    const ticks = all ? await ticksAll() : await ticksPending();
+    if (!list.length && !ups.length && !dlist.length && !slist.length && !ticks.length) { toast('Nothing to send'); return; }
     const btn = $('exportBtn'); btn.disabled = true; btn.textContent = 'Preparing…';
     let data;
-    try { data = JSON.stringify(await buildExport(list, ups, dlist)); }
+    try { data = JSON.stringify(await buildExport(list, ups, dlist, slist, ticks)); }
     catch (ex) { toast('Export failed: ' + ex.message, 5000); btn.disabled = false; btn.textContent = 'Send to PC'; return; }
     btn.textContent = 'Send to PC'; btn.disabled = false;
     const base = `OpenSafe-${stamp()}`;
     const mb = data.length < 1048576 ? Math.max(1, Math.round(data.length / 1024)) + ' KB' : (data.length / 1048576).toFixed(1) + ' MB';
-    pendingExport = { list, ups, dlist, data, base };
+    pendingExport = { list, ups, dlist, slist, ticks, data, base };
     const canShareFile = (name, type) => { try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], name, { type })] })); } catch (_) { return false; } };
     shareName = canShareFile(base + '.opensafe', 'application/octet-stream') ? [base + '.opensafe', 'application/octet-stream']
       : canShareFile(base + '.opensafe.txt', 'text/plain') ? [base + '.opensafe.txt', 'text/plain'] : null;
-    const what = [list.length && `${list.length} item${list.length === 1 ? '' : 's'}`, ups.length && `${ups.length} change${ups.length === 1 ? '' : 's'}`, dlist.length && `${dlist.length} document${dlist.length === 1 ? '' : 's'}`].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
+    const what = whatText(list.length, ups.length, dlist.length, slist.length, ticks.length);
     sheet(`<h2>Send ${what} to your PC</h2>
-      <p class="muted">One file with everything, photos included (${mb}).</p>${dlist.length ? `<p class="muted small">${dlist.some(d => d.files && d.files.length) ? 'Files shared from other apps need OpenSafe 2.15 or later on the PC.' : 'Scanned documents need OpenSafe 2.6 or later on the PC.'}</p>` : ''}${ups.length ? `<p class="muted small">Changes from scanning labels need OpenSafe ${ups.some(u => (u.photos && u.photos.length) || (u.documents && u.documents.length)) ? '1.8' : '1.6'} or later on the PC.</p>` : ''}
+      <p class="muted">One file with everything, photos included (${mb}).</p>${needsV6(list, ups, slist, ticks) ? `<p class="muted small">Vehicle details, services, spending receipts and packing ticks need OpenSafe ${NEEDS_V6} or later on the PC.</p>` : ''}${dlist.length ? `<p class="muted small">${dlist.some(d => d.files && d.files.length) ? 'Files shared from other apps need OpenSafe 2.15 or later on the PC.' : 'Scanned documents need OpenSafe 2.6 or later on the PC.'}</p>` : ''}${ups.length ? `<p class="muted small">Changes from scanning labels need OpenSafe ${ups.some(u => (u.photos && u.photos.length) || (u.documents && u.documents.length)) ? '1.8' : '1.6'} or later on the PC.</p>` : ''}
       ${shareName ? '<button class="btn primary" data-act="share">Send to PC…</button><p class="muted" style="margin-top:-4px">Pick Quick Share, Bluetooth, email, Google Drive or OneDrive.</p>' : ''}
       <button class="btn ${shareName ? '' : 'primary'}" data-act="download">Save to Downloads</button>
       <p class="muted">Then on your PC, double-click the file, or in OpenSafe choose <b>Tools → Phone app → Import from phone…</b>.</p>
@@ -345,10 +390,12 @@
   }
   let pendingExport = null, shareName = null;
 
-  async function markExported(list, ups, dlist = []) {
+  async function markExported(list, ups, dlist = [], slist = [], ticks = []) {
     const now = new Date().toISOString();
     for (const it of list) { it.exportedAt = now; await putItem(it); }
     for (const d of dlist) { d.exportedAt = now; await putDoc(d); }
+    if (slist.length) { const all = await spendsAll(); for (const x of all) if (slist.some(y => y.id === x.id)) x.exportedAt = now; await kvSet('spends', all); }
+    if (ticks.length) await kvSet('ticksSentAt', now);
     if (ups.length) {
       await loadUpdates();
       const ids = new Set(ups.map(u => u.id));
@@ -357,8 +404,8 @@
     }
   }
   async function finishExport(how) {
-    const { list, ups, dlist } = pendingExport;
-    await markExported(list, ups, dlist);
+    const { list, ups, dlist, slist, ticks } = pendingExport;
+    await markExported(list, ups, dlist, slist, ticks);
     pendingExport = null;
     closeSheet();
     renderList();
@@ -482,7 +529,8 @@
       ${updates.filter(u => u.itemId === a.id && !u.exportedAt).map(u => `<div class="waiting">⏳ Waiting to export: ${esc(u.summary)}</div>`).join('')}
       ${(() => { const ld = (inv.docs || []).filter(x => (x.assetIds || []).includes(a.id)); return ld.length ? `<h3 class="stockh">📄 Linked documents</h3><ul class="stocklist">${ld.map(x => `<li data-act="doc" data-id="${x.id}">${esc(x.title)}<small>${esc([x.from, ukDate(x.docDate)].filter(Boolean).join(' · '))}</small></li>`).join('')}</ul>` : ''; })()}
       <p class="muted small">${a.photos} photo${a.photos === 1 ? '' : 's'} and ${a.documents} document${a.documents === 1 ? '' : 's'} on the PC.</p>
-      <button class="btn primary" data-act="itemActions" data-id="${a.id}">Move, lend or report a problem…</button>
+      ${d.kind ? `<button class="btn primary" data-act="itemAction" data-kind="service" data-id="${a.id}"><span data-icon="wrench"></span>Log a service</button>` : ''}
+      <button class="btn ${d.kind ? '' : 'primary'}" data-act="itemActions" data-id="${a.id}">Move, lend or report a problem…</button>
       <button class="btn" data-act="closeSheet">Close</button></div>`);
   }
 
@@ -532,6 +580,7 @@
     ['sold', '💷 Sold', 'Date, price and buyer'],
     ['lost', '⚠️ Lost or stolen', 'Mark it missing'],
     ['disposed', '🗑️ Got rid of it', 'Thrown, recycled or given away'],
+    ['service', '🔧 Log a service', 'MOT, service, tyres or repair, with the invoice'],
     ['note', '📝 Add a note', 'Anything else to remember'],
     ['photos', '📷 Add photos', 'Of the item, or of damage'],
     ['receipt', '🧾 Add a receipt', 'Photo or PDF']
@@ -545,6 +594,8 @@
     el.innerHTML = attPending.length ? attPending.map((f, i) => `<div class="attrow">${/^image\//.test(f.type) ? `<img src="${u(f.blob)}" alt="">` : '<span class="ph">📄</span>'}<span>${esc(f.name)}</span><button type="button" class="iconbtn" data-act="attRemove" data-i="${i}" aria-label="Remove">✕</button></div>`).join('') : '<p class="muted small">Nothing added yet.</p>';
   }
   document.addEventListener('change', async (e) => {
+    const sp = e.target.closest && e.target.closest('input[data-spendpic]');
+    if (sp) { const f = sp.files[0]; sp.value = ''; if (f) spendPicked(f).catch(ex => toast(ex.message || String(ex), 5000)); return; }
     const inp = e.target.closest && e.target.closest('input[data-attach]');
     if (!inp) return;
     for (const f of [...inp.files]) {
@@ -557,9 +608,9 @@
   });
   function itemInfo(id) {
     const a = inv && inv.items.find(x => x.id === id);
-    if (a) return { name: a.name, location: a.location, status: a.status, lentTo: a.lentTo, known: true, inInv: true };
+    if (a) return { name: a.name, location: a.location, status: a.status, lentTo: a.lentTo, details: a.details || {}, known: true, inInv: true };
     const l = items.find(x => x.id === id);
-    if (l) return { name: l.name, location: l.location, known: true };
+    if (l) return { name: l.name, location: l.location, details: l.details || {}, known: true };
     return { name: 'Item ' + id.slice(0, 8), known: false };
   }
   // The PC copy, with any changes waiting on this phone applied on top.
@@ -612,7 +663,18 @@
       disposed: note(),
       note: note('Note'),
       photos: `<div class="row2"><label class="btn primary">📷 Take photo<input type="file" accept="image/*" capture="environment" data-attach="photo" hidden></label><label class="btn">🖼️ From gallery<input type="file" accept="image/*" multiple data-attach="photo" hidden></label></div><div id="attList"></div>` + note(),
-      receipt: `<div class="row2"><label class="btn primary">📷 Take photo<input type="file" accept="image/*" capture="environment" data-attach="doc" hidden></label><label class="btn">📄 Choose file<input type="file" accept="image/*,application/pdf" multiple data-attach="doc" hidden></label></div><div id="attList"></div>` + note()
+      receipt: `<div class="row2"><label class="btn primary">📷 Take photo<input type="file" accept="image/*" capture="environment" data-attach="doc" hidden></label><label class="btn">📄 Choose file<input type="file" accept="image/*,application/pdf" multiple data-attach="doc" hidden></label></div><div id="attList"></div>` + note(),
+      service: (() => {
+        const d = st.details || {}, boat = d.kind === 'boat';
+        return `<div class="row2">${f('svcDate', 'Date', `type="date" value="${today}"`)}${f('svcType', 'What was done', 'list="svcTypes" maxlength="60" placeholder="Service, MOT, tyres…"')}</div>
+          <div class="row2">${f('svcMileage', boat ? 'Engine hours' : 'Mileage', `inputmode="decimal" maxlength="30" placeholder="${esc((boat ? d.engineHours : d.mileage) || '')}"`)}${f('svcCost', 'Cost (£)', 'inputmode="decimal" placeholder="0.00"')}</div>
+          ${f('svcBy', 'Done by (optional)', 'maxlength="120" placeholder="Garage, dealer or yourself"')}
+          <label>Details (optional)<textarea name="svcDesc" rows="2" maxlength="2000" placeholder="Parts, what they found, advisories"></textarea></label>
+          <label>Next one due (optional)<input name="svcNext" type="date"></label>
+          <div class="chips"><button type="button" class="chip" data-act="svcNext" data-m="6">In 6 months</button><button type="button" class="chip" data-act="svcNext" data-m="12">In a year</button><button type="button" class="chip" data-act="svcNext" data-m="24">In 2 years</button></div>
+          <h3 class="stockh">Invoice or receipt</h3>
+          <div class="row2"><label class="btn">📷 Take photo<input type="file" accept="image/*" capture="environment" data-attach="doc" hidden></label><label class="btn">📄 Choose file<input type="file" accept="image/*,application/pdf" multiple data-attach="doc" hidden></label></div><div id="attList"></div>`;
+      })()
     }[kind];
     attPending = [];
     sheet(`<form id="actForm" data-kind="${kind}" data-id="${id}" novalidate autocomplete="off"><h2>${ACTIONS.find(a => a[0] === kind)[1]}</h2><p class="muted" style="margin-top:-6px">${esc(st.name)}</p>
@@ -626,7 +688,7 @@
     const v = (n) => form.elements[n] ? form.elements[n].value.trim() : '';
     const fail = (m) => { const e = $('actErr'); e.textContent = m; e.classList.remove('hidden'); };
     const st = currentState(id);
-    let note = v('note'); const c = {}; let summary;
+    let note = v('note'); const c = {}; let summary, svc = null;
     switch (kind) {
       case 'move':
         if (!v('location')) return fail('Enter where it is now.');
@@ -657,6 +719,16 @@
       case 'note':
         if (!note) return fail('Write the note.');
         summary = note.slice(0, 300); note = ''; break;
+      case 'service': {
+        const type = v('svcType') || 'Service', cost = v('svcCost').replace(/[£,\s]/g, ''), miles = v('svcMileage').replace(/,/g, '');
+        if (!v('svcDate')) return fail('Enter the date it was done.');
+        if (cost && !Number.isFinite(Number(cost))) return fail('Enter the cost as a number, like 120 or 89.99.');
+        if (v('svcNext') && v('svcNext') <= v('svcDate')) return fail('The next one due should be after the date it was done.');
+        svc = { date: v('svcDate'), type, mileage: miles, cost, by: v('svcBy'), description: v('svcDesc'), nextDueDate: v('svcNext') };
+        const boat = (st.details || {}).kind === 'boat';
+        summary = `${type}${miles ? ` at ${miles}${boat ? ' hours' : ' miles'}` : ''}${cost ? ', ' + gbp(cost) : ''}${svc.by ? ' by ' + svc.by : ''}${svc.nextDueDate ? ', next due ' + ukDate(svc.nextDueDate) : ''}`;
+        break;
+      }
       case 'photos': case 'receipt': {
         if (!attPending.length) return fail(kind === 'photos' ? 'Take or choose at least one photo.' : 'Add the receipt first.');
         const n = attPending.length;
@@ -669,7 +741,8 @@
     const info = itemInfo(id);
     const rec = { id: uid(), itemId: id, itemName: info.known ? info.name : '', at: new Date().toISOString(), kind, changes: c, summary, note, exportedAt: null };
     if (kind === 'photos') rec.photos = attPending.map(({ id, name, type, blob, takenAt }) => ({ id, name, type, blob, takenAt }));
-    if (kind === 'receipt') rec.documents = attPending.map(({ id, name, type, blob }) => ({ id, name, type, blob }));
+    if (kind === 'receipt' || kind === 'service') rec.documents = attPending.map(({ id, name, type, blob }) => ({ id, name, type, blob }));
+    if (svc) rec.service = svc;
     attPending = [];
     updates.push(rec);
     await kvSet('updates', updates);
@@ -679,6 +752,7 @@
   }
   document.addEventListener('submit', async (e) => {
     if (e.target.id === 'actForm') { e.preventDefault(); saveAction(e.target); }
+    if (e.target.id === 'spendForm') { e.preventDefault(); spendSave(); }
     if (e.target.id === 'stockForm') { e.preventDefault(); stock = { loc: e.target.loc.value, found: new Set(), unknown: new Set() }; runStockScan(); }
     if (e.target.id === 'quickUnlock') {
       e.preventDefault();
@@ -821,6 +895,7 @@
     const t = all[tripId] = all[tripId] || {};
     const cur = t[key] || {};
     cur[which] = on; if (which === 'back' && on) cur.packed = true;
+    cur.at = new Date().toISOString(); // goes back to the PC with the next Send
     t[key] = cur;
     await kvSet('tripTicks', all);
   }
@@ -1432,6 +1507,298 @@
     $('sheetBody').insertAdjacentHTML('beforeend', '<button class="btn danger" data-act="docDelete">Delete this document</button>');
   }
 
+
+  // ---------- reading receipts and labels on the phone (Tesseract OCR, offline after a one-time download) ----------
+  // The reader (tesseract.js, Apache-2.0) and its English data are served from this app's site (ocr/) and kept
+  // by the service worker, so after the first time it works with no internet. The picture never leaves the phone.
+  let ocrP = null;
+  function loadScript(src) { return new Promise((res, rej) => { const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error('download')); document.head.appendChild(el); }); }
+  function getOcr(show) {
+    if (!ocrP) ocrP = (async () => {
+      if (!window.Tesseract) await loadScript('ocr/tesseract.min.js');
+      const base = new URL('ocr/', location.href).href;
+      return Tesseract.createWorker('eng', 1, {
+        workerPath: base + 'worker.min.js', corePath: base, langPath: base, workerBlobURL: false, gzip: true, cacheMethod: 'none',
+        logger: (m) => { if (m && /loading|initiali/.test(m.status || '')) show('Getting the reader ready…'); else if (m && m.status === 'recognizing text') show(`Reading… ${Math.round((m.progress || 0) * 100)}%`); }
+      });
+    })().catch((e) => { ocrP = null; throw e; });
+    return ocrP;
+  }
+  async function ocrText(blob, show) {
+    let w;
+    try { w = await getOcr(show); }
+    catch (ex) { throw new Error(navigator.onLine === false || /download|fetch|network|Failed/i.test(String(ex && ex.message)) ? 'The first time, the reader needs the internet to download (about 7 MB). After that it works offline.' : 'The reader couldn\'t start on this phone: ' + (ex.message || ex)); }
+    show('Reading…');
+    const { data } = await w.recognize(blob);
+    return data.text || '';
+  }
+  // The same rules as the PC's receipt reader (src/ocr.js)
+  const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+  function amountsIn(line) { const out = [], re = /(?:£|GBP\s?)?\s?(\d{1,3}(?:,\d{3})+|\d{1,6})[.,](\d{2})(?!\d)/g; let m; while ((m = re.exec(line))) out.push(Number(m[1].replace(/,/g, '') + '.' + m[2])); return out; }
+  function isoDate(y, m, d) { if (y < 100) y += 2000; if (m < 1 || m > 12 || d < 1 || d > 31 || y < 1990 || y > 2100) return ''; const dt = new Date(Date.UTC(y, m - 1, d)); return dt.getUTCMonth() !== m - 1 ? '' : dt.toISOString().slice(0, 10); }
+  function findDate(text) {
+    const t = text.replace(/[Oo](?=\d)|(?<=\d)[Oo]/g, '0');
+    let m = t.match(/\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/);
+    if (m) { const v = isoDate(+m[1], +m[2], +m[3]); if (v) return v; }
+    const re = /\b(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})\b/g;
+    while ((m = re.exec(t))) { const v = isoDate(+m[3], +m[2], +m[1]); if (v) return v; }
+    m = t.match(/\b(\d{1,2})(?:st|nd|rd|th)?[\s-]+(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*[\s,-]+(\d{2,4})\b/i);
+    if (m) { const v = isoDate(+m[3], MONTHS[m[2].toLowerCase()], +m[1]); if (v) return v; }
+    return '';
+  }
+  function parseReceipt(text) {
+    const lines = String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    let total = null;
+    for (const l of lines.filter(l => /\b(grand\s*)?total\b|amount\s+due|balance\s+due|to\s+pay/i.test(l) && !/sub\s*-?\s*total|saving|discount|vat|tax|items?\b/i.test(l))) { const a = amountsIn(l); if (a.length) { total = a[a.length - 1]; break; } }
+    if (total === null) { const all = lines.flatMap(amountsIn).filter(n => n > 0 && n < 1e6); total = all.length ? Math.max(...all) : null; }
+    let shop = '';
+    for (const l of lines.slice(0, 6)) {
+      if ((l.match(/[A-Za-z]/g) || []).length < 3 || /receipt|invoice|vat\s*(no|reg)|tel|www\.|https?:|^\d/i.test(l)) continue;
+      const clean = l.replace(/[^\w&'.\- ]/g, '').trim(); if (!clean) continue;
+      shop = clean === clean.toUpperCase() ? clean.toLowerCase().replace(/\b\w/g, c => c.toUpperCase()) : clean; break;
+    }
+    return { shop, date: findDate(String(text || '')), total };
+  }
+  function parseLabel(text) {
+    const t = String(text || '').replace(/[|]/g, 'I');
+    const pick = (re) => { for (const m of t.matchAll(re)) { const v = m[1].replace(/[.,;:]+$/, ''); if (/\d/.test(v) && v.length >= 4 && !/^(NO|NUMBER)$/i.test(v)) return v.toUpperCase(); } return ''; };
+    return { serial: pick(/(?:S\s*\/\s*N|\bSN|SER(?:IAL)?\.?\s*(?:NO\.?|NUMBER|#)?)\s*[.:#]?\s*([A-Z0-9][A-Z0-9\-\/]{3,29})/gi), model: pick(/(?:M\s*\/\s*N|MODEL(?:\s*(?:NO\.?|NUMBER|#))?|\bMOD\.|TYPE)\s*[.:#]?\s*([A-Z0-9][A-Z0-9\-\/.]{2,29})/gi) };
+  }
+  // In the item form: fill the empty boxes only, and say what was filled
+  async function readReceiptIntoForm() {
+    const r = editing.receipts.slice().reverse().find(x => /^image\//.test(x.type)); if (!r) return;
+    const msg = $('receiptMsg'), btn = $('readReceiptBtn'), show = (t) => { msg.textContent = t; msg.classList.remove('hidden'); };
+    btn.disabled = true;
+    try {
+      const p = parseReceipt(await ocrText(r.blob, show)), f = $('form'), done = [];
+      if (p.shop && !f.elements.supplier.value) { f.elements.supplier.value = p.shop; done.push('shop'); }
+      if (p.date && !f.elements.purchaseDate.value) { f.elements.purchaseDate.value = p.date; done.push('date'); }
+      if (p.total !== null && !f.elements.purchasePrice.value) { f.elements.purchasePrice.value = p.total.toFixed(2); done.push('price'); }
+      show(done.length ? `Filled in the ${done.join(', ').replace(/, ([^,]*)$/, ' and $1')}. Check them: reading can make mistakes.` : (p.shop || p.date || p.total !== null) ? `Read: ${[p.shop, p.date && ukDate(p.date), p.total !== null && gbp(p.total)].filter(Boolean).join(', ')}. The boxes already had something in, so nothing was changed.` : 'Couldn\'t find a shop, date or total. Try a sharper, flatter photo in good light.');
+    } catch (ex) { show(ex.message || String(ex)); }
+    btn.disabled = false;
+  }
+  async function readLabelIntoForm() {
+    const p = editing.photos[editing.photos.length - 1]; if (!p) return;
+    const msg = $('labelMsg'), btn = $('readLabelBtn'), show = (t) => { msg.textContent = t; msg.classList.remove('hidden'); };
+    btn.disabled = true;
+    try {
+      const r = parseLabel(await ocrText(p.blob, show)), f = $('form'), done = [];
+      if (r.serial && !f.elements.serial.value) { f.elements.serial.value = r.serial; done.push(`serial number ${r.serial}`); }
+      if (r.model && !f.elements.model.value) { f.elements.model.value = r.model; done.push(`model ${r.model}`); }
+      show(done.length ? `Filled in the ${done.join(' and ')}. Check against the label.` : (r.serial || r.model) ? `Read ${[r.serial && 'serial ' + r.serial, r.model && 'model ' + r.model].filter(Boolean).join(' and ')}, but those boxes already have something in.` : 'Couldn\'t find a serial or model number. Photograph just the label, close up and straight on.');
+    } catch (ex) { show(ex.message || String(ex)); }
+    btn.disabled = false;
+  }
+
+  // ---------- vehicle and boat boxes in the item form ----------
+  function showDetBoxes() { const k = $('detKind').value; $('detVehicle').classList.toggle('hidden', k !== 'vehicle'); $('detBoat').classList.toggle('hidden', k !== 'boat'); }
+  $('detKind').onchange = showDetBoxes;
+  $('form').elements.category.addEventListener('change', (e) => {
+    const k = $('detKind');
+    if (k.value) return;
+    if (/^vehicles?$|car|van|motorbike|motorcycle/i.test(e.target.value)) { k.value = 'vehicle'; showDetBoxes(); }
+    else if (/marine|boat/i.test(e.target.value)) { k.value = 'boat'; showDetBoxes(); }
+  });
+  // The same category, place, shop, date, condition and tags as the last item saved on this phone
+  function copyLastItem() {
+    const last = items.find(x => x.id === $('copyLast').dataset.id); if (!last) return;
+    const f = $('form'), done = [];
+    for (const [k, label] of [['category', 'category'], ['location', 'place'], ['brand', 'brand'], ['supplier', 'shop'], ['purchaseDate', 'date bought'], ['condition', 'condition'], ['tags', 'tags']]) {
+      if (last[k] && !f.elements[k].value) { f.elements[k].value = last[k]; done.push(label); }
+    }
+    toast(done.length ? `Copied the ${done.join(', ').replace(/, ([^,]*)$/, ' and $1')} from "${last.name}"` : 'Nothing to copy: those boxes are already filled in', 3500);
+    f.elements.name.focus();
+  }
+
+  // ---------- packing-list ticks go back to the PC ----------
+  async function ticksAll() {
+    const all = await tripTicks(), out = [];
+    for (const [tripId, rows] of Object.entries(all)) for (const [key, t] of Object.entries(rows)) if (t && t.at) out.push({ tripId, key, packed: !!t.packed, back: !!t.back, at: t.at });
+    return out;
+  }
+  async function ticksPending() { const sent = (await kvGet('ticksSentAt')) || ''; return (await ticksAll()).filter(t => t.at > sent); }
+  function whatText(nItems, nChanges, nDocs, nSpends, nTicks, alwaysItems) {
+    const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    return [(alwaysItems || nItems) && pl(nItems, 'item'), nChanges && pl(nChanges, 'change'), nDocs && pl(nDocs, 'document'), nSpends && pl(nSpends, 'receipt'), nTicks && pl(nTicks, 'packing tick')].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
+  }
+
+  // ---------- spending receipts for Bills & budget ----------
+  let spends = [];
+  const spendsAll = async () => (await kvGet('spends').catch(() => null)) || [];
+  const SPEND_CATS = ['Groceries', 'Eating out', 'Fuel and transport', 'Car and bike', 'Pets', 'Health', 'Clothes', 'Home', 'Children', 'Gifts', 'Holidays', 'Hobbies', 'Other'];
+  let spendNow = null; // the receipt being added or changed
+  function spendForm(x) {
+    spendNow = x ? Object.assign({}, x, { saved: true }) : { id: uid(), createdAt: new Date().toISOString(), exportedAt: null, date: todayLocal(), amount: '', shop: '', category: '', paidWith: localStorage.getItem('paidWith') || 'card', note: '', pic: null };
+    spendRender();
+  }
+  function spendRender() {
+    const y = spendNow, cats = (inv && inv.budgetCats && inv.budgetCats.length) ? inv.budgetCats : SPEND_CATS;
+    const pic = y.pic && /^image\//.test(y.pic.type) ? `<img class="spendpic" src="${blobUrl(y.pic.blob)}" alt="The receipt">` : y.pic ? `<p class="muted">📄 ${esc(y.pic.name)}</p>` : '';
+    if (y.exportedAt) {
+      sheet(`<h2>🧾 ${esc(y.shop || 'Receipt')}</h2>${pic}
+        <p class="muted">${esc([gbp(y.amount), ukDate(y.date), y.category, y.paidWith === 'cash' ? 'Paid in cash' : 'Paid by card'].filter(Boolean).join(' · '))}</p>
+        <p class="muted small">Already sent to the PC. Change it in Bills &amp; budget there. You can delete the phone's copy to free up space.</p>
+        <button class="btn danger" data-act="spendDelete">Delete from this phone</button><button class="btn" data-act="closeSheet">Close</button>`);
+      return;
+    }
+    sheet(`<form id="spendForm" autocomplete="off" novalidate><h2>🧾 Spending receipt</h2>
+      ${pic}
+      <div class="row2"><label class="btn primary">📷 ${y.pic ? 'Retake' : 'Photograph it'}<input type="file" accept="image/*" capture="environment" data-spendpic hidden></label><label class="btn">🖼 Choose<input type="file" accept="image/*,application/pdf" data-spendpic hidden></label></div>
+      <div id="spendMsg" class="muted small readmsg hidden"></div>
+      <label>Shop<input name="shop" maxlength="120" value="${esc(y.shop)}" placeholder="e.g. Tesco"></label>
+      <div class="row2"><label>Amount (£) <span class="req">*</span><input name="amount" inputmode="decimal" value="${esc(y.amount)}" placeholder="0.00"></label><label>Date<input name="date" type="date" value="${esc(y.date)}"></label></div>
+      <label>Category<select name="category"><option value="">Choose on the PC</option>${cats.map(c => `<option${c === y.category ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+      <div class="paidseg" role="group" aria-label="Paid with"><button type="button" class="btn ${y.paidWith !== 'cash' ? 'on' : ''}" data-act="spendPaid" data-v="card">Card</button><button type="button" class="btn ${y.paidWith === 'cash' ? 'on' : ''}" data-act="spendPaid" data-v="cash">Cash</button></div>
+      <p class="muted small">${y.paidWith === 'cash' ? 'Cash: it goes into Bills &amp; budget as spending from a "Cash" account.' : 'Card: it\'s matched to the payment when you import your bank statement, and the receipt is kept with it.'}</p>
+      <label>Note (optional)<input name="note" maxlength="300" value="${esc(y.note)}" placeholder="What it was for"></label>
+      <div id="spendErr" class="error hidden" role="alert"></div>
+      <button class="btn primary" type="submit">Save receipt</button>
+      ${y.saved ? '<button class="btn danger" type="button" data-act="spendDelete">Delete</button>' : ''}
+      <button class="btn" type="button" data-act="closeSheet">Cancel</button></form>`);
+  }
+  function spendKeep() { const f = $('spendForm'); if (!f) return; for (const k of ['shop', 'amount', 'date', 'category', 'note']) spendNow[k] = f.elements[k].value.trim(); }
+  async function spendPicked(file) {
+    spendKeep();
+    if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) spendNow.pic = { name: file.name, type: 'application/pdf', blob: file };
+    else { const r = await shrink(file, 2400); spendNow.pic = { name: 'receipt-' + r.name, type: r.type, blob: r.blob }; }
+    spendRender();
+    if (!/^image\//.test(spendNow.pic.type)) return;
+    const me = spendNow, msg = $('spendMsg'), show = (t) => { if (spendNow === me && msg.isConnected) { msg.textContent = t; msg.classList.remove('hidden'); } };
+    try {
+      const p = parseReceipt(await ocrText(me.pic.blob, show));
+      const f = $('spendForm'); if (!f || spendNow !== me) return;
+      const done = [];
+      if (p.shop && !f.elements.shop.value) { f.elements.shop.value = p.shop; done.push('shop'); }
+      if (p.date) { f.elements.date.value = p.date; done.push('date'); }
+      if (p.total !== null && !f.elements.amount.value) { f.elements.amount.value = p.total.toFixed(2); done.push('total'); }
+      spendKeep();
+      show(done.length ? `Read the ${done.join(', ').replace(/, ([^,]*)$/, ' and $1')}. Check them: reading can make mistakes.` : 'Couldn\'t read the shop, date or total. Type them in.');
+    } catch (ex) { show(ex.message || String(ex)); }
+  }
+  async function spendSave() {
+    spendKeep();
+    const y = Object.assign({}, spendNow), err = (m) => { const e = $('spendErr'); e.textContent = m; e.classList.remove('hidden'); };
+    const n = Number(String(y.amount).replace(/[£,\s]/g, ''));
+    if (!y.amount || !Number.isFinite(n) || n <= 0) return err('Enter the amount, like 12.50.');
+    y.amount = n.toFixed(2);
+    if (!y.date) y.date = todayLocal();
+    try { localStorage.setItem('paidWith', y.paidWith); } catch (_) {}
+    const all = await spendsAll(), i = all.findIndex(z => z.id === y.id);
+    y.updatedAt = new Date().toISOString();
+    delete y.saved;
+    if (i >= 0) all[i] = y; else all.push(y);
+    try { await kvSet('spends', all); } catch (ex) { return err('Couldn\'t save on this phone: ' + (ex.message || ex)); }
+    delete y.saved; spendNow = null; closeSheet();
+    toast(`✓ ${y.shop || 'Receipt'} ${gbp(y.amount)} saved. It goes to the PC with your next Send.`, 4000);
+    renderList();
+  }
+
+  // ---------- Log a service: choose the vehicle or boat ----------
+  async function servicePick() {
+    await autoOpen();
+    const vehicles = inv ? inv.items.filter(a => (a.details || {}).kind && !GONE.includes(currentState(a.id).status)) : [];
+    const mine = items.filter(a => a.details && a.details.kind);
+    sheet(`<h2>🔧 Log a service</h2>
+      <button class="btn primary" data-act="scanItem"><span data-icon="qr"></span>Scan its label</button>
+      ${vehicles.length || mine.length ? `<h3 class="stockh">Or choose</h3><ul class="stocklist">${[...vehicles, ...mine].map(a => `<li data-act="itemAction" data-kind="service" data-id="${a.id}">${esc(a.name)}<small>${esc([(a.details || {}).reg, (a.details || {}).boatName, a.location].filter(Boolean).join(' · '))}</small></li>`).join('')}</ul>`
+        : `<p class="muted small">${inv ? 'No vehicles or boats in your inventory copy. On the PC, set an item\'s type to vehicle or boat, then send a new inventory file.' : 'Load your inventory from the PC (Items) to choose from your vehicles and boats, or scan the item\'s label.'}</p>`}
+      <p class="muted small">Any item can have a service logged: scan its label, then choose <b>Log a service</b>.</p>
+      <button class="btn" data-act="closeSheet">Close</button>`);
+  }
+
+  // ---------- Coming up (from the PC's reminders, saved in the inventory file) ----------
+  const daysFrom = (iso) => { const t = new Date(), t0 = Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()); return Math.round((Date.parse(iso + 'T00:00:00Z') - t0) / 86400000); };
+  function comingList() {
+    if (!inv || !Array.isArray(inv.coming)) return [];
+    // what's changed on this phone since: returned, sold or got rid of, or a new service logged
+    const out = inv.coming.filter(r => {
+      if (!r.itemId) return true;
+      const st = currentState(r.itemId);
+      if (GONE.includes(st.status)) return false;
+      if (/^due back/i.test(r.kind) && st.status !== 'Lent out') return false;
+      return !updates.some(u => u.itemId === r.itemId && u.service && u.service.type.toLowerCase() === r.kind.toLowerCase() && u.service.date >= addDays(r.date, -60));
+    }).map(r => Object.assign({}, r));
+    for (const u of updates) if (u.service && u.service.nextDueDate) out.push({ date: u.service.nextDueDate, kind: u.service.type, name: u.itemName || itemInfo(u.itemId).name, itemId: u.itemId, phone: true });
+    for (const r of out) r.days = daysFrom(r.date);
+    return out.filter(r => r.days >= -60).sort((a, b) => a.days - b.days);
+  }
+  function addDays(iso, n) { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  function whenText(n) { return n < -1 ? `${-n} days ago` : n === -1 ? 'yesterday' : n === 0 ? 'today' : n === 1 ? 'tomorrow' : n < 60 ? `in ${n} days` : `in ${Math.round(n / 30.4)} months`; }
+  function comingRow(r) {
+    const d = new Date(r.date + 'T00:00:00Z');
+    return `<div class="crow ${r.days < 0 ? 'over' : r.days <= 7 ? 'soon' : ''}" ${r.itemId ? `data-act="invItemOpen" data-id="${esc(r.itemId)}"` : ''}><span class="cd">${d.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' })}<b>${d.getUTCDate()}</b></span><span class="ct"><div>${esc(r.kind)}: ${esc(r.name)}</div><div>${r.days < 0 ? 'Overdue, ' : ''}${whenText(r.days)}${r.phone ? ' · logged on this phone' : ''}</div></span></div>`;
+  }
+  function renderComing() {
+    const all = comingList(), near = all.filter(r => r.days <= 30);
+    $('coming').classList.toggle('hidden', !near.length);
+    if (!near.length) return;
+    $('comingList').innerHTML = near.slice(0, 4).map(comingRow).join('') + `<button class="more" data-act="comingAll">See all ${all.length} coming up</button>`;
+  }
+  function showComing() {
+    const all = comingList();
+    sheet(`<h2>📅 Coming up</h2><div class="comingcard">${all.length ? all.map(comingRow).join('') : '<p class="muted">Nothing in the next year.</p>'}</div>
+      <p class="muted small">From the inventory file you saved on the PC on ${inv ? new Date(inv.exportedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''}, plus services logged on this phone. Send a new inventory file to bring it up to date.</p>
+      <button class="btn" data-act="closeSheet">Close</button>`);
+  }
+
+  // ---------- lock with fingerprint (or the phone's screen lock) ----------
+  // Uses the phone's own screen lock through WebAuthn: the app shows nothing until Android confirms it's you.
+  // It's a lock screen for the app, not extra encryption: what's stored on the phone isn't encrypted by it.
+  const LOCK_AFTER_MS = 60 * 1000;
+  let hiddenAt = 0, unlocking = false;
+  const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+  async function lockAvailable() { try { return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch (_) { return false; } }
+  async function lockOn() { try { return !!(await kvGet('lockCred')); } catch (_) { return false; } }
+  function showLock(on) { $('lockScreen').classList.toggle('hidden', !on); document.body.classList.toggle('locked', on); if (on) $('lockErr').classList.add('hidden'); }
+  async function verifyUser(credId) {
+    const cred = await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: Uint8Array.from(atob(credId), c => c.charCodeAt(0)) }], userVerification: 'required', timeout: 60000 } });
+    const flags = new Uint8Array(cred.response.authenticatorData)[32];
+    if (!(flags & 0x04)) throw new Error('The phone didn\'t confirm it was you.'); // UV: the person was checked, not just present
+    return true;
+  }
+  async function unlockApp() {
+    if (unlocking) return; unlocking = true;
+    try { const c = await kvGet('lockCred'); if (c) await verifyUser(c.id); showLock(false); }
+    catch (ex) { const e = $('lockErr'); e.textContent = ex && ex.name === 'NotAllowedError' ? 'Not unlocked. Tap Unlock to try again.' : (ex.message || String(ex)); e.classList.remove('hidden'); }
+    unlocking = false;
+  }
+  async function lockSetup() {
+    if (await lockOn()) {
+      sheet(`<h2>🔒 Lock with fingerprint</h2><p>OpenSafe Capture asks for your fingerprint or screen lock when it opens, and after a minute in the background.</p>
+        <button class="btn danger" data-act="lockOff">Turn the lock off</button><button class="btn" data-act="closeSheet">Close</button>`);
+      return;
+    }
+    if (!(await lockAvailable())) { sheet(`<h2>🔒 Lock with fingerprint</h2><p>This phone or browser can't do it: it needs Chrome on Android with a fingerprint, face unlock or screen lock (PIN, pattern or password) set up.</p><button class="btn" data-act="closeSheet">OK</button>`); return; }
+    sheet(`<h2>🔒 Lock with fingerprint</h2>
+      <p>OpenSafe Capture will ask for your fingerprint (or your phone's PIN, pattern or password) when it opens, and after it's been in the background for a minute.</p>
+      <p class="muted small">It stops someone picking up your unlocked phone and looking through it. It doesn't add encryption: your inventory copy is already encrypted with its passphrase. If the phone's screen lock is ever removed, the app can't be unlocked until you clear its data (Chrome → site settings) and load your files again.</p>
+      <button class="btn primary" data-act="lockOnNow">Turn it on</button><button class="btn" data-act="closeSheet">Cancel</button>`);
+  }
+  async function lockTurnOn() {
+    try {
+      const cred = await navigator.credentials.create({ publicKey: {
+        challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'OpenSafe Capture', id: location.hostname },
+        user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'OpenSafe Capture', displayName: 'OpenSafe Capture' },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000, attestation: 'none' } });
+      const id = b64u(cred.rawId);
+      await verifyUser(id); // check it works before relying on it
+      await kvSet('lockCred', { id, at: new Date().toISOString() });
+      closeSheet(); toast('✓ Lock turned on', 3000); lockMenuText();
+    } catch (ex) { toast(ex && ex.name === 'NotAllowedError' ? 'Not turned on: the fingerprint check was cancelled.' : 'Couldn\'t turn it on: ' + (ex.message || ex), 5000); }
+  }
+  async function lockTurnOff() {
+    try { const c = await kvGet('lockCred'); if (c) await verifyUser(c.id); } catch (_) { toast('Confirm it\'s you to turn the lock off.', 4000); return; }
+    await kvSet('lockCred', undefined); closeSheet(); toast('Lock turned off'); lockMenuText();
+  }
+  async function lockMenuText() { $('lockMenu').textContent = (await lockOn()) ? 'Fingerprint lock: on' : 'Lock with fingerprint…'; }
+  document.addEventListener('visibilitychange', async () => {
+    if (!(await lockOn())) return;
+    if (document.hidden) { hiddenAt = Date.now(); showLock(true); return; } // covers the screen in the app switcher too
+    if (hiddenAt && Date.now() - hiddenAt < LOCK_AFTER_MS && !unlocking) showLock(false);
+  });
+
   // ---------- events ----------
   document.addEventListener('click', async (e) => {
     const tabBtn = e.target.closest('#tabs button[data-tab]');
@@ -1451,6 +1818,8 @@
     if (card) { const it = items.find(i => i.id === card.dataset.id); if (it) showForm(it); return; }
     const dcard = e.target.closest('[data-doc]');
     if (dcard) { docOpen(dcard.dataset.doc); return; }
+    const scard = e.target.closest('[data-spend]');
+    if (scard) { const x = spends.find(z => z.id === scard.dataset.spend); if (x) spendForm(x); return; }
     if (e.target.id === 'sheet') { closeSheet(); return; }
     const menuOpen = !$('menu').classList.contains('hidden');
     if (menuOpen && !e.target.closest('#menu') && e.target.id !== 'menuBtn') $('menu').classList.add('hidden');
@@ -1459,6 +1828,19 @@
     $('menu').classList.add('hidden');
     switch (a.dataset.act) {
       case 'new': showForm(null); break;
+      case 'copyLast': copyLastItem(); break;
+      case 'readReceipt': readReceiptIntoForm(); break;
+      case 'readLabel': readLabelIntoForm(); break;
+      case 'spend': spendForm(null); break;
+      case 'spendPaid': spendKeep(); spendNow.paidWith = a.dataset.v; spendRender(); break;
+      case 'spendDelete': if (spendNow && confirm('Delete this receipt from the phone?')) { await kvSet('spends', (await spendsAll()).filter(z => z.id !== spendNow.id)); spendNow = null; closeSheet(); renderList(); toast('Deleted'); } break;
+      case 'servicePick': servicePick(); break;
+      case 'svcNext': { const f = $('actForm'), base = (f && f.elements.svcDate.value) || todayLocal(), d = new Date(base + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + Number(a.dataset.m)); if (f) f.elements.svcNext.value = d.toISOString().slice(0, 10); break; }
+      case 'comingAll': showComing(); break;
+      case 'lockSetup': lockSetup(); break;
+      case 'lockOnNow': lockTurnOn(); break;
+      case 'lockOff': lockTurnOff(); break;
+      case 'unlockApp': unlockApp(); break;
       case 'export': doExport(false); break;
       case 'exportAll': doExport(true); break;
       case 'share': shareExport(); break;
@@ -1489,7 +1871,7 @@
       case 'tripMode': showTrip(a.dataset.id, a.dataset.mode); break;
       case 'tripScan': tripScan(a.dataset.id); break;
       case 'tripTick': { const t = inv.trips.find(x => x.id === a.dataset.id); const r = (await tripRows(t)).find(x => x.key === a.dataset.key); if (r) await setTick(t.id, r.key, tripMode, !r[tripMode]); showTrip(t.id); break; }
-      case 'tripReset': if (confirm('Untick everything on this list on this phone?')) { const all = await tripTicks(); const t = inv.trips.find(x => x.id === a.dataset.id); all[t.id] = {}; for (const r of [...t.items, ...t.extras]) all[t.id][r.id] = { packed: false, back: false }; await kvSet('tripTicks', all); showTrip(t.id); } break;
+      case 'tripReset': if (confirm('Untick everything on this list on this phone?')) { const all = await tripTicks(); const t = inv.trips.find(x => x.id === a.dataset.id); all[t.id] = {}; const at = new Date().toISOString(); for (const r of [...t.items, ...t.extras]) all[t.id][r.id] = { packed: false, back: false, at }; await kvSet('tripTicks', all); showTrip(t.id); } break;
       case 'stockCheck': startStockCheck(); break;
       case 'roomScan': roomStart(); break;
       case 'docScan': docNew().catch(ex => toast(ex.message || String(ex), 5000)); break;
@@ -1525,11 +1907,13 @@
         const done = items.filter(i => i.exportedAt);
         await loadUpdates();
         const doneU = updates.filter(u => u.exportedAt);
-        if (!done.length && !doneU.length) { toast('Nothing exported to remove'); break; }
-        const what = [done.length && `${done.length} exported item${done.length === 1 ? '' : 's'}`, doneU.length && `${doneU.length} exported change${doneU.length === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
+        const doneS = (await spendsAll()).filter(x => x.exportedAt);
+        if (!done.length && !doneU.length && !doneS.length) { toast('Nothing sent to remove'); break; }
+        const what = [done.length && `${done.length} sent item${done.length === 1 ? '' : 's'}`, doneU.length && `${doneU.length} sent change${doneU.length === 1 ? '' : 's'}`, doneS.length && `${doneS.length} sent receipt${doneS.length === 1 ? '' : 's'}`].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
         if (confirm(`Remove ${what} from this device? Only do this once they're safely imported on your PC.`)) {
           for (const it of done) await delItem(it.id);
           if (doneU.length) await kvSet('updates', updates.filter(u => !u.exportedAt));
+          if (doneS.length) await kvSet('spends', (await spendsAll()).filter(x => !x.exportedAt));
           toast('Removed'); renderList();
         }
         break;
@@ -1541,7 +1925,7 @@
       case 'about': {
         let est = '';
         try { const q = await navigator.storage.estimate(); est = `Using ${(q.usage / 1048576).toFixed(1)} MB on this device.`; } catch (_) {}
-        sheet(`<h2>About OpenSafe Capture</h2><p>Add items here, then export them to OpenSafe on your PC. Nothing leaves this device until you export it.</p><p class="muted">Scan a room downloads its recognition files once (about 19 MB; the model comes from Google). The camera picture is never sent anywhere. Recognition uses MediaPipe by Google (Apache-2.0 licence).</p><p class="muted">${esc(est)} ${items.length} item${items.length === 1 ? '' : 's'} stored.</p><button class="btn" data-act="closeSheet">OK</button>`);
+        sheet(`<h2>About OpenSafe Capture</h2><p>Add items here, then export them to OpenSafe on your PC. Nothing leaves this device until you export it.</p><p class="muted">Scan a room downloads its recognition files once (about 19 MB; the model comes from Google). The camera picture is never sent anywhere. Recognition uses MediaPipe by Google (Apache-2.0 licence).</p><p class="muted">Reading receipts and labels downloads the reader once (about 7 MB, from this app's site). It runs on the phone with Tesseract.js (Apache-2.0 licence).</p><p class="muted">${esc(est)} ${items.length} item${items.length === 1 ? '' : 's'} stored.</p><button class="btn" data-act="closeSheet">OK</button>`);
         break;
       }
     }
@@ -1611,5 +1995,6 @@
   }
 
   for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = window.icon ? icon(el.dataset.icon) : '';
+  lockOn().then(on => { if (on) { showLock(true); unlockApp(); } lockMenuText(); });
   autoOpen().finally(async () => { showHome(); openFromHash(); await showShared(); });
 })();

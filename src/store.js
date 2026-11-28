@@ -1370,8 +1370,8 @@ class Store {
     if (!obj || obj.format !== 'opensafe-export' || !Array.isArray(obj.items)) {
       throw new Error('This file isn\'t an OpenSafe export. Export it from OpenSafe Capture on your phone or tablet.');
     }
-    if (Number(obj.version) > 5) throw new Error('This file was made by a newer version of OpenSafe Capture. Update OpenSafe on this PC and try again.');
-    const res = { added: 0, updated: 0, unchanged: 0, photos: 0, documents: 0, errors: [], names: [], changes: 0, changeLines: [], skippedChanges: [] };
+    if (Number(obj.version) > 6) throw new Error('This file was made by a newer version of OpenSafe Capture. Update OpenSafe on this PC and try again.');
+    const res = { added: 0, updated: 0, unchanged: 0, photos: 0, documents: 0, errors: [], names: [], changes: 0, changeLines: [], skippedChanges: [], services: 0, ticks: 0 };
     const touched = new Map(); // item id -> when it was last edited before this import (null for new items)
     for (const it of obj.items.slice(0, 10000)) {
       try {
@@ -1399,6 +1399,14 @@ class Store {
             if (empty && has && !(f === 'name' && asset.name)) { asset[f] = incoming[f]; changed = true; }
           }
           if (!asset.tags.length && incoming.tags.length) { asset.tags = incoming.tags; changed = true; }
+          // vehicle or boat details typed on the phone (export version 6): fill the empty ones
+          const inD = incoming.details || {}, d = asset.details || { kind: '' };
+          if (inD.kind && (!d.kind || d.kind === inD.kind)) {
+            const merged = Object.assign({}, d, { kind: inD.kind });
+            for (const [k, v] of Object.entries(inD)) if (k !== 'kind' && v && !merged[k]) { merged[k] = v; changed = true; }
+            if (!d.kind) changed = true;
+            asset.details = cleanDetails(merged);
+          }
         }
         const seen = new Set([...asset.photos, ...asset.documents].map(x => x.captureId).filter(Boolean));
         for (const p of Array.isArray(it.photos) ? it.photos.slice(0, 100) : []) {
@@ -1416,8 +1424,24 @@ class Store {
       }
     }
     if (Array.isArray(obj.updates)) this._applyPhoneUpdates(obj.updates, res, touched);
+    if (Array.isArray(obj.tripTicks)) res.ticks = this._applyPhoneTicks(obj.tripTicks);
     this.save();
     return res;
+  }
+
+  /** Packing-list ticks made on the phone (export version 6). The phone's tick is the newer one, so it's applied as it is. */
+  _applyPhoneTicks(list) {
+    let n = 0;
+    for (const x of list.slice(0, 20000)) {
+      if (!x || typeof x !== 'object') continue;
+      const t = (this.data.trips || []).find(tr => tr.id === String(x.tripId));
+      if (!t) continue;
+      const row = t.items.find(i => i.assetId === String(x.key)) || t.extras.find(e => e.id === String(x.key));
+      if (!row) continue;
+      const packed = !!x.packed || !!x.back, back = !!x.back;
+      if (row.packed !== packed || row.back !== back) { row.packed = packed; row.back = back; n++; }
+    }
+    return n;
   }
 
   /**
@@ -1452,7 +1476,24 @@ class Store {
       const c = (u.changes && typeof u.changes === 'object') ? u.changes : {};
       const files = [...(Array.isArray(u.photos) ? u.photos.slice(0, 100).map(p => ['photo', p]) : []), ...(Array.isArray(u.documents) ? u.documents.slice(0, 100).map(d => ['document', d]) : [])];
       const stale = !!(base && Date.parse(base) > Date.parse(u.at));
-      if (stale && !files.length) {
+      // A service logged on the phone (export version 6) is a new entry in the service log, so it's added even if the item was edited since.
+      const svc = u.kind === 'service' && u.service && typeof u.service === 'object' ? u.service : null;
+      if (svc) {
+        const rec = { id: uidL, date: cleanDate(svc.date) || String(u.at).slice(0, 10), type: cleanString(svc.type, 60) || 'Service', description: cleanString(svc.description, 2000), cost: cleanMoney(svc.cost), by: cleanString(svc.by, 120), mileage: cleanString(svc.mileage, 30), nextDueDate: cleanDate(svc.nextDueDate), source: 'phone' };
+        if (!asset.service.some(s => s.id === rec.id)) { asset.service.push(rec); asset.service.sort((a, b) => b.date.localeCompare(a.date)); res.services++; }
+        const det = asset.details || {};
+        // the reading and the next MOT or service date go on the vehicle's details too, unless the PC already has a later one
+        if (det.kind && rec.mileage) {
+          const k = det.kind === 'boat' ? 'engineHours' : 'mileage', num = (v) => Number(String(v || '').replace(/[^\d.]/g, ''));
+          if (!det[k] || num(rec.mileage) > num(det[k])) det[k] = cleanString(rec.mileage, 20);
+        }
+        if (det.kind && rec.nextDueDate) {
+          const k = /^mot\b/i.test(rec.type) && det.kind === 'vehicle' ? 'motDue' : /road\s*tax/i.test(rec.type) && det.kind === 'vehicle' ? 'taxDue' : /service/i.test(rec.type) ? 'serviceDue' : '';
+          if (k && (!det[k] || rec.nextDueDate > det[k])) det[k] = rec.nextDueDate;
+        }
+        if (det.kind) asset.details = cleanDetails(det);
+      }
+      if (stale && !files.length && !svc) {
         res.skippedChanges.push(`${asset.name}: "${cleanString(u.summary, 200) || 'change'}" was made on the phone before the item was last edited on this PC, so it wasn't applied.`);
         applied.add(uidL); this.data.appliedUpdates.push(uidL);
         continue;
@@ -1618,7 +1659,10 @@ class Store {
       const n = diff(p.renewalDate);
       if (n <= days && n >= -60) out.push({ policyId: p.id, assetName: `${p.insurer || 'Insurance'}${p.type ? ' (' + p.type + ')' : ''}`, kind: 'Insurance renewal', date: p.renewalDate, daysLeft: n });
     }
-    return out.sort((x, y) => x.daysLeft - y.daysLeft);
+    // The same thing twice (an MOT date on the vehicle and the MOT's next-due date in its service log): show it once.
+    const seenR = new Set();
+    return out.filter(r => { if (!r.assetId) return true; const k = r.assetId + '|' + r.kind.toLowerCase() + '|' + r.date; if (seenR.has(k)) return false; seenR.add(k); return true; })
+      .sort((x, y) => x.daysLeft - y.daysLeft);
   }
 
   // ---------- Bills & budget ----------
@@ -1635,7 +1679,7 @@ class Store {
     if (!b.maps || typeof b.maps !== 'object') b.maps = {};
     if (!b.accounts || typeof b.accounts !== 'object') b.accounts = {};
     if (!Array.isArray(b.ignored)) b.ignored = [];
-    for (const k of ['debts', 'other', 'netWorth', 'savingsMade', 'dismissed']) if (!Array.isArray(b[k])) b[k] = [];
+    for (const k of ['debts', 'other', 'netWorth', 'savingsMade', 'dismissed', 'receiptsWaiting', 'phoneSpends']) if (!Array.isArray(b[k])) b[k] = [];
     b.settings = Object.assign({ monthStart: { day: 1, weekend: '' }, buffer: 0, everyday: true, style: 'categories', flexLimit: 0, debtExtra: 0, debtOrder: 'avalanche', belongings: true }, b.settings || {});
     return b;
   }
@@ -1826,6 +1870,7 @@ class Store {
     }
     b.transactions.push(...fresh);
     b.transactions.sort((x, y) => x.date.localeCompare(y.date));
+    res.receipts = this._matchWaitingReceipts();
     imp.added = res.added = fresh.length;
     if (fresh.length) b.imports.push(imp);
     b.imports = b.imports.slice(-200);
@@ -1847,6 +1892,69 @@ class Store {
       if (loose) { const k = t.date + '|' + Math.round(t.amount); if (pool[k] > 0) { pool[k]--; out.push(t); } }
     }
     return out;
+  }
+  /**
+   * Spending receipts photographed in OpenSafe Capture (export version 6). Each receipt picture goes into Data
+   * (folder "Receipts"). Cash: becomes a transaction in a "Cash" account, as no bank statement will show it.
+   * Card: linked to the matching payment (same amount, within 4 days) once it's imported from a statement;
+   * until then it waits, and each bank import tries again.
+   */
+  importPhoneSpending(list) {
+    const b = this.budget();
+    const res = { cash: 0, linked: 0, waiting: 0, skipped: 0, errors: [] };
+    const seen = new Set(b.phoneSpends);
+    for (const x of (Array.isArray(list) ? list : []).slice(0, 2000)) {
+      try {
+        if (!x || typeof x !== 'object' || !/^[0-9a-f-]{36}$/i.test(String(x.id))) continue;
+        const id = String(x.id).toLowerCase();
+        if (seen.has(id)) { res.skipped++; continue; }
+        const pounds = cleanMoney(x.amount);
+        if (!pounds || pounds <= 0) { res.errors.push(`${cleanString(x.shop, 80) || 'A receipt'}: no amount`); continue; }
+        const amount = -Math.round(pounds * 100), date = cleanDate(x.date) || todayIso();
+        const shop = cleanString(x.shop, 120), note = cleanString(x.note, 300);
+        const cat = b.categories.find(c => c.name.toLowerCase() === cleanString(x.category, 60).toLowerCase());
+        const ukd = new Date(date + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+        let entryId = '';
+        const r = x.receipt;
+        if (r && r.data) {
+          const e = this.saveLibraryEntry({ kind: 'data', title: `${shop || 'Receipt'}, ${ukd}, £${pounds.toFixed(2)}`, from: shop, docDate: date, folder: 'Receipts', notes: note, source: 'phone', phoneId: id });
+          try { this.addLibraryFile(e.id, cleanString(r.name, 120) || 'receipt.jpg', Buffer.from(String(r.data), 'base64')); entryId = e.id; }
+          catch (err) { this.deleteLibraryEntry(e.id); this.purgeLibraryEntry(e.id); res.errors.push(`${shop || 'Receipt'}: ${err.message}`); }
+        }
+        if (x.paidWith === 'cash') {
+          b.transactions.push({ id: uid(), key: 'phone-' + id, importId: 'phone', account: 'Cash', date, amount, description: shop || 'Cash spending', type: 'Receipt from phone', bankCategory: '', categoryId: cat ? cat.id : '', billId: '', caseName: '', note, receiptId: entryId, source: 'phone' });
+          b.transactions.sort((p, q) => p.date.localeCompare(q.date));
+          res.cash++;
+        } else {
+          b.receiptsWaiting.push({ id, entryId, date, amount, categoryId: cat ? cat.id : '', note, shop });
+          if (this._matchWaitingReceipts([id])) res.linked++; else res.waiting++;
+        }
+        b.phoneSpends.push(id); seen.add(id);
+      } catch (e) { res.errors.push(String(e.message || e)); }
+    }
+    b.phoneSpends = b.phoneSpends.slice(-5000);
+    this.save();
+    return res;
+  }
+  /** Link card receipts waiting for their payment: the same amount, 0–4 days after the receipt's date (or a day before), not already linked. */
+  _matchWaitingReceipts(only) {
+    const b = this.budget();
+    const day = (s) => Date.parse(s + 'T00:00:00Z') / 86400000;
+    let n = 0;
+    b.receiptsWaiting = b.receiptsWaiting.filter(w => {
+      if (only && !only.includes(w.id)) return true;
+      const cands = b.transactions.filter(t => t.amount === w.amount && t.account !== 'Cash' && !t.receiptId && !t.receiptFor && day(t.date) - day(w.date) >= -1 && day(t.date) - day(w.date) <= 4)
+        .sort((p, q) => Math.abs(day(p.date) - day(w.date)) - Math.abs(day(q.date) - day(w.date)));
+      const t = cands[0];
+      if (!t) return true;
+      t.receiptFor = w.id;
+      if (w.entryId) t.receiptId = w.entryId;
+      if (!t.categoryId && w.categoryId) t.categoryId = w.categoryId;
+      if (w.note && !t.note) t.note = w.note;
+      n++;
+      return false;
+    });
+    return n;
   }
   /** Take back an import: removes the transactions it added. */
   undoImport(importId) {
