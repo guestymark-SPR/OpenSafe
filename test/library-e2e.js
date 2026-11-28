@@ -46,7 +46,7 @@ app.on('browser-window-created', (_e, win) => {
       R.menu = await js(`[...document.querySelectorAll('#nav > *')].map(e => e.innerText.trim()).filter(Boolean)`);
 
       // ---- Documents: empty page, then add a scanned PDF (picture only, no text layer)
-      await js(`document.querySelector('[data-nav=docs]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       R.docsEmpty = await js(`document.querySelector('.card.empty').innerText.slice(0, 120)`);
       await shot('l1-docs-empty');
       pick = [path.join(SAMPLES, 'scanned.pdf')];
@@ -57,11 +57,11 @@ app.on('browser-window-created', (_e, win) => {
       R.readAll1 = await waitRead();
       // a second document with a text layer, added by "drop" path (main's addPaths)
       pick = [path.join(SAMPLES, 'text.pdf')];
-      await js(`document.querySelector('[data-nav=docs]').click()`); await wait(300);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(300);
       await js(`document.querySelector('.head [data-action=libAdd]').click()`); await wait(1200);
       await js(`{ const f = document.getElementById('libForm'); f.title.value = 'Council tax bill 2027'; f.docType.value = 'Bill'; f.from.value = 'Sandwell Council'; f.requestSubmit(); }`); await wait(600);
       R.readAll2 = await waitRead();
-      await js(`document.querySelector('[data-nav=docs]').click()`); await wait(1500);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(1500);
       R.docsList = await js(`[...document.querySelectorAll('#libList tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())`);
       R.thumbs = await js(`document.querySelectorAll('#libList img.lthumb').length`);
       await shot('l3-docs-list');
@@ -93,7 +93,7 @@ app.on('browser-window-created', (_e, win) => {
       R.filesNow = await js(`[...document.querySelectorAll('.libfile b')].map(b => b.innerText)`);
 
       // ---- Reminders: the reply-by date
-      await js(`document.querySelector('[data-nav=reminders]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'reminders'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       R.reminderRow = await js(`[...document.querySelectorAll('.rowi')].map(r => r.innerText.replace(/\\s+/g, ' ')).find(t => t.includes('Reply')) || ''`);
       await js(`[...document.querySelectorAll('.rowi')].find(r => r.innerText.includes('Reply')).click()`); await wait(800);
       R.reminderOpens = await js(`document.querySelector('.libhead h1').innerText`);
@@ -101,13 +101,13 @@ app.on('browser-window-created', (_e, win) => {
       R.afterDone = await js(`document.querySelector('.libhead').innerText.replace(/\\s+/g, ' ')`);
 
       // ---- Data: email, Word, Excel, and a program (refused)
-      await js(`document.querySelector('[data-nav=files]').click()`); await wait(400);
-      R.dataHighlighted = await js(`document.querySelector('.side [data-nav=files]').classList.contains('on')`);
+      await js(`(b => { b.dataset.nav = 'files'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
+      R.dataHighlighted = await js(`document.querySelector('.hubtabs [data-nav=files]').classList.contains('on')`);
       pick = [path.join(SAMPLES, 'mail.eml'), path.join(SAMPLES, 'tenancy.docx'), path.join(SAMPLES, 'costs.xlsx'), exe];
       await js(`document.querySelector('.head [data-action=libAdd]').click()`); await wait(1500);
       R.dataToast = await js(`document.getElementById('toast').innerText`);
       R.readAll4 = await waitRead();
-      await js(`document.querySelector('[data-nav=files]').click()`); await wait(1000);
+      await js(`(b => { b.dataset.nav = 'files'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(1000);
       R.dataList = await js(`[...document.querySelectorAll('#libList tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())`);
       await shot('l6-data-list');
       await js(`{ const q = document.getElementById('libQ'); q.value = 'DPS-998877'; q.dispatchEvent(new Event('input')); }`); await wait(800);
@@ -135,12 +135,12 @@ app.on('browser-window-created', (_e, win) => {
       // ---- Vault: move the award letter in, lock, it disappears; nothing readable on disk
       await js(`window.keep.vaultUnlock('4826')`); await wait(600);
       const afcs = (await lib()).find(e => e.title === 'AFCS award letter');
-      await js(`document.querySelector('[data-nav=docs]').click()`); await wait(300);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(300);
       await js(`[...document.querySelectorAll('#libList tbody tr')].find(r => r.innerText.includes('AFCS award')).click()`); await wait(800);
       await js(`document.querySelector('[data-action=libVault]').click()`); await wait(800);
       R.inVaultPill = await js(`!!document.querySelector('.libhead .pill.vault')`);
       await js(`window.keep.vaultLock()`); await wait(800);
-      await js(`document.querySelector('[data-nav=docs]').click()`); await wait(500);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       R.docsWhileVaultLocked = await js(`[...document.querySelectorAll('#libList tbody tr b')].map(b => b.innerText)`);
       R.vaultNote = await js(`document.getElementById('view').innerText.includes('Unlock the vault')`);
       R.searchVaultLocked = await js(`window.keep.libSearch('document', 'tariff')`);
@@ -149,9 +149,9 @@ app.on('browser-window-created', (_e, win) => {
       R.afcsId = !!afcs;
 
       // ---- dark mode
-      await js(`document.querySelector('[data-nav=settings]').click()`); await wait(300);
+      await js(`(b => { b.dataset.nav = 'settings'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(300);
       await js(`document.querySelector('[data-theme=dark]').click()`); await wait(800);
-      await js(`document.querySelector('[data-nav=files]').click()`); await wait(1200);
+      await js(`(b => { b.dataset.nav = 'files'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(1200);
       await shot('l8-data-dark');
       await js(`[...document.querySelectorAll('#libList tbody tr')].find(r => r.innerText.includes('Booking')).click()`); await wait(1500);
       await shot('l9-email-dark');

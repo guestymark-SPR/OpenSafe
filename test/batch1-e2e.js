@@ -41,7 +41,7 @@ app.on('browser-window-created', (_e, win) => {
       win.setSize(1320, 860); await wait(1500);
       await shot('b1-dashboard');
       R.dashboardComingUp = await js(`[...document.querySelectorAll('.rowi')].slice(0,6).map(e => e.innerText.replace(/\\n/g,' '))`);
-      await js(`document.querySelector('[data-nav=items]').click()`); await wait(300);
+      await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(300);
       await js(`[...document.querySelectorAll('[data-open]')].find(e => e.innerText.includes('Mercedes')).click()`); await wait(500);
       await shot('b2-car-overview');
       R.carText = await js(`document.getElementById('view').innerText`);
@@ -62,16 +62,16 @@ app.on('browser-window-created', (_e, win) => {
       await js(`const f = document.getElementById('itemForm'); f.name.value = 'Dinghy'; f.det_hin.value = 'HIN-777'; f.requestSubmit()`); await wait(900);
       R.savedDinghy = await js(`document.getElementById('view').innerText.includes('HIN-777')`);
       await shot('b4-dinghy');
-      await js(`[...document.querySelectorAll('[data-nav=policies]')][0].click()`); await wait(500);
+      await js(`(b => { b.dataset.nav = 'policies'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       await shot('b5-insurance');
       R.insurance = await js(`document.getElementById('view').innerText.slice(0, 600)`);
-      await js(`document.querySelector('[data-nav=reminders]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'reminders'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       await shot('b6-reminders');
       R.reminders = await js(`[...document.querySelectorAll('.rowi')].map(e => e.innerText.replace(/\\n/g,' '))`);
-      await js(`document.querySelector('[data-nav=settings]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'settings'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       await js(`document.getElementById('view').scrollTop = 500`); await shot('b7-settings');
       await js(`document.getElementById('view').scrollTop = 0`);
-      await js(`[...document.querySelectorAll('[data-nav=items]')][0].click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       await shot('b8-items');
     } catch (e) { R.fatal = e.stack; }
     fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(R, null, 2));

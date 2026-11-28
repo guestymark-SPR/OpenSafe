@@ -44,18 +44,18 @@ app.on('browser-window-created', (_e, win) => {
     try {
       win.setSize(1320, 900); await wait(1500);
       // borrowed item + owner through the add form
-      await js(`document.querySelector('[data-nav=items]').click()`); await wait(300);
+      await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(300);
       await js(`document.querySelector('[data-action=new]').click()`); await wait(400);
       await js(`{ const f = document.getElementById('itemForm'); f.name.value = "Dave's trailer"; f.status.value = 'Borrowed'; f.status.dispatchEvent(new Event('change')); f.borrowedFrom.value = 'Dave'; f.borrowedContact.value = '07700 900456'; f.returnBy.value = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10); f.currentValue.value = '800'; }`);
       R.borrowBoxShown = await js(`!document.getElementById('borrowBox').classList.contains('hidden')`);
       await js(`document.getElementById('itemForm').requestSubmit()`); await wait(900);
       R.trailerPage = await js(`[...document.querySelectorAll('.kv > div')].map(d => d.innerText.replace(/\\n/g, ': ')).filter(t => /Belongs|contact|Give back|Status/.test(t))`);
-      await js(`document.querySelector('[data-nav=items]').click()`); await wait(300);
+      await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(300);
       await js(`[...document.querySelectorAll('[data-open]')].find(e => e.innerText.includes('TV')).click()`); await wait(300);
       await js(`document.querySelector('[data-action=edit]').click()`); await wait(300);
       await js(`{ const f = document.getElementById('itemForm'); f.owner.value = 'Mark'; f.requestSubmit(); }`); await wait(800);
       // dashboard: borrowed not counted, owner card, recalls
-      await js(`document.querySelector('[data-nav=dashboard]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'dashboard'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       R.itemsFoot = await js(`[...document.querySelectorAll('.stat')].find(c => /^items/i.test(c.innerText)).innerText.replace(/\\n/g, ' | ')`);
       R.ownerCard = await js(`[...document.querySelectorAll('.card h2')].some(h => h.innerText === 'Who owns what')`);
       await js(`document.querySelector('[data-action=checkRecalls]').click()`); await wait(2500);
@@ -65,7 +65,7 @@ app.on('browser-window-created', (_e, win) => {
       await js(`document.querySelector('[data-action=openRecall]').click()`); await wait(300);
       R.openedRecall = opened[0];
       // duplicates
-      await js(`document.querySelector('[data-nav=items]').click()`); await wait(300);
+      await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(300);
       await js(`document.querySelector('[data-action=findDupes]').click()`); await wait(600);
       R.dupGroups = await js(`[...document.querySelectorAll('#dupDlg [data-group] h3')].map(h => h.innerText)`);
       await shot('f2-duplicates');
@@ -80,7 +80,7 @@ app.on('browser-window-created', (_e, win) => {
       await js(`{ const o = document.querySelector('[data-f=owner]'); o.value = 'Mark'; o.dispatchEvent(new Event('change', { bubbles: true })); }`); await wait(400);
       R.ownerFilter = await items();
       // reports: spending by year
-      await js(`document.querySelector('[data-nav=reports]').click()`); await wait(900);
+      await js(`(b => { b.dataset.nav = 'reports'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(900);
       R.spending = await js(`document.getElementById('spendCard').innerText.replace(/\\s+/g, ' ')`);
       await shot('f3-spending');
       const st = new Store(dir); st.load();

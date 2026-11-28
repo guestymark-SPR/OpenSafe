@@ -37,12 +37,12 @@ app.on('browser-window-created', (_e, win) => {
   win.webContents.once('did-finish-load', async () => {
     const js = (code) => win.webContents.executeJavaScript(code);
     const shot = async (name) => { await wait(600); fs.writeFileSync(path.join(OUT, name + '.png'), (await win.webContents.capturePage()).toPNG()); };
-    const open = async (name) => { await js(`document.querySelector('[data-nav=items]').click()`); await wait(400); await js(`{ const b = document.querySelector('.menu [data-action=setF][data-f=location][data-v=""]'); if (b && document.querySelector('.chip.on [data-f=location]')) b.click(); }`); await wait(400); await js(`[...document.querySelectorAll('[data-open]')].find(e => e.querySelector('.name') && e.querySelector('.name').innerText.startsWith(${JSON.stringify(name)})).click()`); await wait(500); };
+    const open = async (name) => { await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400); await js(`{ const b = document.querySelector('.menu [data-action=setF][data-f=location][data-v=""]'); if (b && document.querySelector('.chip.on [data-f=location]')) b.click(); }`); await wait(400); await js(`[...document.querySelectorAll('[data-open]')].find(e => e.querySelector('.name') && e.querySelector('.name').innerText.startsWith(${JSON.stringify(name)})).click()`); await wait(500); };
     const R = {};
     try {
       win.setSize(1320, 900); await wait(1500);
       // 1. locations: dashboard card and filter
-      await js(`document.querySelector('[data-nav=places]').click()`); await wait(500);
+      await js(`(b => { b.dataset.nav = 'places'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       R.dashLocations = await js(`[...document.querySelectorAll('[data-action=placeSel]')].map(e => e.dataset.place + ' ' + e.querySelector('.c').innerText)`);
       await shot('c1-places');
       await js(`document.querySelector('[data-action=placeSel][data-place="Home / Garage"]').click()`); await wait(400);
@@ -50,7 +50,7 @@ app.on('browser-window-created', (_e, win) => {
       R.garageFilter = await js(`[...document.querySelectorAll('[data-open] .name')].map(e => e.innerText).sort()`);
       R.locOptions = await js(`[...document.querySelectorAll('.menu [data-action=setF][data-f=location]')].map(o => o.textContent.trim())`);
       // 2. depreciation: Tools 20% a year -> mitre saw estimated ~£640
-      await js(`document.querySelector('[data-nav=settings]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'settings'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       await js(`document.querySelector('[data-dep="Tools"]').value = '150'; document.querySelector('[data-action=saveDep]').click()`); await wait(500);
       R.depBad = await js(`document.getElementById('toast').innerText`);
       await js(`document.querySelector('[data-dep="Tools"]').value = '20'; document.querySelector('[data-action=saveDep]').click()`); await wait(600);
@@ -77,10 +77,10 @@ app.on('browser-window-created', (_e, win) => {
       const { PDFDocument } = require('pdf-lib');
       const doc = await PDFDocument.load(fs.readFileSync(PACK));
       R.claimPages = doc.getPageCount();
-      await js(`document.querySelector('[data-nav=items]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       R.listBadges = await js(`[...document.querySelectorAll('[data-open]')].map(r => r.querySelector('.name').innerText.replace(/\\s+/g, ' ') + ' | ' + r.querySelector('.meta').innerText).filter(t => /Set of|Part of/.test(t))`);
       // 5. spreadsheet import
-      await js(`document.querySelector('[data-nav=data]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'data'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       await js(`document.querySelector('[data-action=csvPick]').click()`); await wait(800);
       R.csvMapping = await js(`[...document.querySelectorAll('#csvForm [data-col]')].map(s => s.closest('tr').querySelector('b').innerText + ' -> ' + (s.value || "don't import"))`);
       await shot('c4-csv-map');

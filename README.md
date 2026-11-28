@@ -8,14 +8,18 @@ Everything stays on your PC. There's no account, no cloud and no subscription.
 
 ## Finding your way
 
-The menu on the left is grouped by job (hold and drag a section to reorder it, right-click to hide it):
+The sidebar has five sections. Each section's pages are tabs along the top, and a section opens on the page you were last on in it:
 
-- **Home** (totals, what's coming up, gaps to fill, places, recalls) and **Reminders**.
-- **Your things:** **Items**, **Places** (every room, shelf and box with what's in it, its photos and videos, and its label) and **Packing lists**.
+- **Home:** **Overview** and **Reminders**.
+- **Things:** **Items**, **Places** (every room, shelf and box with what's in it, its photos and videos, and its label) and **Packing lists**.
 - **Paperwork:** **Documents** (scanned letters and important papers), **Data** (saved emails, PDFs, Word files, photos and anything else), **Insurance** and the **Vault**.
-- **Money:** **Bills & budget**.
-- **Tools:** **Reports & printing**, **Phone app**, **Import & backup** and **Help and what's new**.
-- **Settings**, **Lock OpenSafe** (when password protection is on) and **+ New** sit at the bottom.
+- **Money:** Bills & budget: **This month**, **Transactions**, **Bills & income**, **Coming up**, **Savings goals**, **Ways to save**, **Plan** and **Net worth**.
+- **Tools:** **Reports & printing**, **Phone app**, **Import & backup** and **Help & what's new**.
+- **Settings**, **Lock OpenSafe** (when password protection is on) and **+ New** sit at the bottom. Settings has three tabs: **Security & reminders**, **Your lists** and **Look & layout**.
+
+Hold a section in the sidebar for a moment and drag it to change the order (or Alt+↑ / Alt+↓). **Settings → Look & layout → Sections and pages** hides a page or a whole section you don't use; right-clicking a section hides it too.
+
+**Home** is an overview: a tile for each area (Things, Paperwork, Money, Insurance) with its key number, which opens that area when clicked; **Needs you** (overdue reminders, a possible shortfall, categories over their limit, payments with no category, regular payments found, automatic backups off, items with no receipt, photo, serial number or insurer), each line going straight to the place to deal with it; **Coming up**; and below, **Your things** (value by category, recently added, product recalls, places and who owns what).
 
 **Getting started** on Home lists seven first steps (a few items, a photo or receipt, insurance, a document, automatic backups, a password, a bank statement). Each ticks itself once it's done; **Hide** puts the guide away, and it goes by itself when all seven are done.
 
@@ -23,13 +27,13 @@ The menu on the left is grouped by job (hold and drag a section to reorder it, r
 
 **Ctrl+K** opens a box where you type to go anywhere or do anything: pages, items (by name, brand, model or serial number), documents, bills and actions such as "Import a bank statement" or "Add a savings goal". **↑ ↓** choose and **Enter** goes. Press **?** for the list of keyboard shortcuts: **Ctrl+N** add an item, **Ctrl+F** search items, **Ctrl+I** import a bank statement, **Ctrl+S** save the open form, **Ctrl+Z** undo, **Ctrl + / − / 0** text size, **Esc** close, and **Alt+↑ / Alt+↓** to move the sidebar section you're on.
 
-**Simple mode** (Settings → Text size and movement) hides the advanced options until you want them: the Plan and Net worth tabs in Bills & budget, splitting a payment, carry-over, Two PCs and Watch a folder. Nothing is deleted.
+**Simple mode** (Settings → Look & layout) hides the advanced options until you want them: the Plan and Net worth tabs in Bills & budget, splitting a payment, carry-over, Two PCs and Watch a folder. Nothing is deleted.
 
 When something goes wrong, the message says what happened in plain words (for example "That file is open in another app") and has **Copy details**, which copies the version, page, time and the original system message, ready to paste when asking for help.
 
 Keyboard and screen readers: every button can be reached with Tab and has a name a screen reader can read; tabs are announced as tabs, the sidebar marks the page you're on, Tab stays inside an open form, and focus goes back where it was when the form closes. Windows' high-contrast themes are followed.
 
-**Help and what's new** (under Tools) lists what changed in recent versions, and has a short checklist for trying the newest features on your own PC and phone, with ticks, notes and **Copy results**. After an update, Home shows a one-line note with a link to it.
+**Help & what's new** (under Tools) lists what changed in recent versions, and has a short checklist for trying the newest features on your own PC and phone, with ticks, notes and **Copy results**. After an update, Home shows a one-line note with a link to it.
 
 **+ New** at the bottom of the menu adds an item, a document, Data files, a packing list or an insurance policy from any page.
 
@@ -142,9 +146,9 @@ Emails, Word files and saved web pages are shown with scripts switched off. Use 
 
 **Filters:** besides Type (or Folder) and Sort, Documents and Data can be filtered by **From / to**, **Tag**, **Case** and **Sent** (sent by me, or waiting for a reply). Each filter appears once there's something to choose.
 
-**Your sidebar:** sections are grouped as Your things, Paperwork, Money and Tools. To change the order, hold a section down for a moment, then drag it up or down (between groups too). Right-click a section to hide it; **Settings → Sidebar** shows hidden ones again or puts everything back to the standard order. These are kept on this PC.
+**Your sidebar:** five sections (Home, Things, Paperwork, Money, Tools). To change the order, hold a section down for a moment, then drag it up or down. Right-click a section to hide it; **Settings → Look & layout → Sections and pages** hides single pages, shows hidden ones again or puts everything back to the standard order. These are kept on this PC.
 
-**Easier to use:** **Settings → Text size and movement**: four text sizes (Ctrl and + or − does the same, Ctrl and 0 goes back to normal); animations on, off, or matching Windows' Animation effects; and whether OpenSafe opens on the page you were on (each list also remembers its sort and filters). After deleting or changing something (an item, a document, a category, a bill, a goal), the message at the bottom has **Undo** for 10 seconds, and **Ctrl+Z** undoes the last change for up to a minute, as long as nothing else has changed since. Changes that remove a file from your PC can't be undone this way, so those still ask first.
+**Easier to use:** **Settings → Look & layout → Text size and movement**: four text sizes (Ctrl and + or − does the same, Ctrl and 0 goes back to normal); animations on, off, or matching Windows' Animation effects; and whether OpenSafe opens on the page you were on (each list also remembers its sort and filters). After deleting or changing something (an item, a document, a category, a bill, a goal), the message at the bottom has **Undo** for 10 seconds, and **Ctrl+Z** undoes the last change for up to a minute, as long as nothing else has changed since. Changes that remove a file from your PC can't be undone this way, so those still ask first.
 
 **Drag files out:** in Documents and Data, drag the arrow at the end of a row (or beside a file in an entry) to your desktop, a folder or an email to copy the file there. Windows does the copying from a temporary copy that's removed when OpenSafe closes.
 
@@ -158,7 +162,7 @@ Emails, Word files and saved web pages are shown with scripts switched off. Use 
 
 **If something happens to me:** **Import & backup → If something happens to me** makes one locked file for your next of kin: a letter from you, where things are, people to contact, your insurance policies, items worth more than an amount you choose, and the documents you tick (copied into the file, up to 80 MB). It's a web page that opens in any browser (Chrome, Edge, Firefox or Safari, on a computer or phone) with nothing to install and nothing sent over the internet, once the passphrase is typed. It's encrypted with AES-256-GCM, with the key made from the passphrase by PBKDF2-SHA256 (600,000 rounds); without the passphrase it can't be read, so give the passphrase to them separately and keep a copy. OpenSafe remembers your choices, never the passphrase. The file is a snapshot: make a new one when things change.
 
-**Bills & budget:** a page in the sidebar for money in and out.
+**Bills & budget:** the **Money** section of the sidebar, for money in and out.
 - **Import bank CSV…**: choose your bank from the list (Starling, Nationwide, NatWest, Monzo, Barclays, or Other bank), then the CSV file you downloaded from it. You see the date range and the first rows before anything is added. Each bank's layout is checked by its column headings: if the file doesn't match (the bank changed its export, or you picked the wrong bank), nothing is guessed. You choose which column is the date, description and amount, and OpenSafe remembers that for next time. Dates are read day first (01/08/2026 is 1 August). Transactions already imported are skipped, so overlapping statements are fine, and **More → Imports** takes an import back.
 - **PDF statements** work too, including scanned ones (read with text recognition). OpenSafe finds the table by its headings (Date, Description, Paid out / Paid in or Amount, Balance) and where they sit on the page, copes with the date printed once per day, descriptions over two lines and dates without a year (taken from the statement date), and **checks every row against the running balance** printed on the statement: the preview says how many rows add up, and lists any that don't, so a misread figure can't slip in unnoticed. A statement without a running balance can't be checked, and the preview says so. A PDF with a password asks for it; the password isn't saved. Because a PDF's descriptions differ from the same bank's CSV, a PDF covering months you've already imported is matched on date and amount, so nothing is added twice.
 - **Several statements at once**: choose several files, or **Choose a folder…** to read every CSV and PDF in it (and folders inside it). Each file is checked and imported separately, so one can be taken back on its own.

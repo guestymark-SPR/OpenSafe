@@ -86,7 +86,6 @@
     const b = $('#remBadge'); b.textContent = rem; b.classList.toggle('hidden', !rem);
     const sec = state.snap.security;
     $('#lockBtn').classList.toggle('hidden', !sec.encrypted);
-    $('#vaultState').textContent = sec.vault.exists ? (sec.vault.unlocked ? 'open' : 'locked') : '';
     if (!state.resumed) { state.resumed = true; resumePage(); }
     render();
   }
@@ -1109,19 +1108,17 @@
   function viewBudget() {
     const b = bdata();
     state.bm = state.bm || nowKey();
-    const ADV_TABS = ['plan', 'worth'], simple = lsGet('simple', false);
-    if (simple && ADV_TABS.includes(state.btab)) state.btab = 'overview';
     const t = state.btab || 'overview';
-    const tabs = [['overview', 'This month'], ['save', 'Ways to save'], ['plan', 'Plan'], ['tx', 'Transactions'], ['regular', 'Bills & income'], ['goals', 'Savings goals'], ['calendar', 'Coming up'], ['worth', 'Net worth & debts']].filter(([k]) => !simple || !ADV_TABS.includes(k));
+    const tabName = (HUBS.find(h => h.id === 'money').pages.find(p => p[0] === 'budget:' + t) || [0, 'Bills & budget'])[1];
     const body = t === 'tx' ? budgetTx() : t === 'regular' ? budgetRegular() : t === 'calendar' ? budgetCalendar() : t === 'plan' ? budgetPlan() : t === 'goals' ? budgetGoals() : t === 'worth' ? budgetWorth() : t === 'save' ? budgetSave() : budgetOverview();
     const monthNav = t === 'overview' || t === 'tx' || t === 'plan' ? `<span class="seg"><button data-action="bMonth" data-n="-1" title="Previous month">‹</button><button disabled style="min-width:150px;color:var(--ink)">${esc(monthName(state.bm))}</button><button data-action="bMonth" data-n="1" title="Next month">›</button></span>` : '';
-    return `<div class="head"><h1>Bills &amp; budget</h1><span class="sub">${b.transactions.length ? `${b.transactions.length.toLocaleString('en-GB')} transactions` : 'Import a statement from your bank to start'}</span><div class="spacer"></div>
+    return `<div class="head"><h1>${esc(tabName)}</h1><span class="sub">${b.transactions.length ? `${b.transactions.length.toLocaleString('en-GB')} transactions` : 'Import a statement from your bank to start'}</span><div class="spacer"></div>
       ${monthNav}
       ${dd('More', [{ label: 'Categories and monthly limits…', action: 'bCats', icon: 'tag' }, { label: 'Your category rules…', action: 'bRules', icon: 'check' }, { label: 'Imports (take one back)…', action: 'bImports', icon: 'download' }, { label: 'Budget settings: month, warning, accounts…', action: 'bSettings', icon: 'gear' }])}
-      <button class="btn primary" data-action="bImport">${icon('upload')}Import bank CSV…</button></div>
+      <button class="btn primary" data-action="bImport">${icon('upload')}Import a statement…</button></div>
       ${state.bAsk ? `<div class="note" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1">Put every payment containing <b>"${esc(state.bAsk.text)}"</b> in <b>${esc((bcat(state.bAsk.cat) || {}).name || '')}</b>, now and in future imports?</span>
         <button class="btn small primary" data-action="bAskYes">Yes, always</button><button class="btn small" data-action="bAskNo">Just this one</button></div>` : ''}
-      <div class="tabs">${tabs.map(([k, l]) => `<button data-action="bTab" data-t="${k}" class="${t === k ? 'on' : ''}">${l}</button>`).join('')}</div>${body}`;
+      ${body}`;
   }
   function budgetOverview() {
     const b = bdata(), s = bSummary(state.bm);
@@ -2163,6 +2160,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.29.0', 'A new layout', ['The sidebar is now five sections: <b>Home, Things, Paperwork, Money and Tools</b>. Each has its pages as tabs along the top, and opens on the page you were last on.', '<b>Home</b> is an overview: a tile for each area with its key number, <b>Needs you</b> (what\'s worth doing) and <b>Coming up</b>, then a summary of your things.', 'Bills &amp; budget\'s tabs are Money\'s tabs. <b>Settings</b> is in three tabs: Security &amp; reminders, Your lists, and Look &amp; layout.', 'Settings → Look &amp; layout → <b>Sections and pages</b> hides a page or a whole section; hold and drag a section to reorder.']],
     ['2.28.0', 'Easier to find your way', ['<b>Getting started</b> on Home: seven first steps that tick themselves as you do them.', '<b>?</b> by each page\'s heading explains the page; words like APR and Net worth explain themselves when you point at them.', '<b>Ctrl+K</b>: type to go anywhere or do anything. Press <b>?</b> for all the keyboard shortcuts, including Ctrl+S to save a form and Ctrl+I to import a statement.', 'Clearer messages when something goes wrong, with <b>Copy details</b>; better for keyboards, screen readers and high-contrast themes; and <b>Simple mode</b> (Settings) to hide the advanced options.']],
     ['2.27.0', 'Your own layout, and easier to use', ['<b>Hold and drag</b> sections of the sidebar to reorder them; right-click to hide one. The sidebar is now grouped as Your things, Paperwork, Money and Tools.', '<b>Undo</b> after deleting or changing something (or Ctrl+Z), <b>text size</b> (or Ctrl + and −), and OpenSafe <b>opens where you left off</b>.', 'More depth and gentle <b>animations</b> (Settings to turn them off), and <b>drag files out</b> of Documents and Data to your desktop or an email.']],
     ['2.26.0', 'A bit more colour', ['Each part of OpenSafe has its own colour, in the sidebar, by each page\'s heading and on its cards: the teal stays.', '<b>Notebook tabs</b> on Bills &amp; budget and on each item: each tab is its own colour, and the open one joins the page.', 'Colour in dark mode too, in brighter shades.']],
@@ -2218,8 +2216,10 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     ['save', 1, 'Ways to save', 'Bills &amp; budget → Ways to save, after importing a few months of statements. Check each finding against your statement: a "double charge" may be two real purchases, and a "fee" may not be one (press It\'s fine or Not a charge).'],
     ['pdfstatement', 1, 'PDF bank statements', 'Bills &amp; budget → Import bank CSV… → Choose files… and pick a PDF statement from Starling, Nationwide or NatWest. The preview should say every row adds up to the printed balance. If it can\'t find the table, or rows don\'t add up, tell me which bank: the reader can be taught its layout.'],
     ['addfolder', 2, 'Add a folder', 'Documents → Add a folder… and choose a folder with a few files and a folder inside it. Each file should become its own document, filed under the folder\'s name.'],
-    ['sidebar', 1, 'Reorder the sidebar', 'Hold the mouse button down on a sidebar section for a moment, then drag it up or down and let go. Close and reopen OpenSafe: the order should stay. Right-click a section to hide it; Settings → Sidebar puts it back.'],
+    ['sidebar', 1, 'Reorder the sidebar', 'Hold the mouse button down on a sidebar section for a moment, then drag it up or down and let go. Close and reopen OpenSafe: the order should stay. Right-click a section to hide it; Settings → Look & layout → Sections and pages puts it back.'],
     ['undo', 1, 'Undo', 'Delete an item: the message at the bottom should have Undo, and pressing it should bring the item straight back. Change a transaction\'s category and press Ctrl+Z.'],
+    ['hubs', 1, 'The new layout', 'Click each of the five sections in the sidebar: its pages should be tabs along the top. Go to Things → Places, then Home, then Things again: it should open on Places.'],
+    ['hometiles', 1, 'Home', 'Home → click each of the four tiles: each should open its area. Click a line under "Needs you": it should go to the right place.'],
     ['ctrlk', 1, 'Ctrl+K', 'Press Ctrl+K and type part of an item\'s name or brand: it should be at the top; Enter opens it. Try "import" too: Enter should open the bank import.'],
     ['gs', 1, 'Getting started', 'Home → Getting started: the steps you\'ve already done should be ticked. Click one to go to its page; Hide should put the guide away.'],
     ['simple', 2, 'Simple mode', 'Settings → Simple mode. Bills & budget should lose the Plan and Net worth tabs, and Import & backup the Two PCs and Watch a folder cards. Turn it off and they come back.'],
@@ -2516,12 +2516,13 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (done === steps.length) return '';
     return `<div class="card gs" id="gettingStarted" style="--page:var(--c1)"><div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0;flex:1">${icon('check')}Getting started</h2><span class="meta">${done} of ${steps.length} done</span><button class="btn small" data-action="gsHide" title="Hide this guide">Hide</button></div>
       <div class="bmeter" style="margin:10px 0 12px"><span style="width:${Math.round(done / steps.length * 100)}%"></span></div>
-      <div class="gsteps">${steps.map(([t, ok, nav, why], i) => `<button type="button" class="gstep ${ok ? 'done' : ''}" data-nav="${nav}" ${ok ? 'aria-label="Done: ' + esc(t) + '"' : ''}><span class="gnum">${ok ? '✓' : i + 1}</span><span><b>${esc(t)}</b><span class="meta">${esc(why)}</span></span></button>`).join('')}</div></div>`;
+      <div class="gsteps">${steps.map((x, i) => x.concat(i)).filter(x => !x[1]).slice(0, 3).map(([t, ok, nav, why, i]) => `<button type="button" class="gstep" data-nav="${nav}"><span class="gnum">${i + 1}</span><span><b>${esc(t)}</b><span class="meta">${esc(why)}</span></span></button>`).join('')}</div>
+      ${steps.length - done > 3 ? `<div class="faint small" style="margin-top:8px">Then ${steps.filter(x => !x[1]).slice(3).map(x => x[0].toLowerCase()).join(', ')}.</div>` : ''}</div>`;
   }
 
   /** What each page is for, in plain English (the "?" by the heading). */
   const PAGE_HELP = {
-    dashboard: ['Home', 'A summary of everything: what your things are worth, what\'s coming up, and gaps worth filling (like items with no receipt). Click anything to go to it.'],
+    dashboard: ['Home', 'An overview of everything. The four tiles are your areas: click one to go there. "Needs you" lists what\'s worth doing (overdue reminders, payments with no category, items with no receipt…); "Coming up" is what\'s due soonest. Below is a summary of your things.'],
     reminders: ['Reminders', 'Warranties ending, services due, insurance renewals, documents with deadlines and letters waiting for a reply, soonest first. Set how far ahead you\'re reminded in Settings.'],
     items: ['Items', 'Everything you own that\'s worth recording. Add photos, receipts, serial numbers and where it is. Tick several to change or move them together; drag one onto a place to move it.'],
     item: ['An item', 'Everything about one thing you own: details, photos, documents and its service log. The value history shows how its value has changed.'],
@@ -2529,13 +2530,13 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     files: ['Data', 'Any other files you want to keep safely: spreadsheets, emails, photos, downloads. Organise them into folders. Drag the arrow on a row to copy a file back out.'],
     places: ['Places', 'Where your things are: rooms, garages, a storage unit. Places can be inside places. Useful for an insurance claim room by room.'],
     trips: ['Packing lists', 'Lists for trips made from the things in OpenSafe, so you know what you took and what came back.'],
-    budget: ['Bills & budget', 'Import your bank statements (CSV or PDF), give spending a category, and see what\'s left each month. Bills & income shows what\'s regular; Coming up warns if you could run short; Ways to save finds savings.'],
+    budget: ['Money', 'Import your bank statements (CSV or PDF), give spending a category, and see what\'s left each month. The tabs along the top: This month, Transactions, Bills & income (what\'s regular), Coming up (warns if you could run short), Savings goals, Ways to save, and in full mode Plan and Net worth.'],
     policies: ['Insurance', 'Your policies, what they cover, when they renew and what they cost each year, so you can compare at renewal.'],
     vault: ['Vault', 'A locked area with its own PIN for the most private things. Items and documents in it can\'t be seen until you open it.'],
     reports: ['Reports & printing', 'Printable lists and claim packs for insurers, solicitors or your own records, as PDF or Word.'],
     phone: ['Phone app', 'OpenSafe Capture on your phone: photograph items, receipts and documents and send them here over your Wi-Fi.'],
     data: ['Import & backup', 'Bring things in from a spreadsheet, make a backup, set up automatic backups and the pack for your family.'],
-    settings: ['Settings', 'Password protection, reminders, your lists, text size, the sidebar and how OpenSafe looks.'],
+    settings: ['Settings', 'Three tabs: Security & reminders (password protection, how far ahead you\'re reminded), Your lists (categories and places) and Look & layout (colours, text size, simple mode, which sections and pages show, updates).'],
     help: ['Help and what\'s new', 'What changed in each version, and a checklist to try new features on your own PC.']
   };
   function pageHelp(view) {
@@ -2559,7 +2560,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   };
   function markTerms(root) {
     const words = Object.keys(TERMS);
-    root.querySelectorAll('.lbl, th, h2, .section-title, label, .tabs button').forEach(el => {
+    root.querySelectorAll('.lbl, th, h2, .section-title, label').forEach(el => {
       if (el.querySelector('abbr.term')) return;
       for (const w of words) {
         const node = [...el.childNodes].find(n => n.nodeType === 3 && n.nodeValue.includes(w));
@@ -2652,21 +2653,61 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     $$('#nav > button').forEach(b => { if (b.classList.contains('on')) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   }
 
+  // ---------- the five sections (hubs) and the pages inside each ----------
+  // [view, label, icon, colour]; Money's pages are the tabs of Bills & budget.
+  const HUBS = [
+    { id: 'home', label: 'Home', icon: 'home', c: 1, pages: [['dashboard', 'Overview', 'home', 1], ['reminders', 'Reminders', 'bell', 7]] },
+    { id: 'things', label: 'Things', icon: 'box', c: 2, pages: [['items', 'Items', 'box', 2], ['places', 'Places', 'pin', 6], ['trips', 'Packing lists', 'bag', 4]] },
+    { id: 'paperwork', label: 'Paperwork', icon: 'letter', c: 5, pages: [['docs', 'Documents', 'letter', 5], ['files', 'Data', 'folder', 8], ['policies', 'Insurance', 'shield', 1], ['vault', 'Vault', 'lock', 5]] },
+    { id: 'money', label: 'Money', icon: 'pound', c: 3, pages: [['budget:overview', 'This month', 'pound', 1], ['budget:tx', 'Transactions', 'sheet', 3], ['budget:regular', 'Bills & income', 'calendar', 2], ['budget:calendar', 'Coming up', 'bell', 4], ['budget:goals', 'Savings goals', 'check', 5], ['budget:save', 'Ways to save', 'pound', 6], ['budget:plan', 'Plan', 'chart', 7, 'adv'], ['budget:worth', 'Net worth', 'chart', 8, 'adv']] },
+    { id: 'tools', label: 'Tools', icon: 'printer', c: 8, pages: [['reports', 'Reports & printing', 'printer', 8], ['phone', 'Phone app', 'phone', 2], ['data', 'Import & backup', 'database', 6], ['help', 'Help & what\'s new', 'help', 3]] }
+  ];
+  /** The page of a hub that a view belongs to (item → items, a document → docs or files…). */
+  function pageOf(view) {
+    if (view === 'item' || view === 'bin') return 'items';
+    if (view === 'libitem') return libKindPage((libEntry(state.libId) || {}).kind);
+    if (view === 'case') return 'docs';
+    if (view === 'budget') return 'budget:' + (state.btab || 'overview');
+    return view;
+  }
+  function hubOf(view) { const p = pageOf(view); return HUBS.find(h => h.pages.some(x => x[0] === p)) || null; }
+  const pageHidden = (key) => new Set((lsGet('navLayout', {}) || {}).hidden || []).has(key);
+  const pageKeyOf = (p) => 'n:' + (p.startsWith('budget:') ? 'b' + p.slice(7) : p);
+  function hubPages(h) { const simple = lsGet('simple', false); return h.pages.filter(p => !(simple && p[4] === 'adv') && !pageHidden(pageKeyOf(p[0]))); }
+  /** Open a page, or a hub (the page you were last on in it). */
+  function openPage(p) { if (p.startsWith('budget:')) { state.btab = p.slice(7); state.bPick = new Set(); if (state.view === 'budget') render(); else go('budget'); } else go(p); }
+  function openHub(id) {
+    const h = HUBS.find(x => x.id === id); if (!h) return;
+    const last = (lsGet('hubLast', {}) || {})[id], pages = hubPages(h);
+    const p = pages.find(x => x[0] === last) || pages[0] || h.pages[0];
+    if (p[0] === 'items') state.f.gap = '';
+    openPage(p[0]);
+  }
+  /** The sub-menu along the top of each hub. */
+  function hubBar(h, cur) {
+    const rem = state.snap.reminders.filter(r => r.daysLeft <= 7).length, sec = state.snap.security;
+    const extra = (p) => p === 'reminders' && rem ? ` <b class="badge">${rem}</b>` : p === 'vault' && sec.vault.exists ? ` <span class="vstate">${sec.vault.unlocked ? 'open' : 'locked'}</span>` : '';
+    return `<div class="hubbar"><div class="hubname">${icon(h.icon)}${esc(h.label)}</div><div class="tabs hubtabs" role="navigation" aria-label="${esc(h.label)} pages">${hubPages(h).map(([p, l, ic, c]) => `<button type="button" style="--tab:var(--c${c});--tab-soft:var(--c${c}s)" ${p.startsWith('budget:') ? `data-action="bTab" data-t="${p.slice(7)}"` : `data-nav="${p}"`} class="${p === cur ? 'on' : ''}" ${p === cur ? 'aria-current="page"' : ''}>${icon(ic)}${esc(l)}${extra(p)}</button>`).join('')}</div></div>`;
+  }
+
   // ---------- render ----------
   function render() {
     if (!state.snap) return;
+    if (state.view === 'budget') { const ok = hubPages(HUBS.find(h => h.id === 'money')).map(p => p[0].slice(7)); if (!ok.includes(state.btab || 'overview')) state.btab = ok[0] || 'overview'; }
     rememberPage();
-    const navView = state.view === 'item' || state.view === 'bin' ? 'items' : state.view === 'libitem' ? libKindPage((libEntry(state.libId) || {}).kind) : state.view === 'case' ? 'docs' : state.view;
-    $$('.side [data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === navView));
+    const cur = pageOf(state.view), hub = hubOf(state.view);
+    $$('.side [data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === cur));
+    $$('.side [data-hub]').forEach(b => b.classList.toggle('on', !!hub && b.dataset.hub === hub.id));
+    if (hub) { const L = lsGet('hubLast', {}) || {}; if (L[hub.id] !== cur) { L[hub.id] = cur; lsSet('hubLast', L); } }
     const v = $('#view');
-    // the page takes its section's colour (the heading mark, card icons, section titles)
-    const navBtn = $(`.side [data-nav="${navView}"]`), c = (navBtn && navBtn.dataset.c) || '1';
+    // the page takes its colour from its tab (the heading mark, card icons, section titles)
+    const pg = hub && hub.pages.find(x => x[0] === cur), c = pg ? String(pg[3]) : state.view === 'settings' ? '8' : '1';
     v.style.setProperty('--page', `var(--c${c})`); v.style.setProperty('--page-soft', `var(--c${c}s)`);
     const pageKey = [state.view, state.itemId, state.libId, state.view === 'budget' ? state.btab : '', state.view === 'item' ? state.tab : ''].join('|');
     if (pageKey !== state.lastPageKey) { state.lastPageKey = pageKey; v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
     else v.classList.remove('enter');
     const views = { dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, budget: viewBudget };
-    v.innerHTML = (views[state.view] || viewDashboard)();
+    v.innerHTML = (hub ? hubBar(hub, cur) : '') + (views[state.view] || viewDashboard)();
     const h1 = $('.head h1', v);
     if (h1 && PAGE_HELP[state.view]) h1.insertAdjacentHTML('beforeend', `<button type="button" class="helpq" data-action="pageHelp" title="What's this page for?" aria-label="What's this page for?">?</button>`);
     markTerms(v); a11y(v);
@@ -2702,35 +2743,61 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         <button class="btn" data-nav="phone">Add items from your phone</button></p>
       </div>${gettingStartedHtml()}`;
     }
+    const d = state.snap.data, bc = d.budgetCalc || {}, b = d.budget || {}, reminders = state.snap.reminders;
     const cats = Object.entries(s.byCategory).sort((a, b) => b[1].value - a[1].value);
     const max = Math.max(1, ...cats.map(c => c[1].value));
     const locs = Object.entries(s.byLocation || {}).filter(([p]) => p !== 'No location').sort((a, b) => a[0].localeCompare(b[0], 'en-GB'));
-    const recent = assets.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 6);
-    const rem = state.snap.reminders.slice(0, 6);
+    const recent = assets.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5);
+    const rem = reminders.slice(0, 7);
     const gapsN = { serial: s.noSerial, receipt: s.noReceipt, insurer: s.uninsured, photo: assets.filter(a => !INACTIVE.includes(a.status) && a.status !== 'Borrowed' && !a.photos.length).length };
-    const topLocs = locs.filter(([p]) => p.split(' / ').length <= 2).slice(0, 8);
-    return `<div class="head"><h1>Home</h1><span class="sub">${s.count} item${s.count === 1 ? '' : 's'}</span></div>
+    const topLocs = locs.filter(([p]) => p.split(' / ').length <= 2).slice(0, 6);
+    // the four areas
+    const docs = (d.library || []).filter(e => e.kind === 'document').length, files = (d.library || []).filter(e => e.kind !== 'document').length;
+    const docDue = reminders.filter(r => r.libraryId && r.daysLeft <= 30).length;
+    const m = (bc.months || {})[bc.nowKey], hasTx = (b.transactions || []).length > 0, fc = bc.forecast;
+    const pols = d.policies || [], polRem = reminders.filter(r => r.policyId).sort((x, y) => x.daysLeft - y.daysLeft)[0];
+    const yearly = pols.reduce((t, p) => t + (Number(p.premium) || 0), 0);
+    const tile = (hub, c, ic, title, num, foot, warn) => `<button type="button" class="card area" data-hub="${hub}" style="--page:var(--c${c});--page-soft:var(--c${c}s)">
+        <span class="areah">${icon(ic)}${title}</span><span class="num">${num}</span><span class="foot${warn ? ' warnt' : ''}">${foot}</span></button>`;
+    const tiles = [
+      tile('things', 2, 'box', 'Things', `${s.count} item${s.count === 1 ? '' : 's'}`, `Worth ${money0(s.currentTotal)} now${locs.length ? ` · ${locs.length} place${locs.length === 1 ? '' : 's'}` : ''}`),
+      tile('paperwork', 5, 'letter', 'Paperwork', `${docs} document${docs === 1 ? '' : 's'}`, docDue ? `${docDue} repl${docDue === 1 ? 'y' : 'ies'} or deadline${docDue === 1 ? '' : 's'} soon` : `${files} other file${files === 1 ? '' : 's'} in Data`, docDue > 0),
+      tile('money', 3, 'pound', 'Money', hasTx && m ? (m.left < 0 ? `${gbp(-m.left)} over` : `${gbp(m.left)} left`) : 'Not set up', hasTx ? (fc && fc.short ? `May run short on ${ukDate(fc.short)}` : fc ? 'Bills covered for six weeks' : 'This month, after bills and saving') : 'Import a bank statement to start', !!(fc && fc.short)),
+      tile('paperwork" data-page="policies', 1, 'shield', 'Insurance', `${pols.length} polic${pols.length === 1 ? 'y' : 'ies'}`, polRem ? `${esc(polRem.assetName)}: ${dueText(polRem.daysLeft)}` : yearly ? `${money0(yearly)} a year` : 'Add your policies to get renewal reminders', !!polRem && polRem.daysLeft <= 30)
+    ].join('');
+    // what needs you
+    const need = [];
+    const over = reminders.filter(r => r.daysLeft < 0).length;
+    if (over) need.push(['bad', 'bell', `${over} reminder${over === 1 ? ' is' : 's are'} overdue`, 'data-nav="reminders"']);
+    if (fc && fc.short) need.push(['bad', 'alert', `You may run short on ${ukDate(fc.short)}`, 'data-action="bTab" data-t="calendar"']);
+    for (const l of ((bc.alerts || {}).limits || []).filter(x => x.over)) need.push(['warn', 'pound', `Over the limit: ${esc(l.name)} (${gbp(l.spent)} of ${gbp(l.limit)})`, 'data-action="bTab" data-t="overview"']);
+    if (m && m.uncategorised) need.push(['warn', 'tag', `${m.uncategorised} payment${m.uncategorised === 1 ? '' : 's'} this month with no category`, 'data-action="bTab" data-t="tx"']);
+    if ((bc.found || []).length) need.push(['acc', 'calendar', `${bc.found.length} regular payment${bc.found.length === 1 ? '' : 's'} found in your statements`, 'data-action="bTab" data-t="regular"']);
+    if (!((d.settings || {}).autoBackup || {}).enabled) need.push(['warn', 'download', 'Automatic backups are off', 'data-nav="data"']);
+    for (const [k, l] of [['receipt', 'with no receipt'], ['photo', 'with no photo'], ['serial', 'with no serial number'], ['insurer', 'with no insurer']]) if (gapsN[k]) need.push(['', 'box', `${gapsN[k]} item${gapsN[k] === 1 ? '' : 's'} ${l}`, `data-action="gap" data-gap="${k}"`]);
+    const hr = new Date().getHours(), hello = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
+    return `<div class="head"><h1>${hello}</h1><span class="sub">${esc(new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))}</span></div>
     ${newsBanner()}
     ${gettingStartedHtml()}
-    <div class="grid g4" style="margin-bottom:16px">
-      <div class="card stat"><div class="lbl">Value now</div><div class="num">${money0(s.currentTotal)}</div><div class="foot">${s.estimatedCount ? `${s.estimatedCount} estimated; price paid where no value is set` : 'Price paid where no value is set'}</div></div>
-      <div class="card stat"><div class="lbl">Total paid</div><div class="num">${money0(s.purchaseTotal)}</div><div class="foot">For the things you have now</div></div>
-      <div class="card stat"><div class="lbl">Insured value</div><div class="num">${money0(s.insuredTotal)}</div><div class="foot">${s.uninsured ? `${s.uninsured} item${s.uninsured === 1 ? '' : 's'} with no insurer` : 'Everything has an insurer'}</div></div>
-      <div class="card stat"><div class="lbl">Items</div><div class="num">${s.count}</div><div class="foot">${s.totalCount - s.count - (s.borrowedCount || 0)} sold, given away or lost${s.borrowedCount ? ` · ${s.borrowedCount} borrowed` : ''}</div></div>
+    <div class="areas">${tiles}</div>
+    <div class="dash2">
+      <div class="card" style="--page:var(--c3)"><h2>${icon('check')}Needs you${need.length ? ` <span class="pill warn">${need.length}</span>` : ''}</h2>
+        ${need.length ? `<div class="rows">${need.map(([cls, ic, t, attr]) => `<div class="rowi need ${cls}" ${attr}>${icon(ic)}<span style="flex:1">${t}</span>${icon('chevron')}</div>`).join('')}</div>` : `<div class="muted">${icon('check')} Nothing needs you right now.</div>`}</div>
+      <div class="card" style="--page:var(--c7)"><h2>${icon('bell')}Coming up<span class="spacer"></span><a href="#" class="meta" data-nav="reminders" style="font-weight:500">All reminders</a></h2>
+        ${rem.length ? `<div class="rows">${rem.map(r => `<div class="rowi" ${r.regularId ? 'data-action="bOpenRegular" data-id="' + esc(r.regularId) + '"' : r.libraryId ? `data-action="libOpen" data-lib="${esc(r.libraryId)}"` : r.policyId ? 'data-nav="policies"' : `data-open="${r.assetId}"`}>
+            <span class="pill ${r.daysLeft < 0 ? 'bad' : 'warn'}">${esc(r.kind)}</span>
+            <span style="flex:1">${esc(r.assetName)}</span><span class="meta nowrap">${dueText(r.daysLeft)}</span></div>`).join('')}</div>`
+          : '<div class="muted">Nothing due in the next ' + d.settings.reminderDays + ' days.</div>'}</div>
     </div>
+    <div class="section-title dsec">${icon('box')}Your things</div>
     <div class="dash">
       <div class="dash-main">
-        <div class="card"><h2>${icon('bell')}Coming up<span class="spacer"></span><a href="#" class="meta" data-nav="reminders" style="font-weight:500">All reminders</a></h2>
-          ${rem.length ? `<div class="rows">${rem.map(r => `<div class="rowi" ${r.regularId ? 'data-action="bOpenRegular" data-id="' + esc(r.regularId) + '"' : r.libraryId ? `data-action="libOpen" data-lib="${esc(r.libraryId)}"` : r.policyId ? 'data-nav="policies"' : `data-open="${r.assetId}"`}>
-              <span class="pill ${r.daysLeft < 0 ? 'bad' : 'warn'}">${esc(r.kind)}</span>
-              <span style="flex:1">${esc(r.assetName)}</span><span class="meta nowrap">${dueText(r.daysLeft)}</span></div>`).join('')}</div>`
-            : '<div class="muted">Nothing due in the next ' + state.snap.data.settings.reminderDays + ' days.</div>'}</div>
         <div class="card" style="--page:var(--c2)"><h2>${icon('chart')}Value by category</h2>
-          <div class="bars">${cats.map(([c, d]) => `
-            <div class="barrow" data-action="filterCat" data-cat="${esc(c)}" title="${esc(c)}: ${money(d.value)} across ${d.count} item${d.count === 1 ? '' : 's'}">
-              <span class="lab">${esc(c)} <span class="faint">(${d.count})</span></span>
-              <span class="track"><span class="fill" style="width:${(d.value / max * 100).toFixed(1)}%;display:block"></span></span>
-              <span class="v">${money0(d.value)}</span></div>`).join('')}</div></div>
+          <div class="bars">${cats.map(([c, v]) => `
+            <div class="barrow" data-action="filterCat" data-cat="${esc(c)}" title="${esc(c)}: ${money(v.value)} across ${v.count} item${v.count === 1 ? '' : 's'}">
+              <span class="lab">${esc(c)} <span class="faint">(${v.count})</span></span>
+              <span class="track"><span class="fill" style="width:${(v.value / max * 100).toFixed(1)}%;display:block"></span></span>
+              <span class="v">${money0(v.value)}</span></div>`).join('')}</div></div>
         <div class="card" style="--page:var(--c2)"><h2>${icon('box')}Recently added<span class="spacer"></span><a href="#" class="meta" data-nav="items" style="font-weight:500">All items</a></h2>
           <div class="rows">${recent.map(a => `<div class="rowi" data-open="${a.id}">${thumb(a)}
             <div style="flex:1;min-width:0"><div class="name">${esc(a.name)}</div><div class="meta">${esc([a.category, a.location].filter(Boolean).join(' · '))}</div></div>
@@ -2738,9 +2805,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         ${recallsCard()}
       </div>
       <div class="dash-side">
-        <div class="card" style="--page:var(--c3)"><h2>${icon('check')}Gaps to fill</h2>
-          ${[['serial', 'No serial number'], ['receipt', 'No receipt'], ['insurer', 'No insurer'], ['photo', 'No photo']].map(([k, l]) => `<div class="gap" ${gapsN[k] ? `data-action="gap" data-gap="${k}" style="cursor:pointer"` : ''}><span>${l}</span><span class="pill ${gapsN[k] ? 'warn' : 'good'}">${gapsN[k] || icon('check')}</span></div>`).join('')}</div>
-        ${topLocs.length ? `<div class="card" style="--page:var(--c6)"><h2>${icon('pin')}Places<span class="spacer"></span><a href="#" class="meta" data-nav="places" style="font-weight:500">All places</a></h2><div class="rows">${topLocs.map(([p, d]) => `<div class="rowi" data-action="goPlace" data-place="${esc(p)}"><span style="flex:1">${esc(locLabel(p))}</span><span class="meta nowrap">${d.count} · ${money0(d.value)}</span></div>`).join('')}</div></div>` : ''}
+        <div class="card stat"><div class="lbl">Value now</div><div class="num">${money0(s.currentTotal)}</div><div class="foot">Paid ${money0(s.purchaseTotal)} · insured for ${money0(s.insuredTotal)}</div>${s.totalCount - s.count - (s.borrowedCount || 0) || s.borrowedCount ? `<div class="foot">${s.totalCount - s.count - (s.borrowedCount || 0)} sold, given away or lost${s.borrowedCount ? ` · ${s.borrowedCount} borrowed` : ''}</div>` : ''}</div>
+        ${topLocs.length ? `<div class="card" style="--page:var(--c6)"><h2>${icon('pin')}Places<span class="spacer"></span><a href="#" class="meta" data-nav="places" style="font-weight:500">All places</a></h2><div class="rows">${topLocs.map(([p, v]) => `<div class="rowi" data-action="goPlace" data-place="${esc(p)}"><span style="flex:1">${esc(locLabel(p))}</span><span class="meta nowrap">${v.count} · ${money0(v.value)}</span></div>`).join('')}</div></div>` : ''}
         ${Object.keys(s.byOwner || {}).length ? `<div class="card" style="--page:var(--c5)"><h2>${icon('users')}Who owns what</h2><div class="rows">${Object.entries(s.byOwner).sort((x, y) => y[1].value - x[1].value).map(([p, v]) => `<div class="rowi" data-action="filterOwner" data-owner="${esc(p)}"><span style="flex:1">${esc(p)}</span><span class="meta">${v.count} · ${money0(v.value)}</span></div>`).join('')}</div><div class="faint" style="margin-top:6px">Items with no owner count as yours.</div></div>` : ''}
       </div>
     </div>`;
@@ -3351,7 +3417,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
 
   function viewSettings() {
     const d = state.snap.data;
-    return `<div class="head"><h1>Settings</h1></div>
+    return settingsTabs(`<div class="head"><h1>Settings</h1></div>
     <div class="section-title">Security</div>
     <div class="grid g2">${securityCard()}
       <div class="card"><h2>${icon('bell')}Reminders</h2>
@@ -3395,7 +3461,15 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         <p class="muted" id="updMsg">${esc(updText())}</p>
         <p>${state.upd && state.upd.canUpdate ? '<button class="btn" data-action="updCheck">Check now</button> ' : ''}${state.upd && state.upd.state === 'ready' ? '<button class="btn primary" data-action="updInstall">Restart and update</button>' : ''}</p>
         <p class="faint" style="margin-bottom:0">OpenSafe checks for new versions when it starts and every 4 hours. Your items, photos and settings are kept when it updates.</p></div>
-    </div>`;
+    </div>`);
+  }
+  /** Settings in three tabs (every part stays on the page, only the open tab shows). */
+  function settingsTabs(html) {
+    const parts = html.split('<div class="section-title">');
+    const names = { 'Security': ['sec', 'Security & reminders', 'lock', 1], 'Your lists': ['lists', 'Your lists', 'tag', 2], 'This app': ['app', 'Look & layout', 'sun', 3] };
+    const tabs = parts.slice(1).map(p => { const t = p.slice(0, p.indexOf('</div>')); return [names[t] || [t.toLowerCase(), t, 'gear', 4], p.slice(p.indexOf('</div>') + 6)]; });
+    const cur = tabs.some(x => x[0][0] === state.stab) ? state.stab : tabs[0][0][0];
+    return `<div class="hubbar"><div class="hubname">${icon('gear')}Settings</div><div class="tabs hubtabs">${tabs.map(([[k, l, ic, c]]) => `<button type="button" data-action="sTab" data-t="${k}" style="--tab:var(--c${c});--tab-soft:var(--c${c}s)" class="${k === cur ? 'on' : ''}">${icon(ic)}${esc(l)}</button>`).join('')}</div></div>` + parts[0] + tabs.map(([[k], body]) => `<section class="stab" data-stab="${k}" ${k === cur ? '' : 'hidden'}>${body}</section>`).join('');
   }
 
   function updText() {
@@ -3648,6 +3722,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
 
     if (e.target.classList && e.target.classList.contains('selbox')) { const id = e.target.dataset.id; if (e.target.checked) state.sel.add(id); else state.sel.delete(id); render(); return; }
     if (e.target.classList && e.target.classList.contains('selall')) { const on = e.target.checked; for (const a of filtered()) { if (on) state.sel.add(a.id); else state.sel.delete(a.id); } render(); return; }
+    const hubBtn = e.target.closest('[data-hub]');
+    if (hubBtn) { if (hubBtn.dataset.page) openPage(hubBtn.dataset.page); else openHub(hubBtn.dataset.hub); return; }
     const nav = e.target.closest('[data-nav]');
     if (nav) { if (nav.dataset.nav === 'items') state.f.gap = ''; go(nav.dataset.nav); return; }
     const tab = e.target.closest('[data-tab]');
@@ -3790,7 +3866,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'addValuation': valuationForm(a); break;
         case 'rmValuation': { await run(() => keep.removeValuation(a.id, act.dataset.vid), 'Deleted'); await refresh(); } break;
         case 'bcLookup': barcodeLookup(a); break;
-        case 'bTab': e.preventDefault(); state.btab = act.dataset.t; state.bPick = new Set(); render(); break;
+        case 'bTab': e.preventDefault(); openPage('budget:' + act.dataset.t); break;
+        case 'sTab': state.stab = act.dataset.t; { const sc = 0; render(); $('#view').scrollTop = sc; } break;
         case 'bMonth': state.bm = shiftMonth(state.bm || nowKey(), Number(act.dataset.n)); state.bPick = new Set(); render(); break;
         case 'bImport': await bankImportForm(); break;
         case 'bCats': budgetCatsForm(); break;
@@ -3800,9 +3877,9 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'bAskYes': { const q = state.bAsk; state.bAsk = null; const n = await run(() => keep.budgetTxCategory([q.id], q.cat, q.text)); await refresh(); toast(`✓ Rule saved${n > 1 ? `: ${n} transactions now in ${(bcat(q.cat) || {}).name}` : ''}`, 4000); break; }
         case 'bAskNo': state.bAsk = null; render(); break;
         case 'bOpenRegular': state.btab = 'regular'; go('budget'); { const r = bdata().regular.find(x => x.id === act.dataset.id); if (r) regularForm(r); } break;
-        case 'navHide': setNavHidden(act.dataset.key, true); toast(`"${act.dataset.label}" hidden. Settings → Sidebar to show it again.`, 4000); break;
+        case 'navHide': setNavHidden(act.dataset.key, true); toast(`"${act.dataset.label}" hidden. Settings → Sections and pages to show it again.`, 4000); break;
         case 'navHow': toast('Hold the mouse button down on a section for a moment, then drag it up or down.', 4500); break;
-        case 'navReset': resetNavLayout(); if (state.view === 'settings') render(); toast('✓ Sidebar back to the standard order, everything showing', 3000); break;
+        case 'navReset': resetNavLayout(); render(); toast('✓ Sidebar back to the standard order, everything showing', 3000); break;
         case 'bGoalNew': goalForm(null); break;
         case 'bSettings': e.preventDefault(); budgetSettingsForm(); break;
         case 'bReview': { const a = act.dataset.a; if (a === 'cancel' && !confirm('Have you cancelled it with the company? This takes it out of your plan from today and counts the saving.')) break; await run(() => keep.budgetReview(act.dataset.id, a), a === 'cancel' ? '✓ Taken out of your plan, saving counted' : '✓ Kept'); await refresh(); break; }
@@ -4033,7 +4110,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   $$('[data-icon]').forEach(el => { el.outerHTML = icon(el.dataset.icon); });
   // ---------- the sidebar: your own order (hold and drag), and sections you hide ----------
   // Saved on this PC. Keys are the buttons' data-nav and the headings' data-navh.
-  const navKey = (el) => el.dataset.nav ? 'n:' + el.dataset.nav : 'h:' + el.dataset.navh;
+  const navKey = (el) => el.dataset.hub ? 'u:' + el.dataset.hub : el.dataset.nav ? 'n:' + el.dataset.nav : 'h:' + el.dataset.navh;
   const STANDARD_NAV = [...$('#nav').children].map(navKey);
   function applyNavLayout() {
     const nav = $('#nav'), L = lsGet('navLayout', null);
@@ -4043,7 +4120,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       for (const k of L.order.concat(STANDARD_NAV)) if (els[k] && !seen.has(k)) { seen.add(k); nav.appendChild(els[k]); }
     }
     const hidden = new Set((L && L.hidden) || []);
-    for (const [k, el] of Object.entries(els)) el.classList.toggle('navhidden', hidden.has(k));
+    for (const [k, el] of Object.entries(els)) { const h = el.dataset.hub && HUBS.find(x => x.id === el.dataset.hub); el.classList.toggle('navhidden', hidden.has(k) || (!!h && !hubPages(h).length)); }
     // a heading with nothing showing under it is hidden too
     let head = null, any = false;
     const settle = () => { if (head) head.classList.toggle('navempty', !any); };
@@ -4058,8 +4135,9 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   function setNavHidden(key, hide) {
     const L = Object.assign({ order: [...$('#nav').children].map(navKey), hidden: [] }, lsGet('navLayout', {}));
     const h = new Set(L.hidden || []); if (hide) h.add(key); else h.delete(key);
-    if (key === 'n:settings' || key === 'n:dashboard') h.delete(key); // always reachable
+    if (key === 'n:settings' || key === 'n:dashboard' || key === 'u:home') h.delete(key); // always reachable
     L.hidden = [...h]; lsSet('navLayout', L); applyNavLayout();
+    if (state.snap && !state.snap.locked) render();
   }
   /** Alt+Up or Alt+Down on a sidebar section moves it (the keyboard way to reorder). */
   function navKeyMove(btn, dir) {
@@ -4114,7 +4192,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       document.body.classList.remove('navdragging');
       justDragged = true; setTimeout(() => { justDragged = false; }, 50);
       saveNavLayout();
-      toast('✓ Sidebar order saved. Right-click a section to hide it; Settings → Sidebar to put it back.', 3500);
+      toast('✓ Order saved. Right-click a section to hide it; Settings → Sections and pages to put it back.', 3500);
     };
     window.addEventListener('pointerup', finish); window.addEventListener('pointercancel', finish);
     nav.addEventListener('click', (e) => { if (justDragged) { e.stopPropagation(); e.preventDefault(); } }, true);
@@ -4123,18 +4201,18 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       e.preventDefault(); e.stopPropagation();
       const key = navKey(el), label = el.textContent.trim();
       contextMenu(e.clientX, e.clientY, [
-        key !== 'n:dashboard' && el.dataset.nav && { label: `Hide "${label}" from the sidebar`, icon: 'more', action: 'navHide', data: { key, label } },
+        key !== 'u:home' && (el.dataset.nav || el.dataset.hub) && { label: `Hide "${label}" from the sidebar`, icon: 'more', action: 'navHide', data: { key, label } },
         { label: 'Change the order: hold a section, then drag it', icon: 'chevron', action: 'navHow' },
         { label: 'Back to the standard order', icon: 'back', action: 'navReset' }]);
     });
   })();
-  /** Settings card: show or hide each section; standard order. */
+  /** Settings card: show or hide each section and each page inside it; standard order. */
   function sidebarCard() {
-    const L = lsGet('navLayout', {}), hidden = new Set(L.hidden || []);
-    const btns = [...$('#nav').querySelectorAll(':scope > button')];
-    return `<div class="card tile" id="sidebarCard"><h2>${icon('more')}Sidebar</h2>
-      <p class="muted">Untick what you don't use. To change the order, hold a section in the sidebar for a moment, then drag it.</p>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 14px">${btns.map(b => { const k = navKey(b); return `<label class="switch"><input type="checkbox" data-navshow="${esc(k)}" ${hidden.has(k) ? '' : 'checked'} ${k === 'n:dashboard' ? 'disabled' : ''}> ${esc(b.textContent.trim())}</label>`; }).join('')}</div>
+    const hidden = new Set((lsGet('navLayout', {}) || {}).hidden || []);
+    const box = (k, label, dis) => `<label class="switch"><input type="checkbox" data-navshow="${esc(k)}" ${hidden.has(k) ? '' : 'checked'} ${dis ? 'disabled' : ''}> ${esc(label)}</label>`;
+    return `<div class="card tile" id="sidebarCard"><h2>${icon('more')}Sections and pages</h2>
+      <p class="muted">Untick what you don't use. To change the order of the sections, hold one in the sidebar for a moment, then drag it (or Alt+↑ and Alt+↓).</p>
+      <div class="secgrid">${HUBS.map(h => `<div class="secbox"><div class="sechead">${box('u:' + h.id, h.label, h.id === 'home')}</div>${h.pages.map(p => box(pageKeyOf(p[0]), p[1], p[0] === 'dashboard')).join('')}</div>`).join('')}</div>
       <div class="acts" style="margin-top:10px"><button class="btn" data-action="navReset">${icon('back')}Standard order, show everything</button></div></div>`;
   }
 

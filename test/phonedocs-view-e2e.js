@@ -52,7 +52,7 @@ app.on('browser-window-created', (_e, win) => {
     try {
       win.setSize(1320, 900); await wait(1500);
       // ---- PC: right-click a document → Keep a copy on my phone
-      await js(`document.querySelector('[data-nav=docs]').click()`); await wait(600);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       await js(`{ const r = [...document.querySelectorAll('#libList tbody tr')].find(r => r.innerText.includes('AFCS award')); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 400, clientY: 300 })); }`); await wait(400);
       await js(`[...document.querySelectorAll('.menu.ctx [data-action]')].find(b => b.innerText.includes('Keep a copy on my phone')).click()`); await wait(800);
       // the guarantee, from its own page's More menu
@@ -62,15 +62,15 @@ app.on('browser-window-created', (_e, win) => {
       await js(`document.querySelector('#view .head .menu [data-action=libOnPhone]').click()`); await wait(800);
       R.pagePill = await js(`document.querySelector('.libhead').innerText.replace(/\\s+/g, ' ')`);
       // the email in Data, by ticking it and using Move to ▾
-      await js(`document.querySelector('[data-nav=files]').click()`); await wait(600);
+      await js(`(b => { b.dataset.nav = 'files'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       await js(`document.querySelector('#libList tbody tr input[type=checkbox]').click()`); await wait(400);
       await js(`[...document.querySelectorAll('.selbar .menuwrap > button')][0].click()`); await wait(300);
       await js(`[...document.querySelectorAll('.selbar .menu [data-action=libOnPhone]')][0].click()`); await wait(800);
-      await js(`document.querySelector('[data-nav=docs]').click()`); await wait(600);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       R.docsList = await js(`[...document.querySelectorAll('#libList tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())`);
       await shot(win, 'p1-docs-marked');
       // ---- PC: save the inventory file for the phone
-      await js(`document.querySelector('[data-nav=phone]').click()`); await wait(800);
+      await js(`(b => { b.dataset.nav = 'phone'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(800);
       R.phoneCard = await js(`[...document.querySelectorAll('.card.tile')].find(c => c.innerText.includes('Send your inventory')).innerText.replace(/\\s+/g, ' ')`);
       await js(`document.getElementById('pvPass').value = 'phone pass 1'; document.querySelector('[data-action=phoneView]').click()`);
       for (let i = 0; i < 120 && !fs.existsSync(SAVE); i++) await wait(500);

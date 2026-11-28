@@ -34,7 +34,7 @@ app.on('browser-window-created', (_e, win) => {
     const R = {};
     try {
       win.setSize(1320, 900); await wait(1500);
-      await js(`document.querySelector('[data-nav=trips]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'trips'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       R.emptyText = await js(`document.querySelector('.card.empty').innerText.slice(0, 60)`);
       await js(`document.querySelector('[data-action=tripNew]').click()`); await wait(300);
       await js(`{ const f = document.getElementById('tripForm'); f.name.value = 'Ardennes tour'; f.startDate.value = '2027-06-29'; f.endDate.value = '2027-07-04'; f.requestSubmit(); }`); await wait(700);
@@ -47,7 +47,7 @@ app.on('browser-window-created', (_e, win) => {
       R.tripSummary = await js(`document.querySelector('.card .muted').innerText.split('.')[0]`);
       await shot('h1-packing');
       // sale listing
-      await js(`document.querySelector('[data-nav=items]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       await js(`[...document.querySelectorAll('[data-open]')].find(e => e.innerText.includes('Cordless drill')).click()`); await wait(500);
       await js(`document.querySelector('[data-action=sell]').click()`); await wait(700);
       R.title = await js(`document.getElementById('lsTitle').value`);

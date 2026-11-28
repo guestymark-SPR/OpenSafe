@@ -33,7 +33,7 @@ app.on('browser-window-created', (_e, win) => {
   win.webContents.once('did-finish-load', async () => {
     const js = (code) => win.webContents.executeJavaScript(code).catch(() => { throw new Error('Step failed: ' + code.slice(0, 160)); });
     const shot = async (name) => { await wait(600); fs.writeFileSync(path.join(OUT, name + '.png'), (await win.webContents.capturePage()).toPNG()); };
-    const open = async (name) => { await js(`document.querySelector('[data-nav=items]').click()`); await wait(400); await js(`[...document.querySelectorAll('[data-open]')].find(e => e.querySelector('.name').innerText.startsWith(${JSON.stringify(name)})).click()`); await wait(500); };
+    const open = async (name) => { await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400); await js(`[...document.querySelectorAll('[data-open]')].find(e => e.querySelector('.name').innerText.startsWith(${JSON.stringify(name)})).click()`); await wait(500); };
     const waitFile = async (f) => { for (let i = 0; i < 60 && !fs.existsSync(f); i++) await wait(200); await wait(500); return fs.existsSync(f); };
     const R = {};
     try {
@@ -66,7 +66,7 @@ app.on('browser-window-created', (_e, win) => {
       R.binAfterPurge = await js(`document.querySelector('.empty') ? document.querySelector('.empty').innerText : 'not empty'`);
       R.filesGone = !fs.existsSync(path.join(dir, 'attachments', drill.id));
       // reports: by room for Home, and the grab list
-      await js(`document.querySelector('[data-nav=reports]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'reports'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       R.grabCard = await js(`[...document.querySelectorAll('.card')].find(c => c.innerText.includes('Grab list')).innerText.replace(/\\s+/g, ' ').slice(0, 160)`);
       nextSave = path.join(OUT, 'by-room.pdf');
       await js(`document.getElementById('rGroup').value = 'location'; document.getElementById('rPlace').value = 'Home'; document.querySelector('[data-action=report]').click()`);
@@ -76,7 +76,7 @@ app.on('browser-window-created', (_e, win) => {
       R.grabSaved = await waitFile(nextSave);
       await shot('d3-reports');
       // bulk: take the passport off the grab list
-      await js(`document.querySelector('[data-nav=items]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       await js(`[...document.querySelectorAll('[data-open]')].find(r => r.querySelector('.name').innerText === 'Passport').querySelector('.selbox').click()`); await wait(300);
       await js(`document.querySelector('[data-action=bulkSel]').click()`); await wait(300);
       await js(`{ const f = document.getElementById('bulkForm'); f.grab.value = 'remove'; f.requestSubmit(); }`); await wait(800);

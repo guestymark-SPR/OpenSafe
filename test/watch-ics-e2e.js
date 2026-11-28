@@ -40,7 +40,7 @@ app.on('browser-window-created', (_e, win) => {
     try {
       win.setSize(1320, 900); await wait(1500);
       // ---- 49: calendar file
-      await js(`document.querySelector('[data-nav=reminders]').click()`); await wait(500);
+      await js(`(b => { b.dataset.nav = 'reminders'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       await js(`document.querySelector('[data-action=remIcs]').click()`); await wait(1200);
       R.icsDialog = await js(`document.querySelector('.modal .dialog').innerText.replace(/\\s+/g, ' ').slice(0, 160)`);
       const t = fs.readFileSync(ICS, 'utf8').replace(/\r\n /g, '');
@@ -48,7 +48,7 @@ app.on('browser-window-created', (_e, win) => {
       await shot('w1-ics');
       await js(`document.querySelector('.modal [data-action=close]').click()`); await wait(300);
       // ---- 47: watch a folder
-      await js(`document.querySelector('[data-nav=data]').click()`); await wait(600);
+      await js(`(b => { b.dataset.nav = 'data'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       await js(`document.querySelector('#watchCard [data-action=watchChoose][data-kind=document]').click()`); await wait(1000);
       R.card = await js(`document.getElementById('watchCard').innerText.replace(/\\s+/g, ' ')`);
       fs.copyFileSync(path.join(F, 'statement.pdf'), path.join(scans, 'Scan 2026-11-27.pdf'));

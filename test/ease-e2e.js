@@ -34,9 +34,9 @@ app.on('browser-window-created', (_e, win) => {
     try {
       win.setSize(1320, 900); await wait(1500);
       R.sidebar = await navOrder();
-      // ---- hold Bills & budget, drag it above Items
+      // ---- hold Money, drag it above Things
       const box = (sel) => js(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height }; })()`);
-      const from = await box('[data-nav=budget]'), to = await box('[data-nav=items]');
+      const from = await box('[data-hub=money]'), to = await box('[data-hub=things]');
       const send = (type, x, y) => win.webContents.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1 });
       send('mouseMove', from.x, from.y); send('mouseDown', from.x, from.y); await wait(550);
       for (let i = 1; i <= 8; i++) { send('mouseMove', from.x, from.y + (to.y - 8 - from.y) * i / 8); await wait(40); }
@@ -46,9 +46,11 @@ app.on('browser-window-created', (_e, win) => {
       R.afterDrag = await navOrder();
       R.stillOnHome = await js(`document.querySelector('#view h1').textContent`);
       // ---- hide Packing lists from Settings, text size Large, animations off
-      await js(`document.querySelector('[data-nav=settings]').click()`); await wait(700);
+      await js(`(b => { b.dataset.nav = 'settings'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(700);
       await js(`(() => { const c = document.querySelector('[data-navshow="n:trips"]'); c.checked = false; c.dispatchEvent(new Event('change')); })()`); await wait(300);
-      R.tripsHidden = !(await navOrder()).includes('Packing lists');
+      await js(`document.querySelector('[data-hub=things]').click()`); await wait(500);
+      R.tripsHidden = await js(`!document.querySelector('.hubtabs [data-nav=trips]') && !!document.querySelector('.hubtabs [data-nav=places]')`);
+      await js(`(b => { b.dataset.nav = 'settings'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       await js(`document.querySelector('[data-action=zoom][data-f="1.15"]').click()`); await wait(800);
       R.zoomLarge = win.webContents.getZoomFactor();
       await shot('g2-settings');
@@ -61,7 +63,7 @@ app.on('browser-window-created', (_e, win) => {
       await js(`document.querySelector('[data-action=motion][data-m=off]').click()`); await wait(300);
       R.animOff = !(await js(`document.body.classList.contains('anim')`));
       // ---- Undo: delete an item, then Undo on the message
-      await js(`document.querySelector('[data-nav=items]').click()`); await wait(600);
+      await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       await js(`keep.deleteAsset(${JSON.stringify(itemId)}).then(() => 1)`); await wait(500);
       R.undoToast = await js(`document.getElementById('toast').innerText.replace(/\\s+/g, ' ')`);
       await shot('g3-undo');
@@ -81,17 +83,17 @@ app.on('browser-window-created', (_e, win) => {
       await js(`keep.dragOut(${JSON.stringify(entryId)}, '')`); await wait(1000);
       const tmp = path.join(app.getPath('temp'), 'OpenSafe drag-out');
       R.dragCopy = fs.existsSync(tmp) ? fs.readdirSync(tmp).flatMap(d => fs.readdirSync(path.join(tmp, d))) : [];
-      await js(`document.querySelector('[data-nav=docs]').click()`); await wait(600);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       R.dragHandle = await js(`!!document.querySelector('tr[data-lib] .dragout[draggable]')`);
       await shot('g4-docs');
       // ---- reopen where you left off: Bills & budget, Plan tab; restart the window
-      await js(`document.querySelector('[data-nav=budget]').click()`); await wait(500);
+      await js(`(b => { b.dataset.nav = 'budget'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       await js(`[...document.querySelectorAll('[data-action=bTab]')].find(x => x.dataset.t === 'plan').click()`); await wait(500);
       win.webContents.reload(); await new Promise(r => win.webContents.once('did-finish-load', r)); await wait(1800);
       R.afterRestart = await js(`[document.querySelector('#view h1').textContent, (document.querySelector('.tabs button.on') || {}).textContent]`);
       R.orderAfterRestart = await navOrder();
       // ---- back to the standard sidebar
-      await js(`document.querySelector('[data-nav=settings]').click()`); await wait(600);
+      await js(`(b => { b.dataset.nav = 'settings'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       await js(`document.querySelector('#sidebarCard [data-action=navReset]').click()`); await wait(500);
       R.reset = JSON.stringify(await navOrder()) === JSON.stringify(R.sidebar);
       fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(R, null, 2));

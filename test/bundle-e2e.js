@@ -47,7 +47,7 @@ app.on('browser-window-created', (_e, win) => {
     const R = {};
     try {
       win.setSize(1320, 900); await wait(1500);
-      await js(`document.querySelector('[data-nav=docs]').click()`); await wait(700);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(700);
       // tick everything except "Not in the bundle"
       for (const t of ['Reply from MP', 'CMS decision', 'Tenancy', 'Email to Veterans UK']) { await js(`[...document.querySelectorAll('#libList tbody tr')].find(r => r.innerText.includes(${JSON.stringify(t)})).querySelector('input[type=checkbox]').click()`); await wait(250); }
       R.selbar = await js(`document.querySelector('.selbar').innerText.replace(/\\s+/g, ' ')`);

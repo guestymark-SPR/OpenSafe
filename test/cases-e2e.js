@@ -39,7 +39,7 @@ app.on('browser-window-created', (_e, win) => {
     const editDetails = async (fn) => { await js(`document.querySelector('[data-action=libEdit]').click()`); await wait(400); await js(`{ const f = document.getElementById('libForm'); (${fn})(f); f.requestSubmit(); }`); await wait(900); };
     try {
       win.setSize(1320, 900); await wait(1500);
-      await js(`document.querySelector('[data-nav=docs]').click()`); await wait(600);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       // 45: filter by sender and by tag
       R.chips = await js(`[...document.querySelectorAll('.libbar .chip')].map(c => c.innerText.trim())`);
       await js(`[...document.querySelectorAll('.libbar .chip')].find(c => c.innerText.startsWith('From')).click()`); await wait(200);
@@ -73,7 +73,7 @@ app.on('browser-window-created', (_e, win) => {
       // the council letter is dated after the reconsideration, so it counts as the reply
       R.replied = await js(`[...document.querySelectorAll('.titem.sent .pill')].map(p => p.innerText)`);
       // Documents: the Cases view
-      await js(`document.querySelector('[data-nav=docs]').click()`); await wait(500);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       await js(`document.querySelector('[data-action=libMode][data-v=cases]').click()`); await wait(500);
       R.cases = await js(`[...document.querySelectorAll('.casecard')].map(c => c.innerText.replace(/\\s+/g, ' '))`);
       await shot('c3-cases');
@@ -82,11 +82,11 @@ app.on('browser-window-created', (_e, win) => {
       // reminders: a sent letter with no reply after the date
       await openRow('Award letter');
       await editDetails(`(f) => { f.elements.sent.click(); f.elements.expectBy.value = '2026-09-01'; f.elements.caseName.value = 'AFCS claim'; }`);
-      await js(`document.querySelector('[data-nav=reminders]').click()`); await wait(600);
+      await js(`(b => { b.dataset.nav = 'reminders'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       R.reminders = await js(`document.getElementById('view').innerText.match(/No reply yet[^\\n]*|Award letter[^\\n]*/g)`);
       await shot('c5-reminders');
       // 46: adding the same file again
-      await js(`document.querySelector('[data-nav=docs]').click()`); await wait(500);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       pick.push(path.join(F, 'text.pdf'));
       await js(`document.querySelector('[data-action=libAdd]').click()`); await wait(1500);
       R.dupAsked = asked.filter(a => /already in OpenSafe/.test(a));
@@ -95,7 +95,7 @@ app.on('browser-window-created', (_e, win) => {
       dupAnswer = 1; pick.push(path.join(F, 'text.pdf'));
       await js(`document.querySelector('[data-action=libAdd]').click()`); await wait(1500);
       await js(`document.querySelector('[data-action=close]') && document.querySelector('[data-action=close]').click()`); await wait(300);
-      await js(`document.querySelector('[data-nav=docs]').click()`); await wait(500);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       R.countAfterAnyway = await js(`document.querySelectorAll('#libList tbody tr').length`);
     } catch (e) { R.fatal = e.stack; }
     fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(R, null, 2));

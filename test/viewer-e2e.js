@@ -114,10 +114,10 @@ app.on('browser-window-created', (_e, win) => {
       await js(`document.querySelector('.btn[data-action=libFileView]').click()`); await wait(1200);
       R.msg = await js(`document.querySelector('.vmsg').innerText.replace(/\\s+/g, ' ')`);
       // going to another page closes the reader
-      await js(`document.querySelector('[data-nav=items]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       R.navCloses = await js(`document.getElementById('viewer').classList.contains('hidden')`);
       // ---- dark mode
-      await js(`document.querySelector('[data-nav=settings]').click()`); await wait(300);
+      await js(`(b => { b.dataset.nav = 'settings'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(300);
       await js(`document.querySelector('[data-theme=dark]').click()`); await wait(800);
       await openEntry('files', 'Your crossing');
       await js(`document.querySelector('.btn[data-action=libFileView]').click()`); await wait(2000);

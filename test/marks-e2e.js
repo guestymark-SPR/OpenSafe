@@ -52,7 +52,7 @@ app.on('browser-window-created', (_e, win) => {
     const R = {};
     try {
       win.setSize(1320, 900); await wait(1500);
-      await js(`document.querySelector('[data-nav=docs]').click()`); await wait(600);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       await js(`document.querySelector('#libList tbody tr').click()`); await wait(800);
       // open the PDF in the reader (double-click on its file row)
       await js(`document.querySelectorAll('[data-libsel]')[0].querySelector('b').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`); await wait(2000);

@@ -48,7 +48,7 @@ app.on('browser-window-created', (_e, win) => {
     try {
       win.setSize(1320, 900); await wait(1500);
       await js(`window.confirm = () => true; 1`);
-      await js(`document.querySelector('[data-nav=budget]').click()`); await wait(700);
+      await js(`(b => { b.dataset.nav = 'budget'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(700);
       await shot('b1-empty');
       // add the energy bill first, at the old price, due before the statement
       await js(`document.querySelector('[data-action=bTab][data-t=regular]').click()`); await wait(400);
@@ -111,12 +111,12 @@ app.on('browser-window-created', (_e, win) => {
       R.rules = st.data.budget.rules;
       R.noAccountNumbers = !JSON.stringify(st.data).includes('12345678') && !JSON.stringify(st.data).includes('MR M EXAMPLE');
       // case page
-      await js(`document.querySelector('[data-nav=docs]').click()`); await wait(500);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       await js(`(() => { const p = document.querySelector('[data-action=libCaseOpen][data-case="AFCS appeal"]'); p.click(); })()`); await wait(900);
       R.caseMoney = await js(`(document.getElementById('caseMoney') || {}).innerText`);
       await shot('b9-case');
       // ---- savings goal and plan
-      await js(`document.querySelector('[data-nav=budget]').click()`); await wait(500);
+      await js(`(b => { b.dataset.nav = 'budget'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       await js(`(() => { const b = [...document.querySelectorAll('[data-action=bTab]')].find(x => x.dataset.t === 'goals'); b.click(); })()`); await wait(400);
       await js(`document.querySelector('[data-action=bGoalNew]').click()`); await wait(400);
       const by = new Date(Date.UTC(Y, M - 1 + 11, 15)).toISOString().slice(0, 10); // 12 months counting this one

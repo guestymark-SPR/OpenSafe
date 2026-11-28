@@ -7,31 +7,19 @@
 <link rel="stylesheet" href="premium.css">
 <link rel="stylesheet" href="depth.css">
 <link rel="stylesheet" href="ease.css">
+<link rel="stylesheet" href="hubs.css">
 <title>OpenSafe</title>
 </head>
 <body>
 <aside class="side">
   <div class="brand"><img src="icon.png" alt=""><span>OpenSafe</span></div>
   <form class="sidesearch" id="gSearchForm" role="search"><span data-icon="search"></span><input id="gSearch" type="search" placeholder="Search everything…" aria-label="Search items, documents and data" autocomplete="off"></form>
-  <nav id="nav">
-    <button data-nav="dashboard" data-c="1"><span data-icon="home"></span>Home</button>
-    <button data-nav="reminders" data-c="7"><span data-icon="bell"></span>Reminders <b id="remBadge" class="badge hidden"></b></button>
-    <div class="navh" data-navh="things">Your things</div>
-    <button data-nav="items" data-c="2"><span data-icon="box"></span>Items</button>
-    <button data-nav="places" data-c="6"><span data-icon="pin"></span>Places</button>
-    <button data-nav="trips" data-c="4"><span data-icon="bag"></span>Packing lists</button>
-    <div class="navh" data-navh="paperwork">Paperwork</div>
-    <button data-nav="docs" data-c="5"><span data-icon="letter"></span>Documents</button>
-    <button data-nav="files" data-c="8"><span data-icon="folder"></span>Data</button>
-    <button data-nav="policies" data-c="1"><span data-icon="shield"></span>Insurance</button>
-    <button data-nav="vault" data-c="5" id="vaultNav"><span data-icon="lock"></span>Vault <b id="vaultState" class="vstate"></b></button>
-    <div class="navh" data-navh="money">Money</div>
-    <button data-nav="budget" data-c="3"><span data-icon="pound"></span>Bills &amp; budget</button>
-    <div class="navh" data-navh="tools">Tools</div>
-    <button data-nav="reports" data-c="8"><span data-icon="printer"></span>Reports &amp; printing</button>
-    <button data-nav="phone" data-c="2"><span data-icon="phone"></span>Phone app</button>
-    <button data-nav="data" data-c="6"><span data-icon="database"></span>Import &amp; backup</button>
-    <button data-nav="help" data-c="3"><span data-icon="help"></span>Help and what's new</button>
+  <nav id="nav" aria-label="Sections">
+    <button data-hub="home" data-c="1"><span data-icon="home"></span>Home <b id="remBadge" class="badge hidden"></b></button>
+    <button data-hub="things" data-c="2"><span data-icon="box"></span>Things</button>
+    <button data-hub="paperwork" data-c="5"><span data-icon="letter"></span>Paperwork</button>
+    <button data-hub="money" data-c="3"><span data-icon="pound"></span>Money</button>
+    <button data-hub="tools" data-c="8"><span data-icon="printer"></span>Tools</button>
   </nav>
   <div class="sidefoot">
     <button data-nav="settings" class="navbtn" data-c="8"><span data-icon="gear"></span>Settings</button>

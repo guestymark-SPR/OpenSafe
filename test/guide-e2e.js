@@ -54,7 +54,7 @@ app.on('browser-window-created', (_e, win) => {
       for (let i = 0; i < 5; i++) await key('Tab');
       R.focusInside = await js(`document.getElementById('modal').contains(document.activeElement)`);
       await key('Escape'); await wait(300);
-      await js(`document.querySelector('[data-nav=dashboard]').click()`); await wait(500);
+      await js(`(b => { b.dataset.nav = 'dashboard'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       R.terms = await js(`[...document.querySelectorAll('abbr.term')].map(a => a.textContent)`);
       // ---- ? = the shortcuts list
       await js(`document.activeElement.blur()`);
@@ -92,29 +92,29 @@ app.on('browser-window-created', (_e, win) => {
       await shot('h5-error');
       // ---- screen readers: tabs, current page, icon buttons named
       R.tabs = await js(`[document.querySelector('.tabs').getAttribute('role'), [...document.querySelectorAll('.tabs [role=tab]')].filter(b => b.getAttribute('aria-selected') === 'true').length]`);
-      R.current = await js(`document.querySelector('#nav [aria-current=page]').dataset.nav`);
+      R.current = await js(`document.querySelector('#nav [aria-current=page]').dataset.hub`);
       R.unnamedButtons = await js(`[...document.querySelectorAll('#view button')].filter(b => b.offsetParent && !(b.textContent || '').trim() && !b.getAttribute('aria-label')).length`);
       R.iconsHidden = await js(`[...document.querySelectorAll('#view svg')].every(s => s.getAttribute('aria-hidden') === 'true' || s.getAttribute('role'))`);
       // ---- Alt+Down moves the sidebar section you're on
-      const order = () => js(`[...document.querySelectorAll('#nav > button')].map(b => b.dataset.nav)`);
+      const order = () => js(`[...document.querySelectorAll('#nav > button')].map(b => b.dataset.hub)`);
       const before = await order();
-      await js(`document.querySelector('[data-nav=places]').focus()`);
+      await js(`document.querySelector('[data-hub=things]').focus()`);
       await key('Down', ['alt']); await wait(300);
       const after = await order();
-      R.altDown = [before.indexOf('places'), after.indexOf('places'), await js(`document.activeElement.dataset.nav`)];
+      R.altDown = [before.indexOf('things'), after.indexOf('things'), await js(`document.activeElement.dataset.hub`)];
       // ---- simple mode
-      await js(`document.querySelector('[data-nav=settings]').click()`); await wait(600);
+      await js(`(b => { b.dataset.nav = 'settings'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       await js(`(() => { const c = document.getElementById('simpleOn'); c.checked = true; c.dispatchEvent(new Event('change')); })()`); await wait(500);
       R.simpleClass = await js(`document.body.classList.contains('simple')`);
-      await js(`document.querySelector('[data-nav=budget]').click()`); await wait(600);
+      await js(`(b => { b.dataset.nav = 'budget'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       R.simpleTabs = await js(`[...document.querySelectorAll('[data-action=bTab]')].map(b => b.textContent)`);
-      await js(`document.querySelector('[data-nav=data]').click()`); await wait(600);
+      await js(`(b => { b.dataset.nav = 'data'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       R.simpleCards = await js(`['syncCard', 'watchCard'].map(id => { const c = document.getElementById(id); return c ? getComputedStyle(c).display : 'missing'; })`);
       await shot('h6-simple');
       win.webContents.reload(); await new Promise(r => win.webContents.once('did-finish-load', r)); await wait(1500);
       R.simpleKept = await js(`document.body.classList.contains('simple')`);
       // ---- hide the guide
-      await js(`document.querySelector('[data-nav=dashboard]').click()`); await wait(500);
+      await js(`(b => { b.dataset.nav = 'dashboard'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       await js(`document.querySelector('[data-action=gsHide]').click()`); await wait(400);
       R.gsHidden = await js(`!document.getElementById('gettingStarted')`);
       fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(R, null, 2));

@@ -58,7 +58,7 @@ app.on('browser-window-created', (_e, win) => {
       R.docsFiltered = await js(`document.getElementById('libQ').value + ' | ' + [...document.querySelectorAll('#libList tbody tr b')].map(b => b.innerText).join(', ')`);
       R.noResults = await (async () => { await typeSearch('zebracrossing'); return js(`document.querySelector('.card.empty').innerText.slice(0, 40)`); })();
       // ---- suggested details on the scanned letter
-      await js(`document.querySelector('[data-nav=docs]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       await js(`[...document.querySelectorAll('#libList tbody tr')].find(r => r.innerText.includes('Scanned letter')).click()`); await wait(1000);
       R.suggestion = await js(`(document.querySelector('.sugbar') || {}).innerText`);
       await shot('s3-suggestion');
@@ -66,11 +66,11 @@ app.on('browser-window-created', (_e, win) => {
       R.afterUse = await js(`window.keep.getData().then(d => { const e = d.data.library.find(x => x.title === 'Scanned letter'); return { from: e.from, ref: e.ref, docDate: e.docDate, suggest: e.suggest || null }; })`);
       R.bannerGone = await js(`!document.querySelector('.sugbar')`);
       // ---- Outlook emails: added to Data with their subject, shown in the reader, searchable
-      await js(`document.querySelector('[data-nav=files]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'files'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       pick = [path.join(F, 'outlook-inline.msg'), path.join(F, 'outlook-plain.msg')];
       await js(`document.querySelector('.head [data-action=libAdd]').click()`); await wait(2000);
       R.msgEntries = await js(`window.keep.getData().then(d => d.data.library.filter(e => e.kind === 'data').map(e => e.title + ' [' + e.folder + '] ' + e.docDate))`);
-      await js(`document.querySelector('[data-nav=files]').click()`); await wait(500);
+      await js(`(b => { b.dataset.nav = 'files'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       await js(`[...document.querySelectorAll('#libList tbody tr')].find(r => r.innerText.includes('Attach and inline')).click()`); await wait(800);
       await js(`document.querySelector('.btn[data-action=libFileView]').click()`); await wait(2000);
       R.msgReader = await js(`({ head: document.querySelector('.vmhead').innerText.replace(/\\s+/g, ' '), inlinePicture: (document.querySelector('.vframe') && [...document.querySelector('.vframe').contentDocument.images].map(i => i.naturalWidth)) || [] })`);

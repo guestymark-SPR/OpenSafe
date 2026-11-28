@@ -48,7 +48,7 @@ app.on('browser-window-created', (_e, win) => {
       win.setSize(1320, 900); await wait(1500);
       await js(`window.confirm = () => true; 1`);
       // ---- one PDF statement
-      await js(`document.querySelector('[data-nav=budget]').click()`); await wait(600);
+      await js(`(b => { b.dataset.nav = 'budget'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       await js(`document.querySelector('[data-action=bImport]').click()`); await wait(700);
       await js(`(() => { const s = document.getElementById('bkBank'); s.value = 'nationwide'; s.dispatchEvent(new Event('change')); })()`);
       nextPick = [path.join(ST, 'type-column.pdf')];
@@ -71,7 +71,7 @@ app.on('browser-window-created', (_e, win) => {
       await shot('f2-folder-preview');
       await js(`document.querySelector('.modal [data-action=close]').click()`); await wait(300);
       // ---- Documents: add a folder
-      await js(`document.querySelector('[data-nav=docs]').click()`); await wait(700);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(700);
       R.docButtons = await js(`[...document.querySelectorAll('#view .head .btn')].map(b => b.innerText.trim())`);
       nextPick = [docs];
       await js(`document.querySelector('[data-action=libAddFolder]').click()`); await wait(3000);

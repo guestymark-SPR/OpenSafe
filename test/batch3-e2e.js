@@ -37,7 +37,7 @@ app.on('browser-window-created', (_e, win) => {
     try {
       win.setSize(1320, 860); await wait(1500);
       // inventory for the phone
-      await js(`document.querySelector('[data-nav=phone]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'phone'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       nextSave = path.join(OUT, 'inv.opensafe-view');
       await js(`document.getElementById('pvPass').value = 'abc'; document.querySelector('[data-action=phoneView]').click()`); await wait(400);
       R.shortPassToast = await js(`document.getElementById('toast') ? document.getElementById('toast').innerText : ''`);
@@ -55,7 +55,7 @@ app.on('browser-window-created', (_e, win) => {
       R.drillBarcode = view.items.find(i => i.name.startsWith('Makita')).barcode;
       R.passFieldCleared = await js(`document.getElementById('pvPass').value === ''`);
       // QR labels
-      await js(`document.querySelector('[data-nav=items]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       await js(`[...document.querySelectorAll('.selbox')].slice(0, 2).forEach(b => b.click())`); await wait(400);
       await shot('b3-2-selection');
       R.selBar = await js(`document.querySelector('.selbar').innerText`);

@@ -27,8 +27,8 @@ app.on('browser-window-created', (_e, win) => {
     try {
       win.setSize(1320, 900); await wait(1500);
       R.firstRunBanner = await js(`!!document.querySelector('.newsbar')`); // first run: nothing to announce
-      await js(`localStorage.setItem('seenVersion', JSON.stringify('2.8.0')); document.querySelector('[data-nav=items]').click()`); await wait(300);
-      await js(`document.querySelector('[data-nav=dashboard]').click()`); await wait(500);
+      await js(`localStorage.setItem('seenVersion', JSON.stringify('2.8.0')); (b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(300);
+      await js(`(b => { b.dataset.nav = 'dashboard'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       R.banner = await js(`(document.querySelector('.newsbar') || {}).innerText`);
       await shot('h1-banner');
       await js(`document.querySelector('[data-action=newsOpen]').click()`); await wait(600);
@@ -45,11 +45,11 @@ app.on('browser-window-created', (_e, win) => {
       await js(`document.querySelector('[data-action=helpGuide]').click()`); await wait(400);
       R.guide = opened;
       // ticks and notes survive leaving the page
-      await js(`document.querySelector('[data-nav=items]').click()`); await wait(300);
-      await js(`document.querySelector('[data-nav=help]').click()`); await wait(500);
+      await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(300);
+      await js(`(b => { b.dataset.nav = 'help'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       R.kept = await js(`[document.querySelector('.checkcount').innerText, document.querySelectorAll('.checknote')[2].value]`);
-      R.bannerGone = await js(`document.querySelector('[data-nav=dashboard]').click(), new Promise(r => setTimeout(() => r(!document.querySelector('.newsbar')), 400))`);
-      await js(`document.querySelector('[data-nav=help]').click()`); await wait(500);
+      R.bannerGone = await js(`(b => { b.dataset.nav = 'dashboard'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button')), new Promise(r => setTimeout(() => r(!document.querySelector('.newsbar')), 400))`);
+      await js(`(b => { b.dataset.nav = 'help'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       await shot('h2-help');
       await js(`document.querySelector('.checks').scrollIntoView()`); await shot('h3-checks');
     } catch (e) { R.fatal = e.stack; }

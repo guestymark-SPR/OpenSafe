@@ -53,7 +53,7 @@ app.on('browser-window-created', (_e, win) => {
     try {
       win.setSize(1320, 900); await wait(1500);
       await js(`window.confirm = () => true; 1`);
-      await js(`document.querySelector('[data-nav=budget]').click()`); await wait(600);
+      await js(`(b => { b.dataset.nav = 'budget'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       // Octopus is a bill from earlier at £98.21 before importing, so the import notes the rise
       await tab('regular');
       await js(`document.querySelector('[data-action=bRegNew][data-kind=bill]').click()`); await wait(400);

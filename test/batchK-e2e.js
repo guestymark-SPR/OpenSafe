@@ -47,7 +47,7 @@ app.on('browser-window-created', (_e, win) => {
     try {
       win.setSize(1320, 900); await wait(1500);
       // ---- 70: order email → items
-      await js(`document.querySelector('[data-nav=files]').click()`); await wait(600);
+      await js(`(b => { b.dataset.nav = 'files'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       await js(`document.querySelector('[data-action=libOpen][data-lib="${order.id}"]').click()`); await wait(800);
       await js(`document.querySelector('#view .head [data-action=moreMenu]').click()`); await wait(300);
       await js(`document.querySelector('#view .head .menu [data-action=libOrderItems]').click()`); await wait(1500);
@@ -63,7 +63,7 @@ app.on('browser-window-created', (_e, win) => {
       if (doc) { const p = path.join(dir, 'attachments', made[0].id, doc.file); R.receiptIsPdf = fs.existsSync(p) && fs.readFileSync(p).slice(0, 5).toString() === '%PDF-'; }
       await shot('k2-after-order');
       // ---- 71: Monday summary
-      await js(`document.querySelector('[data-nav=settings]').click()`); await wait(900);
+      await js(`(b => { b.dataset.nav = 'settings'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(900);
       R.weeklyChecked = await js(`document.getElementById('weeklyOn').checked`);
       await js(`document.querySelector('[data-action=summaryShow]').click()`); await wait(1500);
       R.notes = notes.slice();
@@ -72,7 +72,7 @@ app.on('browser-window-created', (_e, win) => {
       await js(`(() => { const c = document.getElementById('weeklyOn'); c.checked = false; c.dispatchEvent(new Event('change')); })()`); await wait(800);
       R.prefsWeekly = JSON.parse(fs.readFileSync(path.join(dir, 'prefs.json'), 'utf8')).weekly;
       // ---- 66: the pack
-      await js(`document.querySelector('[data-nav=data]').click()`); await wait(600);
+      await js(`(b => { b.dataset.nav = 'data'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       R.kinCard = await js(`document.getElementById('kinCard').innerText.replace(/\\s+/g, ' ')`);
       await js(`document.querySelector('[data-action=kinOpen]').click()`); await wait(900);
       await js(`(() => { const f = document.getElementById('kinForm'), el = f.elements;

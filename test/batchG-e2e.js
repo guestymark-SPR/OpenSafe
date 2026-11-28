@@ -45,14 +45,14 @@ app.on('browser-window-created', (_e, win) => {
       win.setSize(1320, 900); await wait(1200);
       await js(`{ const f = document.getElementById('unlockForm'); f.querySelector('input[type=password]').value = 'a good long password'; f.requestSubmit(); }`); await wait(2500);
       // premium history
-      await js(`document.querySelector('[data-nav=policies]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'policies'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       await js(`document.querySelector('[data-action=polRenew]').click()`); await wait(300);
       R.renewDefaultDate = await js(`document.getElementById('renewForm').renewalDate.value`);
       await js(`{ const f = document.getElementById('renewForm'); f.premium.value = '281.50'; f.insurer.value = 'Direct Line'; f.note.value = 'Aviva wanted £320'; f.requestSubmit(); }`); await wait(800);
       R.premiumRows = await js(`[...document.querySelectorAll('.card table.list tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())`);
       await shot('g1-premium-history');
       // read label (real offline OCR)
-      await js(`document.querySelector('[data-nav=items]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       await js(`[...document.querySelectorAll('[data-open]')].find(e => e.innerText.includes('Makita')).click()`); await wait(400);
       await js(`[...document.querySelectorAll('[data-tab]')].find(t => /Photos/.test(t.innerText)).click()`); await wait(400);
       await js(`document.querySelector('[data-action=ocrLabel]').click()`);
@@ -61,13 +61,13 @@ app.on('browser-window-created', (_e, win) => {
       await shot('g2-read-label');
       await js(`document.getElementById('lblForm').requestSubmit()`); await wait(800);
       // date bought suggested from the photo date
-      await js(`document.querySelector('[data-nav=items]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       await js(`[...document.querySelectorAll('[data-open]')].find(e => e.innerText.includes('Tent')).click()`); await wait(500);
       R.dateHint = await js(`(document.querySelector('[data-action=useDateHint]') || {}).innerText || null`);
       await shot('g3-date-hint');
       await js(`document.querySelector('[data-action=useDateHint]').click()`); await wait(700);
       // reminders while closed
-      await js(`document.querySelector('[data-nav=settings]').click()`); await wait(800);
+      await js(`(b => { b.dataset.nav = 'settings'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(800);
       R.bgCard = await js(`document.getElementById('bgCard').innerText.replace(/\\s+/g, ' ').slice(0, 200)`);
       await js(`{ const c = document.getElementById('bgOn'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); }`); await wait(2500);
       await shot('g4-settings');

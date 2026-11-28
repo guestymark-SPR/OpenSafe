@@ -54,7 +54,7 @@ app.on('browser-window-created', (_e, win) => {
     try {
       win.setSize(1320, 900); await wait(1500);
       await js(`window.confirm = () => true; 1`);
-      await js(`document.querySelector('[data-nav=budget]').click()`); await wait(600);
+      await js(`(b => { b.dataset.nav = 'budget'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       await tab('save'); R.empty = await js(`document.querySelector('#view .card h2').innerText`);
       await js(`document.querySelector('[data-action=bImport]').click()`); await wait(700);
       await js(`(() => { const s = document.getElementById('bkBank'); s.value = 'starling'; s.dispatchEvent(new Event('change')); })()`);

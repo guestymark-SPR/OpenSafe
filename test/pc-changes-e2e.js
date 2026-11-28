@@ -41,7 +41,7 @@ app.on('browser-window-created', (_e, win) => {
       for (let i = 0; i < 40 && !boxes.length; i++) await wait(250);
       R.importBox = boxes[0] && { message: boxes[0].message, detail: boxes[0].detail };
       await wait(800);
-      await js(`document.querySelector('[data-nav=items]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       R.listRows = await js(`[...document.querySelectorAll('[data-open]')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())`);
       await js(`[...document.querySelectorAll('[data-open]')].find(e => e.innerText.includes('Makita')).click()`); await wait(400);
       await shot('p1-drill');

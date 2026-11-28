@@ -46,7 +46,7 @@ app.on('browser-window-created', (_e, win) => {
     const R = {};
     try {
       win.setSize(1320, 860); await wait(1500);
-      await js(`document.querySelector('[data-nav=items]').click()`); await wait(300);
+      await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(300);
       await js(`[...document.querySelectorAll('[data-open]')].find(e => e.innerText.includes('Makita')).click()`); await wait(300);
       await js(`document.querySelector('[data-tab=docs]').click()`); await wait(300);
       await js(`document.querySelector('[data-action=ocr]').click()`);

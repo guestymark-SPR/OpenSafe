@@ -66,7 +66,7 @@ app.on('browser-window-created', (_e, win) => {
       await shot('s3-settings-on');
       step('names on disk after encrypt', filesContaining('Mercedes estate'));
       step('pdf text on disk after encrypt', filesContaining('logbook'));
-      step('photos still visible', await js(`(async () => { document.querySelector('[data-nav=items]').click(); await new Promise(r => setTimeout(r, 300)); document.querySelector('[data-layout=grid]').click(); await new Promise(r => setTimeout(r, 1200)); return [...document.querySelectorAll('.icard img')].map(i => i.naturalWidth > 0); })()`));
+      step('photos still visible', await js(`(async () => { (b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button')); await new Promise(r => setTimeout(r, 300)); document.querySelector('[data-layout=grid]').click(); await new Promise(r => setTimeout(r, 1200)); return [...document.querySelectorAll('.icard img')].map(i => i.naturalWidth > 0); })()`));
       await shot('s4-items-encrypted');
 
       // 2. Vault set up
@@ -77,7 +77,7 @@ app.on('browser-window-created', (_e, win) => {
       await wait(2500);
       step('vault view after setup', (await text('#view')).slice(0, 120));
       // move passport item into vault
-      await js(`(() => { document.querySelector('[data-nav=items]').click(); })()`); await wait(300);
+      await js(`(() => { (b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button')); })()`); await wait(300);
       await js(`[...document.querySelectorAll('[data-open]')].find(e => e.innerText.includes('Passport')).click()`); await wait(400);
       await click('[data-action=vaultIn]'); await wait(800);
       await shot('s5-item-in-vault');
@@ -94,7 +94,7 @@ app.on('browser-window-created', (_e, win) => {
       // lock vault
       await click('[data-action=vaultLock]'); await wait(600);
       await shot('s8-vault-locked');
-      await js(`document.querySelector('[data-nav=items]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       step('items while vault locked', await js(`[...document.querySelectorAll('.icard .name, tr[data-open] .name')].map(e => e.innerText)`));
       await js(`[...document.querySelectorAll('[data-open]')].find(e => e.innerText.includes('Mercedes')).click()`); await wait(300);
       await click('[data-tab=docs]'); await wait(300);

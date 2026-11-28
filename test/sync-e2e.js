@@ -67,7 +67,7 @@ app.on('browser-window-created', (_e, win) => {
         await unlock();
         await js(`document.querySelector('[data-nav=reports]') ? 0 : 0`);
         await js(`window.keep.getData()`);
-        await js(`document.querySelector('nav [data-nav=data], [data-nav=data]').click()`); await wait(800);
+        await js(`(b => { b.dataset.nav = 'data'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(800);
         R.before = (await card() || '').replace(/\s+/g, ' ').slice(0, 120);
         await js(`document.querySelector('[data-action=syncChoose]').click()`); await wait(2500);
         R.after = (await card() || '').replace(/\s+/g, ' ');
@@ -77,14 +77,14 @@ app.on('browser-window-created', (_e, win) => {
       }
       if (PHASE === 'b1') {
         R.startItems = await items();
-        await js(`document.querySelector('nav [data-nav=data], [data-nav=data]').click()`); await wait(800);
+        await js(`(b => { b.dataset.nav = 'data'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(800);
         await js(`document.querySelector('[data-action=syncChoose]').click()`); await wait(3000);
         R.lockedAfterTaking = await locked(); // the laptop's copy is password protected
         await shot('b1-locked');
         await unlock();
         R.items = await items();
         await js(`window.keep.saveAsset({ name: 'Desktop ladder', location: 'Shed' })`); await wait(500);
-        await js(`document.querySelector('nav [data-nav=data], [data-nav=data]').click()`); await wait(800);
+        await js(`(b => { b.dataset.nav = 'data'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(800);
         await js(`document.querySelector('[data-action=syncNow]').click()`); await wait(2500);
         R.card = (await card() || '').replace(/\s+/g, ' ');
         await shot('b1-in-step');
@@ -95,7 +95,7 @@ app.on('browser-window-created', (_e, win) => {
         await unlock();
         R.items = await items();
         R.backups = fs.readdirSync(path.join(dir, 'backups')).filter(f => f.startsWith('OpenSafe-backup-'));
-        await js(`document.querySelector('nav [data-nav=data], [data-nav=data]').click()`); await wait(800);
+        await js(`(b => { b.dataset.nav = 'data'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(800);
         R.card = (await card() || '').replace(/\s+/g, ' ');
         await js(`document.getElementById('syncCard').scrollIntoView()`); await shot('a2-after-choice');
       }
