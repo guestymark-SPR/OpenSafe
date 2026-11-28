@@ -1,12 +1,12 @@
 'use strict';
 // Offline support: keep the app's own files cached. Item data lives in IndexedDB, not here.
-const CACHE = 'opensafe-capture-v17';
+const CACHE = 'opensafe-capture-v18';
 // The room-scan engine is large (about 15 MB) and only fetched when first used. It lives in its own
 // cache, kept across app updates, so it isn't downloaded again each time the app changes.
 const ENGINE_CACHE = 'opensafe-detector-1.2.3';
 // Files shared to Capture from other apps wait here until the app saves them (see app.js).
 const SHARED = 'opensafe-shared';
-const FILES = ['./', 'index.html', 'app.js', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
+const FILES = ['./', 'index.html', 'app.js', 'icons.js', 'style.css', 'ui.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

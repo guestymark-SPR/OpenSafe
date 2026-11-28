@@ -671,7 +671,7 @@
       : `<p class="lead">Keep files you want safe and in one place: saved emails (.eml or .msg), PDFs, Word and Excel files, photos and anything else. OpenSafe reads the words in most of them so you can search.</p>`;
     if (!all.length) return head + intro + `<div class="card empty droplib" id="libDrop" style="max-width:760px">
         <p style="margin-top:0"><b>Nothing here yet.</b> Drag files anywhere on this page, or use <b>${L.add}</b>.</p>
-        ${kind === 'document' ? `<p class="muted" style="margin-bottom:0">${icon('phone')}To scan a paper letter, use OpenSafe Capture on your phone: tap <b>📄 Scan a document</b>, photograph each page, then <b>Export to PC</b> and import the file here (<b>Phone app → Import from phone…</b>). Each scan becomes one PDF, and its words are read on this PC.</p>` : `<p class="muted" style="margin-bottom:0">To keep an email, drag it from your email program onto this page, or save it as a file first (in Outlook: <b>File → Save As</b>, or drag the email to a folder) and add that file here. The text of .eml emails can be searched; .msg files are stored but not searched.</p>`}
+        ${kind === 'document' ? `<p class="muted" style="margin-bottom:0">${icon('phone')}To scan a paper letter, use OpenSafe Capture on your phone: tap <b>Scan → Scan a document</b>, photograph each page, then <b>Export to PC</b> and import the file here (<b>Phone app → Import from phone…</b>). Each scan becomes one PDF, and its words are read on this PC.</p>` : `<p class="muted" style="margin-bottom:0">To keep an email, drag it from your email program onto this page, or save it as a file first (in Outlook: <b>File → Save As</b>, or drag the email to a folder) and add that file here. The text of .eml emails can be searched; .msg files are stored but not searched.</p>`}
         ${vaultLocked ? `<p class="note" style="margin-bottom:0">Some ${L.many} may be in the vault. <a href="#" data-nav="vault">Unlock the vault</a> to see them.</p>` : ''}</div>`;
     const types = state.snap.lists.libraryTypes || [];
     const folders = [...new Set(all.map(e => e.folder).filter(Boolean))].sort();
@@ -2160,6 +2160,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.30.0', 'A new phone app layout', ['OpenSafe Capture has a <b>bar along the bottom</b>: Home, Scan, Items and Send, with a round <b>+</b> in the middle to add an item.', '<b>Home</b> shows what\'s waiting to send and your inventory, with quick buttons to scan a label, a letter or a room. <b>Send</b> has a red number when things are waiting.', 'The same colours and line icons as the PC app, and <b>dark mode</b> that follows the phone. Open Capture once with internet to get the new version.']],
     ['2.29.0', 'A new layout', ['The sidebar is now five sections: <b>Home, Things, Paperwork, Money and Tools</b>. Each has its pages as tabs along the top, and opens on the page you were last on.', '<b>Home</b> is an overview: a tile for each area with its key number, <b>Needs you</b> (what\'s worth doing) and <b>Coming up</b>, then a summary of your things.', 'Bills &amp; budget\'s tabs are Money\'s tabs. <b>Settings</b> is in three tabs: Security &amp; reminders, Your lists, and Look &amp; layout.', 'Settings → Look &amp; layout → <b>Sections and pages</b> hides a page or a whole section; hold and drag a section to reorder.']],
     ['2.28.0', 'Easier to find your way', ['<b>Getting started</b> on Home: seven first steps that tick themselves as you do them.', '<b>?</b> by each page\'s heading explains the page; words like APR and Net worth explain themselves when you point at them.', '<b>Ctrl+K</b>: type to go anywhere or do anything. Press <b>?</b> for all the keyboard shortcuts, including Ctrl+S to save a form and Ctrl+I to import a statement.', 'Clearer messages when something goes wrong, with <b>Copy details</b>; better for keyboards, screen readers and high-contrast themes; and <b>Simple mode</b> (Settings) to hide the advanced options.']],
     ['2.27.0', 'Your own layout, and easier to use', ['<b>Hold and drag</b> sections of the sidebar to reorder them; right-click to hide one. The sidebar is now grouped as Your things, Paperwork, Money and Tools.', '<b>Undo</b> after deleting or changing something (or Ctrl+Z), <b>text size</b> (or Ctrl + and −), and OpenSafe <b>opens where you left off</b>.', 'More depth and gentle <b>animations</b> (Settings to turn them off), and <b>drag files out</b> of Documents and Data to your desktop or an email.']],
@@ -2193,7 +2194,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     ['drag', 1, 'Drag with the mouse', 'Items → drag an item by its row. A panel of places should appear; drop it on one and its place should change.'],
     ['label', 1, 'Scan a QR label with the phone', 'Print one label (an item → More → Print QR label…), scan it with Capture. The item should open.'],
     ['phonedoc', 2, 'Read a document on the phone', 'Right-click a letter → <b>Keep a copy on my phone</b>, then Phone app → Save inventory for phone, and load it in Capture. It should be under My inventory → 📄 Documents.'],
-    ['scan', 2, 'Scan a paper letter', 'Capture → 📄 Scan a document, take one page, export, import on the PC. It should arrive in Documents as a PDF.'],
+    ['scan', 2, 'Scan a paper letter', 'Capture → Scan → Scan a document, take one page, send it, import on the PC. It should arrive in Documents as a PDF.'],
     ['room', 2, 'Scan a room (optional)', 'Capture → Scan a room, point at a TV or laptop. Draft items should appear. The first time downloads about 15 MB.'],
     ['reminder', 0, 'Reminders while closed (optional, takes a day)', 'Settings → Keep reminders running. With something due in the next 7 days, a Windows notification should appear once a day, even with OpenSafe closed.'],
     ['reply', 2, 'Write a reply', 'Open a letter → More → <b>Write a reply…</b>, type a line and save. The PDF and Word file should be in Documents, marked "Sent by me", with their reference and date at the top.'],
@@ -2218,6 +2219,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     ['addfolder', 2, 'Add a folder', 'Documents → Add a folder… and choose a folder with a few files and a folder inside it. Each file should become its own document, filed under the folder\'s name.'],
     ['sidebar', 1, 'Reorder the sidebar', 'Hold the mouse button down on a sidebar section for a moment, then drag it up or down and let go. Close and reopen OpenSafe: the order should stay. Right-click a section to hide it; Settings → Look & layout → Sections and pages puts it back.'],
     ['undo', 1, 'Undo', 'Delete an item: the message at the bottom should have Undo, and pressing it should bring the item straight back. Change a transaction\'s category and press Ctrl+Z.'],
+    ['phone2', 1, 'The new phone app', 'Open Capture on your phone with internet (close it fully and open it again if it looks the same). The bar along the bottom should show Home, Scan, +, Items and Send. Add an item with +: Send should show a red 1.'],
     ['hubs', 1, 'The new layout', 'Click each of the five sections in the sidebar: its pages should be tabs along the top. Go to Things → Places, then Home, then Things again: it should open on Places.'],
     ['hometiles', 1, 'Home', 'Home → click each of the four tiles: each should open its area. Click a line under "Needs you": it should go to the right place.'],
     ['ctrlk', 1, 'Ctrl+K', 'Press Ctrl+K and type part of an item\'s name or brand: it should be at the top; Enter opens it. Try "import" too: Enter should open the bank import.'],
@@ -3220,7 +3222,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         </div></div>
       <div class="card tile"><h2>${icon('download')}Bring in items from the phone</h2>
         <ol class="steps">
-          <li>In Capture, tap <b>Export to PC</b>. It makes one <b>.opensafe</b> file, photos included.</li>
+          <li>In Capture, go to <b>Send</b> and tap <b>Send to PC</b>. It makes one <b>.opensafe</b> file, photos included.</li>
           <li>Send it to this PC: Quick Share, email, OneDrive or a USB cable.</li>
           <li>Click below, double-click the file, or drag it into this window.</li>
         </ol>
@@ -3233,7 +3235,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
           <label class="f" style="min-width:260px">Passphrase (at least 6 characters)<input id="pvPass" type="password" autocomplete="new-password"></label>
           ${state.snap.security.vault.unlocked ? '<label class="switch" style="font-weight:500"><input type="checkbox" id="pvVault"> Include vault items</label>' : ''}
           <button class="btn primary" data-action="phoneView">${icon('upload')}Save inventory for phone…</button></div>
-        <p class="faint" style="margin:10px 0 0">Send the file to your phone the same way as above, then open it in Capture under <b>My inventory → Load file</b>. Save a new one whenever you want the phone up to date.</p></div>
+        <p class="faint" style="margin:10px 0 0">Send the file to your phone the same way as above, then open it in Capture under <b>Items → Load inventory file</b>. Save a new one whenever you want the phone up to date.</p></div>
     </div>
     <details class="card" id="wifiDetails" style="margin-top:16px"${state.wifiOpen ? ' open' : ''}>
       <summary style="cursor:pointer"><b>Wi-Fi link (advanced)</b> <span class="muted">: add items straight to this PC over your home Wi-Fi</span></summary>

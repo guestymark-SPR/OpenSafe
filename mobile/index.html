@@ -9,14 +9,15 @@
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="ui.css">
 <title>OpenSafe Capture</title>
 </head>
 <body>
 <header class="bar">
-  <button id="backBtn" class="iconbtn hidden" aria-label="Back">←</button>
+  <button id="backBtn" class="iconbtn hidden" aria-label="Back"><span data-icon="back"></span></button>
   <img src="icons/icon-192.png" alt="" class="logo" id="logo">
-  <div class="titles"><h1 id="title">OpenSafe Capture</h1><div id="subtitle" class="sub">Items stay on this device until you export</div></div>
-  <button id="menuBtn" class="iconbtn" aria-label="Menu">⋮</button>
+  <div class="titles"><h1 id="title">Home</h1><div id="subtitle" class="sub">OpenSafe Capture</div></div>
+  <button id="menuBtn" class="iconbtn" aria-label="Menu"><span data-icon="more"></span></button>
 </header>
 <div id="menu" class="menu hidden" role="menu">
   <button data-act="exportAll" role="menuitem">Export everything again</button>
@@ -27,55 +28,86 @@
   <button data-act="about" role="menuitem">About</button>
 </div>
 
-<nav class="tabs" id="tabs">
-  <button data-tab="home" class="on">Add &amp; export</button>
-  <button data-tab="inv">My inventory</button>
-</nav>
 <main>
+  <!-- HOME: what's waiting, quick actions, then what's on this phone -->
+  <section id="dash" class="dash">
+    <div class="hello"><span id="hello">Hello</span><span class="muted" id="today"></span></div>
+    <div class="tiles2">
+      <button class="tile2 k3" data-goto="send"><span class="tl"><span data-icon="upload"></span>To send to PC</span><b id="dashSend">0</b><span class="tf" id="dashSendSub">Nothing waiting</span></button>
+      <button class="tile2 k2" data-goto="inv"><span class="tl"><span data-icon="box"></span>Inventory</span><b id="dashInv">—</b><span class="tf" id="dashInvSub">Load it from your PC</span></button>
+    </div>
+    <div class="sectionh">Quick</div>
+    <div class="quick">
+      <button class="k1" data-act="scanItem"><span class="qi" data-icon="qr"></span>Scan a label</button>
+      <button class="k5" data-act="docScan"><span class="qi" data-icon="letter"></span>Scan a letter</button>
+      <button class="k6" data-act="roomScan"><span class="qi" data-icon="search"></span>Scan a room</button>
+      <button class="k4" data-act="new"><span class="qi" data-icon="camera"></span>Photo an item</button>
+    </div>
+  </section>
+
+  <!-- SCAN: every way to use the camera -->
+  <section id="scanTab" class="hidden">
+    <p class="lead">Use the camera to add things or update what's in OpenSafe.</p>
+    <div class="scangrid">
+      <button class="scantile k1" data-act="scanItem"><span class="si" data-icon="qr"></span><b>Scan an item's label</b><span>Move it, lend it, add photos, or say it needs repairing</span></button>
+      <button class="scantile k2" data-act="stockCheck"><span class="si" data-icon="clipboard"></span><b>Stock check</b><span>Scan everything in a place and see what's missing</span></button>
+      <button class="scantile k5" data-act="docScan"><span class="si" data-icon="letter"></span><b>Scan a document</b><span>Each page straightened and cleaned up, into a searchable PDF on your PC</span></button>
+      <button class="scantile k6" data-act="roomScan"><span class="si" data-icon="search"></span><b>Scan a room</b><span>Recognises TVs, laptops, sofas, bikes and more, and makes draft items</span></button>
+    </div>
+  </section>
+
+  <!-- SEND: export to the PC -->
+  <section id="send" class="hidden">
+    <div class="card exportcard">
+      <div class="ex1"><span class="exic" data-icon="upload"></span><div><b id="pendingCount">0 items</b><div class="muted" id="pendingText">ready to export</div></div></div>
+      <button class="btn primary big" id="exportBtn" data-act="export">Send to PC</button>
+    </div>
+    <div class="card steps">
+      <h2>How it gets to your PC</h2>
+      <ol><li>Tap <b>Send to PC</b>, then pick Quick Share, Bluetooth, email or OneDrive (or save it to Downloads).</li>
+      <li>On the PC, double-click the file, or in OpenSafe go to <b>Tools → Phone app → Import from phone…</b></li>
+      <li>Everything stays on this phone until you send it. Sent things are marked <span class="pill done">Exported</span>.</li></ol>
+    </div>
+    <button class="btn" data-act="exportAll"><span data-icon="copy"></span>Send everything again</button>
+  </section>
+
   <!-- INVENTORY (read-only copy from the PC) -->
   <section id="inv" class="hidden">
     <div id="invNone" class="card hidden">
       <h2>Your inventory from the PC</h2>
-      <p class="muted">In OpenSafe on your PC, go to <b>Phone app → Send your inventory to the phone</b> and save the file with a passphrase. Send it to this phone, then load it here.</p>
-      <label class="btn primary">📂 Load inventory file<input type="file" id="invFile" hidden></label>
+      <p class="muted">In OpenSafe on your PC, go to <b>Tools → Phone app → Send your inventory to the phone</b> and save the file with a passphrase. Send it to this phone, then load it here.</p>
+      <label class="btn primary"><span data-icon="download"></span>Load inventory file<input type="file" id="invFile" hidden></label>
     </div>
     <form id="invUnlock" class="card hidden" autocomplete="off">
-      <h2>🔒 Inventory locked</h2>
+      <h2><span data-icon="lock"></span>Inventory locked</h2>
       <p class="muted" id="invInfo"></p>
       <label>Passphrase<input type="password" name="pass" autocomplete="current-password"></label>
       <div id="invErr" class="error hidden"></div>
       <button class="btn primary" type="submit">Open</button>
     </form>
     <div id="invOpen" class="hidden">
-      <div class="invbar"><input type="search" id="invQ" placeholder="Search your things…"><button class="btn" data-act="scanLabel">📷 Scan label</button></div>
-      <div class="chips"><button class="chip" id="grabChip" data-act="grabFilter">🚨 Grab list</button><button class="chip hidden" id="tripsChip" data-act="trips">⛺ Packing lists</button><button class="chip hidden" id="docsChip" data-act="docs">📄 Documents</button></div>
+      <div class="invbar"><input type="search" id="invQ" placeholder="Search your things…"><button class="btn" data-act="scanLabel"><span data-icon="qr"></span>Scan</button></div>
+      <div class="chips"><button class="chip" id="grabChip" data-act="grabFilter"><span data-icon="fire"></span>Grab list</button><button class="chip hidden" id="tripsChip" data-act="trips"><span data-icon="bag"></span>Packing lists</button><button class="chip hidden" id="docsChip" data-act="docs">📄 Documents</button></div>
       <div class="muted small" id="invMeta"></div>
       <div id="invList" class="list"></div>
     </div>
   </section>
 
-  <!-- HOME -->
+  <!-- ON THIS PHONE (shown under Home) -->
   <section id="home">
     <div id="installCard" class="card install hidden">
       <b>Install OpenSafe Capture</b>
       <p>Add it to your home screen so it opens like an app and works without internet.</p>
       <button class="btn primary" data-act="install">Install</button>
     </div>
-    <div class="scanrow"><button class="btn scanbtn" data-act="scanItem">📷 Scan an item's QR label<span>Move it, lend it, add photos, or say it needs repairing</span></button>
-    <button class="btn stockbtn" data-act="stockCheck">📋 Stock check<span>Scan everything in a place</span></button></div>
-    <button class="btn roombtn" data-act="docScan">📄 Scan a document<span>Photograph each page of a letter: it's straightened and cleaned up, and becomes a searchable PDF in Documents on your PC</span></button>
-    <button class="btn roombtn" data-act="roomScan">🔍 Scan a room<span>Point the camera round a room: it recognises TVs, laptops, sofas, bikes and more, and makes draft items with photos</span></button>
-    <div class="card exportcard">
-      <div><b id="pendingCount">0 items</b> <span class="muted" id="pendingText">ready to export</span></div>
-      <button class="btn primary" id="exportBtn" data-act="export">Export to PC</button>
-    </div>
+    <div class="sectionh" id="onPhoneHead">On this phone</div>
     <div id="docsBox" class="hidden"><h3 class="sectionh">Scanned documents</h3><div id="docList" class="list"></div></div>
     <div id="changes" class="hidden"><h3 class="sectionh">Changes from scanning labels</h3><div id="changeList" class="list"></div><h3 class="sectionh" id="itemsHead">New items</h3></div>
     <div id="list" class="list"></div>
     <div id="empty" class="empty hidden">
-      <div class="emptyicon">📦</div>
-      <p><b>No items yet.</b></p>
-      <p class="muted">Tap <b>+ Add item</b>, take photos and fill in what you know. When you're done, tap <b>Export to PC</b> and import the file in OpenSafe on your PC.</p>
+      <div class="emptyicon" data-icon="box"></div>
+      <p><b>Nothing on this phone yet.</b></p>
+      <p class="muted">Tap <b>+</b> to photograph an item, or <b>Scan</b> for labels, letters and rooms. Then <b>Send</b> it all to OpenSafe on your PC.</p>
     </div>
   </section>
 
@@ -134,7 +166,13 @@
   </form>
 </main>
 
-<button id="fab" class="fab" data-act="new">+ Add item</button>
+<nav id="tabs" class="bottomnav" aria-label="Sections">
+  <button data-tab="home" class="on"><span data-icon="home"></span><span>Home</span></button>
+  <button data-tab="scan"><span data-icon="scan"></span><span>Scan</span></button>
+  <button id="fab" class="fab" data-act="new" aria-label="Add an item"><span data-icon="plus"></span></button>
+  <button data-tab="inv"><span data-icon="box"></span><span>Items</span></button>
+  <button data-tab="send"><span data-icon="upload"></span><span>Send</span><b class="nbadge hidden" id="sendBadge"></b></button>
+</nav>
 <div id="toast" class="toast hidden" role="status"></div>
 <div id="sheet" class="sheetwrap hidden"><div class="sheet" id="sheetBody"></div></div>
 <div id="scanner" class="scanner hidden"><video id="scanVideo" playsinline muted></video><div class="scanframe"></div><div class="scanmsg" id="scanMsg">Point the camera at the code</div><div class="scancount" id="scanCount"></div><button class="btn" data-act="scanClose" id="scanCloseBtn">Cancel</button></div>
@@ -147,6 +185,7 @@
   <div class="row2"><button class="btn" data-act="docRetake">Retake</button><button class="btn primary" data-act="docUse">Use this page</button></div></div></div>
 <datalist id="cats"></datalist>
 <datalist id="locs"></datalist>
+<script src="icons.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

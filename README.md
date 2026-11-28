@@ -68,7 +68,7 @@ On an item's page, **Edit** and **Log service** are always shown; less-used acti
 - **Value over time:** each change to an item's value is recorded with the date, and you can add valuations (for example from a jeweller). In **Settings → Value drop per year** you can set a percentage per category; items with no value entered then get an estimate from the price paid and how long you've had them. Estimates are used on the Home page and item pages, not in claim packs or reports.
 - **Import from a spreadsheet:** **Import & backup → From a spreadsheet** reads a CSV file (save it from Excel as *CSV UTF-8*), suggests which column is which, reads UK dates and £ prices, and skips rows already in OpenSafe. OpenSafe's own CSV export imports back the same way.
 - **Deleted items:** deleting an item moves it, with its photos and documents, to **Items → Deleted items** for 30 days, where you can restore it. After 30 days it's deleted for good. Items deleted from the vault stay encrypted in the vault's own bin.
-- **Grab list:** tick **On the grab list** for the things to save first in a fire or flood (or use **Change…** on several). **Reports → Grab list** prints one page sorted by room, and the phone's **My inventory** has a **🚨 Grab list** filter that works offline.
+- **Grab list:** tick **On the grab list** for the things to save first in a fire or flood (or use **Change…** on several). **Reports → Grab list** prints one page sorted by room, and the phone's **Items** section has a **Grab list** filter that works offline.
 - **Web page link:** save the product page, manual or shop for an item and open it with one click. It also shows on the phone.
 - **Report by room:** the PDF report can be grouped by room / location, and limited to one place (for example only *Home / Garage*).
 - **Labels for boxes, shelves and rooms:** **Reports → Labels for boxes, shelves and rooms** prints QR labels for places. Scanning one in Capture shows what's there, and **Put items here** lets you scan items one after another to move them in (handy when packing or moving house), or start a stock check of that place.
@@ -84,7 +84,7 @@ On an item's page, **Edit** and **Log service** are always shown; less-used acti
 - **Read a serial number from a photo:** **Read label** on a photo of a rating plate, sticker or box reads the serial and model number on this PC (nothing is uploaded) and lets you copy them into the item.
 - **Insurance premium history:** **Renewed…** on a policy keeps last year's insurer, premium and excess, and shows the change each year. Earlier years can be added from old paperwork.
 - **Date bought from photos:** for items with no date bought, OpenSafe suggests the date the first photo was taken (from the photo's own data). Capture reads it before shrinking a photo, so phone photos work too.
-- **Packing lists:** **Packing lists** on the PC: make a list for a trip from your items plus other things to take (sun cream, passport), and tick them off as packed and back home. On the phone (load a new inventory file), **My inventory → ⛺ Packing lists** shows the list in Packing and Coming home modes; tap to tick, or scan item labels. Ticks made on the phone stay on the phone.
+- **Packing lists:** **Packing lists** on the PC: make a list for a trip from your items plus other things to take (sun cream, passport), and tick them off as packed and back home. On the phone (load a new inventory file), **Items → Packing lists** shows the list in Packing and Coming home modes; tap to tick, or scan item labels. Ticks made on the phone stay on the phone.
 - **Sell an item:** **More → Sell…** on an item's page drafts an advert title and description from its details (brand, model, condition, when and where bought, parts in the set, receipt and manual), and saves its photos to a folder for uploading. It never includes your notes, serial number or price paid.
 - **Insurance claim pack:** select items, or use **More → Insurance claim pack…** on an item, to get one PDF for your insurer. It has a cover page with the incident details and totals, then every photo, serial numbers, purchase details and receipt photos for each item. Receipt PDFs are added at the end.
 - **Receipt reading:** click **Read receipt** on a receipt photo to fill in the shop, date and price paid. It uses Tesseract OCR and runs offline on your PC, so nothing is uploaded.
@@ -107,7 +107,7 @@ Two places for files that aren't about one item.
 
 Adding: **Add document…** or **Add files…**, or drag files anywhere onto the Documents or Data page (or onto a document to add more pages). In Documents, all the files you choose become one document, and OpenSafe asks for its details. Programs and scripts (.exe, .bat, .js and so on) can't be stored, because opening one could run it. Each file can be up to 500 MB.
 
-**Scanning paper letters:** use **📄 Scan a document** in OpenSafe Capture on your phone (see below). Each scan arrives as one PDF in Documents.
+**Scanning paper letters:** use **Scan → Scan a document** in OpenSafe Capture on your phone (see below). Each scan arrives as one PDF in Documents.
 
 **Search:** OpenSafe reads the words inside the files on this PC, with no internet, in the background after you add them, so the search box finds words in letters, not just titles. It reads:
 - PDFs (and scanned PDFs with no text, by reading the page picture);
@@ -192,7 +192,7 @@ Emails, Word files and saved web pages are shown with scripts switched off. Use 
 
 **Bundle PDF:** tick letters (or Data entries) and choose **Bundle PDF…** (also on right-click and a document's **More** menu) to get one PDF for an MP, a solicitor, a tribunal or an appeal. They go in by the date on each one (oldest or newest first; undated ones last), with a contents page at the front (date, who from, title, reference and the pages each one is on) and *Page 3 of 40* on every page. PDFs and photos go in as they are; emails (.eml and .msg), Word and Excel files are turned into pages. Pictures from the internet in emails are never loaded. Anything that can't go in a PDF (such as videos) is listed on the contents page as not included. **Hide private details** (in the same window) blacks out what you tick (National Insurance numbers, bank sort codes and account numbers, card numbers, phone numbers, email addresses) and any words you type, such as names. Words are found in each page's text or, on scanned pages, by reading the page on this PC. Every page is then redrawn as a picture, so hidden details can't be copied out of the PDF; your own copies aren't changed. It tells you what it hid. Always check the PDF before sending: things can be missed, especially handwriting or faint scans. Typed words aren't saved.
 
-**Documents on your phone:** right-click a document or Data entry (or tick several and use **Move to ▾**, or a document's **More** menu) → **Keep a copy on my phone**. The next time you use **Phone app → Save inventory for phone**, they go in the same encrypted file, as page pictures, so they can be read offline in Capture under **My inventory → 📄 Documents**, searched by the words in them, and opened from a linked item. Up to 40 pages per document and 300 in all, as they were when the file was saved. Vault entries only go when the vault is unlocked and **Include vault items** is ticked.
+**Documents on your phone:** right-click a document or Data entry (or tick several and use **Move to ▾**, or a document's **More** menu) → **Keep a copy on my phone**. The next time you use **Phone app → Save inventory for phone**, they go in the same encrypted file, as page pictures, so they can be read offline in Capture under **Items → Documents**, searched by the words in them, and opened from a linked item. Up to 40 pages per document and 300 in all, as they were when the file was saved. Vault entries only go when the vault is unlocked and **Include vault items** is ticked.
 
 **Reply or act by:** give a letter a date to reply by and it shows in **Reminders** until you tick **Done**.
 
@@ -240,15 +240,24 @@ Notes:
 OpenSafe Capture is a small app for your phone or tablet that works offline. You add items with photos, details and receipts, then export them all as one `.opensafe` file to import on the PC. It needs no Wi-Fi link, firewall changes or account, and nothing leaves the device until you export.
 
 1. On your phone, open **https://guestymark-spr.github.io/OpenSafe/** in Chrome, or scan the QR code on OpenSafe's **Import Files** screen. Tap **Install** (or ⋮ → **Add to Home screen**).
-2. Add items. They're saved on the device.
-3. Tap **Export to PC**. Send the file with Quick Share, Bluetooth, email, Google Drive or OneDrive, or save it to Downloads and copy it over USB.
+2. Add items with the round **+** in the middle of the bar along the bottom. They're saved on the device.
+3. Go to **Send** (bottom right; a red number shows how many things are waiting) and tap **Send to PC**. Send the file with Quick Share, Bluetooth, email, Google Drive or OneDrive, or save it to Downloads and copy it over USB.
 4. On the PC, click **Import from phone…**, double-click the `.opensafe` file, or drag it into the OpenSafe window.
+
+The bar along the bottom has four sections and the **+** button:
+
+- **Home:** good morning/evening, a tile for what's waiting to send and one for your inventory, quick buttons (scan a label, scan a letter, scan a room, photograph an item), and everything on this phone (new items, scanned documents, changes from scanning labels).
+- **Scan:** scan an item's label, stock check, scan a document, scan a room.
+- **Items:** your inventory from the PC (read-only), with search, the grab list, packing lists and documents.
+- **Send:** what's waiting, **Send to PC**, how it gets there, and **Send everything again**.
+
+It uses the same colours and line icons as the PC app, and follows the phone's dark mode.
 
 Importing the same file twice is safe. Items already imported are skipped, details you edited on the PC are kept, and only new photos or receipts are added.
 
 ### Updating items by scanning their labels
 
-Tap **📷 Scan an item's QR label** on the **Add & export** tab (or scan the label with the phone's camera app). Choose what happened: moved, lent, back, needs repairing, gone for repair, repaired, sold, lost or stolen, got rid of, or a note. Changes wait on the phone (tap one to undo it) and go into the next **Export to PC**.
+Tap **Scan → Scan an item's label** (or **Scan a label** on Home) (or scan the label with the phone's camera app). Choose what happened: moved, lent, back, needs repairing, gone for repair, repaired, sold, lost or stolen, got rid of, or a note. Changes wait on the phone (tap one to undo it) and go in the next **Send to PC**.
 
 When you import the file on the PC:
 - each change is applied once, in the order you made them, and added to the item's notes with the date, so the notes keep a history of moves and loans;
@@ -272,20 +281,20 @@ It uses the inventory copy on the phone plus any changes waiting to export, so l
 
 ### Scan a document
 
-Tap **📄 Scan a document** and point the camera at a letter. A green outline shows when it finds the page; tap the round button. Then:
+Tap **Scan → Scan a document** and point the camera at a letter. A green outline shows when it finds the page; tap the round button. Then:
 - drag the four corners if they're not quite on the page's corners;
 - choose **Black & white** (clean, small files, best for letters) or **Colour**, and **⟳** to turn the page;
 - **Use this page**, and the camera is ready for the next page.
 
 The page is straightened and the lighting evened out (shadows, a dim corner) on the phone. Tap **Done**, add a title, type, who it's from, its date, a reference and a reply-by date if you like, and **Save document**. You can also add pages from photos you already have with **🖼 Choose photos** (handy for sharper pictures from the phone's own camera app).
 
-Scanned documents go in your next **Export to PC** (they need OpenSafe 2.6 or later on the PC). On the PC each one becomes a single PDF in **Documents**, and the words on its pages are read so you can search them. Importing the same file twice doesn't add it twice.
+Scanned documents go in your next **Send to PC** (they need OpenSafe 2.6 or later on the PC). On the PC each one becomes a single PDF in **Documents**, and the words on its pages are read so you can search them. Importing the same file twice doesn't add it twice.
 
 Tips: the page is found most reliably on a darker surface, with the whole sheet in view and no fingers over the corners. Good, even light gives the clearest text.
 
 ### Scan a room
 
-Tap **🔍 Scan a room**, say which room it is (for example *Home / Lounge*), and walk slowly round pointing the camera at your things. The phone recognises everyday items and boxes them on screen: TVs, laptops, keyboards, phones, sofas, chairs, tables, beds, fridges, ovens, microwaves, bikes, motorbikes, cars, suitcases and a few more. Tap **Finish** to see what it found, untick anything wrong, rename as you like, and save. Each one becomes a new item in that room with two photos (a close-up and the whole view), category filled in and the tag *room scan*, ready to export.
+Tap **Scan → Scan a room**, say which room it is (for example *Home / Lounge*), and walk slowly round pointing the camera at your things. The phone recognises everyday items and boxes them on screen: TVs, laptops, keyboards, phones, sofas, chairs, tables, beds, fridges, ovens, microwaves, bikes, motorbikes, cars, suitcases and a few more. Tap **Finish** to see what it found, untick anything wrong, rename as you like, and save. Each one becomes a new item in that room with two photos (a close-up and the whole view), category filled in and the tag *room scan*, ready to export.
 
 What it can't do:
 - It knows 34 kinds of everyday thing. It won't recognise tools, jewellery, camping kit or most small things; add those yourself.

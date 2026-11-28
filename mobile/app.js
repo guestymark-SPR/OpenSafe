@@ -133,14 +133,25 @@
   // ---------- views ----------
   function showHome() {
     editing = null;
-    $('tabs').classList.remove('hidden');
-    if (tab === 'inv') { showInv(); return; }
-    $('form').classList.add('hidden'); $('home').classList.remove('hidden');
-    $('fab').classList.remove('hidden'); $('backBtn').classList.add('hidden'); $('logo').classList.remove('hidden');
-    $('title').textContent = 'OpenSafe Capture';
-    $('subtitle').textContent = 'Items stay on this device until you export';
-    renderList();
+    $('form').classList.add('hidden'); $('backBtn').classList.add('hidden'); $('logo').classList.remove('hidden');
+    setTab(tab || 'home');
     window.scrollTo(0, 0);
+  }
+  // the four sections along the bottom
+  const SECTIONS = { home: ['OpenSafe Capture', 'Items stay on this phone until you send them'], scan: ['Scan', 'Labels, stock checks, letters and rooms'], inv: ['My inventory', 'Copy of your PC inventory'], send: ['Send to PC', 'Everything stays on this phone until you send it'] };
+  function setTab(t) {
+    if (!SECTIONS[t]) t = 'home';
+    tab = t;
+    for (const b of document.querySelectorAll('#tabs button[data-tab]')) { b.classList.toggle('on', b.dataset.tab === t); if (b.dataset.tab === t) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
+    $('tabs').classList.remove('hidden'); $('form').classList.add('hidden');
+    $('dash').classList.toggle('hidden', t !== 'home'); $('home').classList.toggle('hidden', t !== 'home');
+    $('scanTab').classList.toggle('hidden', t !== 'scan'); $('send').classList.toggle('hidden', t !== 'send');
+    document.body.dataset.sec = t;
+    if (t === 'inv') { showInv(); return; }
+    $('inv').classList.add('hidden');
+    $('title').textContent = SECTIONS[t][0]; $('subtitle').textContent = SECTIONS[t][1];
+    if (t === 'home') { const h = new Date().getHours(); $('hello').textContent = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; $('today').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }); }
+    renderList();
   }
 
   async function renderList() {
@@ -152,8 +163,13 @@
     const pendU = updates.filter(u => !u.exportedAt);
     const pendD = docs.filter(d => !d.exportedAt);
     $('pendingCount').textContent = [`${pending.length} item${pending.length === 1 ? '' : 's'}`, pendU.length && `${pendU.length} change${pendU.length === 1 ? '' : 's'}`, pendD.length && `${pendD.length} document${pendD.length === 1 ? '' : 's'}`].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
-    $('pendingText').textContent = (pending.length || pendU.length || pendD.length) ? 'ready to export' : ((items.length || updates.length || docs.length) ? 'everything has been exported' : 'ready to export');
+    $('pendingText').textContent = (pending.length || pendU.length || pendD.length) ? 'ready to send' : ((items.length || updates.length || docs.length) ? 'everything has been sent' : 'nothing to send yet');
     $('exportBtn').disabled = !pending.length && !pendU.length && !pendD.length;
+    const waiting = pending.length + pendU.length + pendD.length;
+    $('dashSend').textContent = waiting; $('dashSendSub').textContent = waiting ? (pendU.length || pendD.length ? $('pendingCount').textContent : 'Tap to send them') : 'Nothing waiting';
+    $('sendBadge').textContent = waiting; $('sendBadge').classList.toggle('hidden', !waiting);
+    kvGet('inventory').then(f => { $('dashInv').textContent = inv ? `${inv.count} items` : f ? 'Locked' : '—'; $('dashInvSub').textContent = inv ? `Copied ${new Date(inv.exportedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : f ? 'Enter the passphrase to open it' : 'Load it from your PC'; }).catch(() => {});
+    $('onPhoneHead').classList.toggle('hidden', !(items.length || updates.length || docs.length));
     $('empty').classList.toggle('hidden', items.length > 0 || updates.length > 0 || docs.length > 0);
     $('docsBox').classList.toggle('hidden', !docs.length);
     $('docList').replaceChildren(...docs.map(d => {
@@ -172,7 +188,7 @@
     }));
     $('list').replaceChildren(...items.map(it => {
       const d = document.createElement('div'); d.className = 'item'; d.dataset.id = it.id;
-      const thumb = it.photos[0] ? `<img src="${blobUrl(it.photos[0].blob)}" alt="">` : '<div class="ph">▣</div>';
+      const thumb = it.photos[0] ? `<img src="${blobUrl(it.photos[0].blob)}" alt="">` : `<div class="ph">${window.icon ? icon('box') : '▣'}</div>`;
       const meta = [it.category, it.location, gbp(it.currentValue || it.purchasePrice)].filter(Boolean).join(' · ');
       d.innerHTML = `${thumb}<div class="t"><div class="n">${esc(it.name)}</div><div class="m">${esc(meta) || '&nbsp;'}</div>
         <div class="m">${it.photos.length} photo${it.photos.length === 1 ? '' : 's'}${it.receipts.length ? ' · ' + it.receipts.length + ' receipt' + (it.receipts.length > 1 ? 's' : '') : ''}</div></div>
@@ -192,8 +208,9 @@
     $('formErr').classList.add('hidden');
     $('deleteBtn').classList.toggle('hidden', !item);
     $('saveBtn').textContent = item ? 'Save changes' : 'Save item';
-    $('home').classList.add('hidden'); $('inv').classList.add('hidden'); $('tabs').classList.add('hidden'); f.classList.remove('hidden');
-    $('fab').classList.add('hidden'); $('backBtn').classList.remove('hidden'); $('logo').classList.add('hidden');
+    for (const id of ['home', 'dash', 'scanTab', 'send', 'inv', 'tabs']) $(id).classList.add('hidden');
+    f.classList.remove('hidden');
+    $('backBtn').classList.remove('hidden'); $('logo').classList.add('hidden');
     $('title').textContent = item ? 'Edit item' : 'New item';
     $('subtitle').textContent = item && item.exportedAt ? 'Already exported: changes go in your next export' : 'Saved on this device';
     renderPhotos(); renderReceipts();
@@ -310,8 +327,8 @@
     const btn = $('exportBtn'); btn.disabled = true; btn.textContent = 'Preparing…';
     let data;
     try { data = JSON.stringify(await buildExport(list, ups, dlist)); }
-    catch (ex) { toast('Export failed: ' + ex.message, 5000); btn.disabled = false; btn.textContent = 'Export to PC'; return; }
-    btn.textContent = 'Export to PC'; btn.disabled = false;
+    catch (ex) { toast('Export failed: ' + ex.message, 5000); btn.disabled = false; btn.textContent = 'Send to PC'; return; }
+    btn.textContent = 'Send to PC'; btn.disabled = false;
     const base = `OpenSafe-${stamp()}`;
     const mb = data.length < 1048576 ? Math.max(1, Math.round(data.length / 1024)) + ' KB' : (data.length / 1048576).toFixed(1) + ' MB';
     pendingExport = { list, ups, dlist, data, base };
@@ -319,11 +336,11 @@
     shareName = canShareFile(base + '.opensafe', 'application/octet-stream') ? [base + '.opensafe', 'application/octet-stream']
       : canShareFile(base + '.opensafe.txt', 'text/plain') ? [base + '.opensafe.txt', 'text/plain'] : null;
     const what = [list.length && `${list.length} item${list.length === 1 ? '' : 's'}`, ups.length && `${ups.length} change${ups.length === 1 ? '' : 's'}`, dlist.length && `${dlist.length} document${dlist.length === 1 ? '' : 's'}`].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
-    sheet(`<h2>Export ${what}</h2>
+    sheet(`<h2>Send ${what} to your PC</h2>
       <p class="muted">One file with everything, photos included (${mb}).</p>${dlist.length ? `<p class="muted small">${dlist.some(d => d.files && d.files.length) ? 'Files shared from other apps need OpenSafe 2.15 or later on the PC.' : 'Scanned documents need OpenSafe 2.6 or later on the PC.'}</p>` : ''}${ups.length ? `<p class="muted small">Changes from scanning labels need OpenSafe ${ups.some(u => (u.photos && u.photos.length) || (u.documents && u.documents.length)) ? '1.8' : '1.6'} or later on the PC.</p>` : ''}
       ${shareName ? '<button class="btn primary" data-act="share">Send to PC…</button><p class="muted" style="margin-top:-4px">Pick Quick Share, Bluetooth, email, Google Drive or OneDrive.</p>' : ''}
       <button class="btn ${shareName ? '' : 'primary'}" data-act="download">Save to Downloads</button>
-      <p class="muted">Then on your PC, double-click the file, or in OpenSafe choose <b>Phone app → Import from phone…</b>.</p>
+      <p class="muted">Then on your PC, double-click the file, or in OpenSafe choose <b>Tools → Phone app → Import from phone…</b>.</p>
       <button class="btn" data-act="closeSheet">Cancel</button>`);
   }
   let pendingExport = null, shareName = null;
@@ -410,14 +427,8 @@
     } catch (_) { return false; }
   }
 
-  function setTab(t) {
-    tab = t;
-    for (const b of document.querySelectorAll('#tabs button')) b.classList.toggle('on', b.dataset.tab === t);
-    if (t === 'inv') showInv(); else { $('inv').classList.add('hidden'); $('home').classList.remove('hidden'); $('fab').classList.remove('hidden'); $('title').textContent = 'OpenSafe Capture'; $('subtitle').textContent = 'Items stay on this device until you export'; renderList(); }
-  }
-
   async function showInv() {
-    $('home').classList.add('hidden'); $('form').classList.add('hidden'); $('fab').classList.add('hidden');
+    for (const id of ['home', 'dash', 'scanTab', 'send', 'form']) $(id).classList.add('hidden');
     $('inv').classList.remove('hidden');
     $('title').textContent = 'My inventory';
     await autoOpen();
@@ -440,14 +451,14 @@
     $('grabChip').classList.toggle('hidden', !inv.items.some(a => a.grab));
     $('tripsChip').classList.toggle('hidden', !(inv.trips && inv.trips.length));
     $('docsChip').classList.toggle('hidden', !(inv.docs && inv.docs.length));
-    $('docsChip').textContent = `📄 Documents${inv.docs && inv.docs.length ? ` (${inv.docs.length})` : ''}`;
+    $('docsChip').innerHTML = `${window.icon ? icon('letter') : ''}Documents${inv.docs && inv.docs.length ? ` (${inv.docs.length})` : ''}`;
     const list = inv.items.filter(a => (!grabOnly || a.grab) && (!q || [a.name, a.brand, a.model, a.serial, a.category, a.location, a.barcode, (a.details || {}).reg, (a.tags || []).join(' ')].join(' ').toLowerCase().includes(q)));
     if (grabOnly) list.sort((x, y) => (x.location || '~').localeCompare(y.location || '~') || x.name.localeCompare(y.name));
     $('invMeta').textContent = `${inv.count} items · copied from the PC on ${new Date(inv.exportedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`;
     $('invList').replaceChildren(...list.map(a => {
       const d = document.createElement('div'); d.className = 'item'; d.dataset.inv = a.id;
       const meta = [a.category, a.location, gbp(a.currentValue ?? a.purchasePrice ?? '')].filter(Boolean).join(' · ');
-      d.innerHTML = `${a.thumb ? `<img src="${a.thumb}" alt="">` : '<div class="ph">▣</div>'}<div class="t"><div class="n">${esc(a.name)}</div><div class="m">${esc(meta) || '&nbsp;'}</div><div class="m">${esc([a.brand, a.model].filter(Boolean).join(' '))}</div></div>${a.inVault ? '<span class="pill">🔒</span>' : ''}`;
+      d.innerHTML = `${a.thumb ? `<img src="${a.thumb}" alt="">` : `<div class="ph">${window.icon ? icon('box') : '▣'}</div>`}<div class="t"><div class="n">${esc(a.name)}</div><div class="m">${esc(meta) || '&nbsp;'}</div><div class="m">${esc([a.brand, a.model].filter(Boolean).join(' '))}</div></div>${a.inVault ? '<span class="pill">🔒</span>' : ''}`;
       return d;
     }));
     if (!list.length) $('invList').innerHTML = '<div class="empty muted">No matches.</div>';
@@ -663,7 +674,7 @@
     updates.push(rec);
     await kvSet('updates', updates);
     closeSheet();
-    toast('✓ Saved. Tap Export to PC to send it.', 3500);
+    toast('✓ Saved. Tap Send to send it to your PC.', 3500);
     if (tab === 'inv') showInv(); else renderList();
   }
   document.addEventListener('submit', async (e) => {
@@ -1423,8 +1434,10 @@
 
   // ---------- events ----------
   document.addEventListener('click', async (e) => {
-    const tabBtn = e.target.closest('#tabs button');
-    if (tabBtn) { setTab(tabBtn.dataset.tab); return; }
+    const tabBtn = e.target.closest('#tabs button[data-tab]');
+    if (tabBtn) { setTab(tabBtn.dataset.tab); window.scrollTo(0, 0); return; }
+    const goto = e.target.closest('[data-goto]');
+    if (goto) { setTab(goto.dataset.goto); window.scrollTo(0, 0); return; }
     const ch = e.target.closest('[data-change]');
     if (ch) {
       const u = updates.find(x => x.id === ch.dataset.change);
@@ -1580,7 +1593,7 @@
       <ul class="stocklist">${g.files.map(f => `<li>${esc(f.name)}<small>${esc(sizeText(f.blob.size))}</small></li>`).join('')}</ul>
       <label>Title<input id="shTitle" value="${esc(g.files.length === 1 ? first : first + ' and ' + (g.files.length - 1) + ' more')}" maxlength="200"></label>
       <label>Keep in<select id="shKind"><option value="document" ${looksData ? '' : 'selected'}>Documents (letters and papers)${g.files.length > 1 ? ', as one document' : ''}</option><option value="data" ${looksData ? 'selected' : ''}>Data (emails and other files)</option></select></label>
-      <p class="muted small">Kept on this phone until your next <b>Export to PC</b>. The files go across as they are.</p>
+      <p class="muted small">Kept on this phone until your next <b>Send to PC</b>. The files go across as they are.</p>
       <button class="btn primary" data-act="sharedSave">Save</button><button class="btn" data-act="sharedDrop">Don't keep</button>`);
     return true;
   }
@@ -1597,5 +1610,6 @@
     showShared();
   }
 
+  for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = window.icon ? icon(el.dataset.icon) : '';
   autoOpen().finally(async () => { showHome(); openFromHash(); await showShared(); });
 })();
