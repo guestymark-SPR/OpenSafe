@@ -9,7 +9,7 @@
 const { wp, packDocx, longDate } = require('./letter');
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const dateOf = (e) => e.docDate || (e.createdAt || '').slice(0, 10);
+const dateOf = (e) => e.docDate || e.textDate || (e.createdAt || '').slice(0, 10); // the date on it, else the one read from it, else the day it was added
 
 /** Entries in the order a bundle of the case puts them (oldest first; undated last), so "document 3" matches. */
 function order(entries) {

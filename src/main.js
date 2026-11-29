@@ -1349,6 +1349,10 @@ function registerIpc() {
   h('lib:markUpdate', (id, markId, patch) => libNote(store.updateMark(String(id), String(markId), patch || {})));
   h('lib:markRemove', (id, markId) => libNote(store.removeMark(String(id), String(markId))));
   h('lib:renameCase', (from, to) => libNote(store.renameCase(String(from || ''), String(to || ''))));
+  h('lib:sortSuggest', () => store.sortSuggestions());
+  h('lib:sortApply', (list) => libNote(store.applySort(list)));
+  h('lib:sortUndo', (id) => libNote(store.undoAutoSort(String(id))));
+  h('lib:autoSort', (patch) => { const st = store.setAutoSort(patch || {}); notifyChanged(); return st; });
   h('lib:onPhone', (ids, on) => libNote(store.setLibraryOnPhone((Array.isArray(ids) ? ids : [ids]).map(String), !!on)));
   h('lib:bundle', async (ids, opts) => {
     ids = (Array.isArray(ids) ? ids : []).map(String);

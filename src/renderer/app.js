@@ -651,7 +651,7 @@
     if (f.caseName) list = list.filter(e => f.caseName === '(none)' ? !e.caseName : (e.caseName || '').toLowerCase() === f.caseName.toLowerCase());
     if (f.sent === 'sent') list = list.filter(e => e.sent); else if (f.sent === 'waiting') { const rs = state.snap.data.libReplies || {}; list = list.filter(e => e.sent && rs[e.id] && !rs[e.id].replied); }
     const by = f.sort || 'added';
-    const key = (e) => by === 'title' ? e.title.toLowerCase() : by === 'date' ? (e.docDate || e.createdAt.slice(0, 10)) : e.createdAt;
+    const key = (e) => by === 'title' ? e.title.toLowerCase() : by === 'date' ? onDate(e) : e.createdAt;
     list.sort((a, b) => by === 'title' ? key(a).localeCompare(key(b), 'en-GB') : key(b).localeCompare(key(a)));
     return list;
   }
@@ -987,7 +987,7 @@
   /** Tick documents to add to a case. */
   function casePicker(name) {
     const list = libEntries('document').concat(libEntries('data')).filter(e => (e.caseName || '').toLowerCase() !== name.toLowerCase())
-      .sort((a, b) => (b.docDate || b.createdAt).localeCompare(a.docDate || a.createdAt));
+      .sort((a, b) => onDate(b).localeCompare(onDate(a)));
     openModal(`<form class="dialog" id="cpForm"><div class="dh"><h2>Add to "${esc(name)}"</h2></div><div class="db"><div class="s3">
       <input type="search" id="cpQ" placeholder="Filter by title or sender" style="width:100%;margin-bottom:8px">
       <div class="rows" style="max-height:52vh;overflow:auto">${list.map(e => `<label class="rowi cprow" data-t="${esc((e.title + ' ' + (e.from || '') + ' ' + (e.ref || '')).toLowerCase())}"><input type="checkbox" value="${esc(e.id)}"> <span style="flex:1"><b>${esc(e.title)}</b> <span class="meta">${esc([e.sent ? 'to ' + (e.from || '') : e.from, e.docDate ? ukDate(e.docDate) : '', e.caseName ? 'in ' + e.caseName : ''].filter(Boolean).join(' · '))}</span></span></label>`).join('') || '<p class="muted">Nothing else to add.</p>'}</div></div></div>
@@ -1714,10 +1714,17 @@
       <table class="list small"><tbody>${l.map(t => `<tr><td class="nowrap meta">${ukDate(t.date)}</td><td>${esc(t.description)}${t.note ? `<div class="meta">${esc(t.note)}</div>` : ''}</td><td class="num nowrap">${gbp(t.amount, true)}</td></tr>`).join('')}</tbody></table></div>`;
   }
 
+  // The date on a document or file: the one entered, else the one read from its words, else (last) the day it was added.
+  function onDate(e) { return e.docDate || e.textDate || e.createdAt.slice(0, 10); }
+  function dateHtml(e) {
+    if (e.docDate) return ukDate(e.docDate);
+    if (e.textDate) return `${ukDate(e.textDate)} <span class="faint" title="The date written on it, read by OpenSafe. Edit it to enter the date yourself.">(read from it)</span>`;
+    return `<span class="faint" title="No date found on it: this is the day it was added. Edit it to enter the date on it.">Added ${ukDate(e.createdAt)}</span>`;
+  }
   function viewCase() {
     const name = state.caseName || '';
     const list = libEntries('document').concat(libEntries('data')).filter(e => (e.caseName || '').toLowerCase() === name.toLowerCase())
-      .sort((a, b) => ((a.docDate || a.createdAt.slice(0, 10)) + a.createdAt).localeCompare((b.docDate || b.createdAt.slice(0, 10)) + b.createdAt));
+      .sort((a, b) => (onDate(a) + a.createdAt).localeCompare(onDate(b) + b.createdAt));
     const c = (state.snap.data.libCases || []).find(x => x.name.toLowerCase() === name.toLowerCase());
     const ids = JSON.stringify(list.map(e => e.id));
     let lastYear = '';
@@ -1727,11 +1734,11 @@
       ${complaintsHtml(name)}
       ${caseMoneyHtml(name)}
       ${!list.length ? '<div class="card empty">No letters in this case yet.</div>' : `<div class="timeline">${list.map(e => {
-        const d = e.docDate || e.createdAt.slice(0, 10), y = d.slice(0, 4);
+        const d = onDate(e), y = d.slice(0, 4);
         const yr = y !== lastYear ? `<div class="tyear">${esc(y)}</div>` : ''; lastYear = y;
         return `${yr}<div class="titem ${e.sent ? 'sent' : 'recv'}" data-action="libOpen" data-lib="${esc(e.id)}">
           <div class="tdot">${icon(e.sent ? 'upload' : 'download')}</div>
-          <div class="tcard card"><div class="tmeta">${e.docDate ? ukDate(e.docDate) : `<span class="faint">Added ${ukDate(e.createdAt)}</span>`} · ${e.sent ? `<b>Sent</b>${e.from ? ' to ' + esc(e.from) : ''}` : `<b>Received</b>${e.from ? ' from ' + esc(e.from) : ''}`}</div>
+          <div class="tcard card"><div class="tmeta">${dateHtml(e)} · ${e.sent ? `<b>Sent</b>${e.from ? ' to ' + esc(e.from) : ''}` : `<b>Received</b>${e.from ? ' from ' + esc(e.from) : ''}`}</div>
             <div><b>${esc(e.title)}</b> ${replyPill(e)} ${e.actBy && !e.actDone ? `<span class="pill ${e.actBy < new Date().toISOString().slice(0, 10) ? 'bad' : 'warn'}">${icon('calendar')}Reply by ${ukDate(e.actBy)}</span>` : ''}</div>
             ${e.ref ? `<div class="meta">Ref ${esc(e.ref)}</div>` : ''}${e.notes ? `<div class="meta snippet">${esc(e.notes)}</div>` : ''}</div></div>`;
       }).join('')}</div>`}`;
@@ -1752,7 +1759,7 @@
             ${e.ref ? `<div class="meta">Ref ${esc(e.ref)}</div>` : ''}${hit ? `<div class="meta snippet">…${esc(hit)}…</div>` : ''}</td>
           <td class="meta">${kind === 'document' ? esc(e.docType) : e.folder ? esc(e.folder) : `<span class="faint">${esc(fileKind((e.files[0] || { name: '' }).name)[0])}</span>`}</td>
           <td class="meta">${e.sent ? `<span class="faint">To</span> ` : ''}${esc(e.from || '')}</td>
-          <td class="meta nowrap">${e.docDate ? ukDate(e.docDate) : `<span class="faint">Added ${ukDate(e.createdAt)}</span>`}</td>
+          <td class="meta nowrap">${dateHtml(e)}</td>
           <td class="r meta nowrap">${e.files.length}${e.textPending ? ` <span class="faint" title="Reading the words">…</span>` : ''}${e.files.length ? ` <span class="dragout" draggable="true" data-dragout="${esc(e.id)}" title="Drag ${e.files.length === 1 ? 'the file' : 'its ' + e.files.length + ' files'} to your desktop, a folder or an email to copy ${e.files.length === 1 ? 'it' : 'them'} there">${icon('download')}</span>` : ''}</td></tr>`;
       }).join('')}</tbody></table></div>`;
   }
@@ -1817,6 +1824,7 @@
       <button class="btn primary" data-action="libEdit">${icon('edit')}Edit details</button></div>
     <div class="dhead libhead"><div><div class="meta">${esc(e.kind === 'document' ? e.docType : (e.folder || 'Data'))}${e.from ? (e.sent ? ' · to ' : ' · ') + esc(e.from) : ''}</div><h1 style="margin:2px 0 6px">${esc(e.title)}</h1>
       <div>${e.inVault ? `<span class="pill vault">${icon('lock')}Vault</span> ` : ''}${e.onPhone ? `<span class="pill">${icon('phone')}On my phone</span> ` : ''}${e.sent ? `<span class="pill">${icon('upload')}Sent by me</span> ${replyPill(e)} ` : ''}${e.caseName ? `<span class="pill case" data-action="libCaseOpen" data-case="${esc(e.caseName)}">${icon('folder')}${esc(e.caseName)}</span> ` : ''}${e.actBy ? (e.actDone ? `<span class="pill good">${icon('check')}Done (was due ${ukDate(e.actBy)})</span>` : `<span class="pill ${e.actBy < today ? 'bad' : 'warn'}">${icon('calendar')}Reply or act by ${ukDate(e.actBy)}</span>`) : ''}</div></div></div>
+    ${e.autoSorted && e.folder === e.autoSorted.folder && !e.autoSorted.reviewed ? `<div class="sugbar">${icon('folder')}<span><b>Put in ${esc(e.folder)} automatically.</b> ${esc(e.autoSorted.why)}.</span><span class="spacer"></span><button class="btn small" data-action="libSortUndo">Undo</button></div>` : ''}
     ${e.suggest && Object.keys(e.suggest).length ? `<div class="sugbar">${icon('search')}<span><b>OpenSafe read this letter.</b> Suggested: ${[e.suggest.from && `from <b>${esc(e.suggest.from)}</b>`, e.suggest.docDate && `dated <b>${ukDate(e.suggest.docDate)}</b>`, e.suggest.ref && `reference <b>${esc(e.suggest.ref)}</b>`].filter(Boolean).join(', ')}.</span><span class="spacer"></span><button class="btn small primary" data-action="libSugUse">${icon('check')}Use these</button><button class="btn small ghost" data-action="libSugNo">No thanks</button></div>` : ''}
     <div class="libgrid"><div class="libleft">
       <div class="card" id="libFiles"><h2>${icon('file')}Files <span class="faint">(${e.files.length})</span></h2>
@@ -1937,6 +1945,7 @@
       case 'libOnPhone': { const ids = JSON.parse(act.dataset.ids), on = !!act.dataset.on; const ok = await run(() => keep.libOnPhone(ids, on), on ? `✓ ${ids.length === 1 ? 'It goes' : 'They go'} on your phone next time you use Phone app → Save inventory for phone` : 'Taken off the phone copy (next time you save it)'); if (ok !== undefined) await refresh(); return true; }
       case 'libMode': state.libMode = act.dataset.v; render(); return true;
       case 'libCaseOpen': go('case', { caseName: act.dataset.case }); return true;
+      case 'libSortUndo': if (e) { const ok = await run(() => keep.libSortUndo(e.id), 'Taken out of the folder. It won\'t be sorted automatically again.'); if (ok !== undefined) await refresh(); } return true;
       case 'libTxReceipt': if (libEntry(act.dataset.id)) openLibEntry(act.dataset.id); else toast('That receipt is no longer in Data.'); return true;
       case 'libCaseRename': {
         const to = await promptText('Rename case', 'New name for this case', state.caseName);
@@ -2196,6 +2205,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.35.0', 'Sort into folders, and dates read from letters', ['<b>Paperwork → Folders → Sort into folders…</b> reads what\'s in your documents and files (on this PC) and suggests a folder for each one that isn\'t in a folder: your own folders first (a folder called "Harley" gets things that mention Harley), then senders you\'ve filed before, then everyday topics such as Tax, Benefits, Child maintenance, Bank &amp; money, Vehicles, Health and Travel. Check and change them, then move the ticked ones.', 'Tick <b>Sort new documents and files automatically</b> to file new things once they\'ve been read, when it\'s sure. Anything it files says so, with <b>Undo</b>. Things already in a folder are never moved. <b>A folder for each year</b> puts them in Tax / 2026 and so on.', 'Timelines, lists and bundles now go by the <b>date written on</b> a letter or file, read from its words, when you haven\'t entered one, marked <b>(read from it)</b>. The date it was added is only used when there\'s no date on it.']],
     ['2.34.0', 'Phone app: photos, selling, moving and tablets', ['<b>Include bigger photos</b> (Phone app → Save inventory for phone): every photo at a size you can zoom into on the phone, to check a serial number or damage.', '<b>Sell it</b> on the phone: the same advert as the PC, ready to copy or share with the photos to Marketplace, eBay or WhatsApp, then <b>It\'s sold</b> to record it.', '<b>Select</b> in the phone\'s Items: tick several things and <b>Move to…</b> a room, shelf or box in one go.', 'A <b>torch</b> button while the phone\'s camera is scanning.', 'On a tablet in landscape, the item opens <b>beside the list</b>.']],
     ['2.33.0', 'Find duplicates', ['<b>Paperwork → Folders → Find duplicates…</b> finds the same file kept twice (it compares the files themselves, not just their names) and the same letter kept twice, for example scanned and emailed (same title, date and sender). Keep the ticked one: files it doesn\'t have are copied in, missing details filled in, and the rest go to Deleted.', 'It also finds folders and cases with the same name written differently ("Tax" and "tax"), and puts them together.', '<b>Things → Places → Find duplicates…</b> finds places like "Living room" and "living-room", or "Garage" and "Home / Garage", and puts everything into the one you tick. <b>Not the same</b> stops one being shown again.']],
     ['2.32.0', 'Folders, like Outlook', ['<b>Things</b> now opens on <b>Places</b>: a list of places on the left that opens and closes like Outlook\'s folders, and on the right the places inside the one you\'re in, as folders to click into, then the items kept right there.', '<b>Paperwork</b> now opens on <b>Folders</b>: Documents, Cases and Data the same way. Make a folder before anything is in it, rename it, or remove an empty one.', 'Drag items onto a place, or documents onto a folder or case, on either side. Hold over a closed folder and it opens. Places can be renamed too: their items, photos and videos go with them.', 'Keyboard: ↑ ↓ to move, → to open, ← to close, Enter to go in.']],
@@ -3166,6 +3176,47 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   }
   // ---------- duplicates: documents and data, and places, folders and cases with the same name ----------
   /** scope 'paper': Documents and Data entries, folders and cases; scope 'places': places. */
+  // ---------- sort Documents and Data into folders by what's in them ----------
+  async function sortDialog() {
+    const list = await run(() => keep.libSortSuggest());
+    if (list === undefined) return;
+    const st = (state.snap.data.settings && state.snap.data.settings.autoSort) || { on: false, byYear: false };
+    state.sortList = list;
+    const folders = [...new Set([...libEntries('document'), ...libEntries('data')].map(e => e.folder).filter(Boolean).concat((state.snap.data.libFolderList || []).map(f => f.path)).concat(list.map(x => x.folder)))].sort((a, b) => a.localeCompare(b));
+    const sure = list.filter(x => x.sure).length;
+    openModal(`<form class="dialog wide" id="sortForm"><div class="dh"><h2>Sort into folders</h2></div>
+      <div class="db" style="display:block">
+        <p class="muted" style="margin-top:0">OpenSafe reads the words in your documents and files (on this PC; nothing is sent anywhere) and suggests a folder for each one that isn't in a folder yet. It uses your own folders first: a folder called "Harley" gets things that mention Harley. A sender you've filed before goes where you put them last time. It matches words, so check before moving. Ticked ones are the ones it's sure about.</p>
+        <label class="switch" style="font-weight:500"><input type="checkbox" id="sortAuto" ${st.on ? 'checked' : ''}> Sort new documents and files automatically, once they've been read</label>
+        <label class="switch" style="font-weight:500;margin-left:16px"><input type="checkbox" id="sortYear" ${st.byYear ? 'checked' : ''}> A folder for each year inside (Tax / 2026)</label>
+        <p class="faint small" style="margin:4px 0 12px">Automatic sorting only files things it's sure about, and only once: anything it files shows <b>Put here automatically</b> with an <b>Undo</b> button. Things already in a folder are never moved.</p>
+        ${list.length ? `<div class="sortrows">${list.map((x, i) => `<label class="duprow sortrow"><input type="checkbox" name="pick" value="${i}" ${x.sure ? 'checked' : ''}>
+            <span style="flex:1;min-width:0"><b>${esc(x.title)}</b> <span class="pill">${x.kind === 'document' ? 'Documents' : 'Data'}</span>${x.sure ? '' : ' <span class="pill warn">Not sure</span>'}
+              <span class="meta" style="display:block">${esc([x.from, x.docDate ? ukDate(x.docDate) : ''].filter(Boolean).join(' · '))}${x.from || x.docDate ? ' · ' : ''}${esc(x.why)}</span></span>
+            <span class="nowrap">→ <input name="f${i}" value="${esc(x.folder)}" list="sortFolders" style="width:220px" aria-label="Folder for ${esc(x.title)}"></span>
+            <button type="button" class="btn small" data-action="dupOpen" data-lib="${esc(x.id)}">Open</button></label>`).join('')}</div>
+          <datalist id="sortFolders">${folders.map(f => `<option value="${esc(f)}">`).join('')}</datalist>`
+        : '<div class="card empty">Nothing to sort: everything is in a folder, or there\'s nothing it recognises yet. Things still being read are sorted once they\'ve been read.</div>'}
+      </div><div class="df">${list.length ? `<button class="btn primary" type="submit">${icon('folder')}<span>Move the ticked ones (<span id="sortN">${sure}</span>)</span></button>` : ''}<button class="btn" type="button" data-action="close">Close</button></div></form>`);
+    const f = $('#sortForm');
+    const count = () => { const n = f.querySelectorAll('input[name=pick]:checked').length; if ($('#sortN')) $('#sortN').textContent = n; };
+    f.addEventListener('change', async (ev) => {
+      if (ev.target.id === 'sortAuto' || ev.target.id === 'sortYear') {
+        const r = await run(() => keep.libAutoSort({ on: $('#sortAuto').checked, byYear: $('#sortYear').checked }));
+        if (r) { state.snap.data.settings.autoSort = r; toast(ev.target.id === 'sortAuto' ? (r.on ? '✓ New documents and files will be sorted automatically' : 'Automatic sorting is off') : (r.byYear ? '✓ A folder for each year' : 'No year folders'), 3000); }
+        if (ev.target.id === 'sortYear') sortDialog();
+        return;
+      }
+      count();
+    });
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const picks = [...f.querySelectorAll('input[name=pick]:checked')].map(c => Number(c.value)).map(i => ({ id: state.sortList[i].id, folder: f.elements['f' + i].value.trim(), why: state.sortList[i].why })).filter(x => x.folder);
+      if (!picks.length) { toast('Tick at least one'); return; }
+      const n = await run(() => keep.libSortApply(picks));
+      if (n !== undefined) { closeModal(); toast(`✓ ${n} put in folders`, 3500); await refresh(); }
+    };
+  }
   async function dupesDialog(scope) {
     const [lib, names] = await Promise.all([scope === 'paper' ? run(() => keep.findLibDuplicates()) : Promise.resolve([]), run(() => keep.findNameDuplicates())]);
     if (lib === undefined || names === undefined) return;
@@ -3594,13 +3645,14 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const node = P === 'd' ? D.nodes.get(F) : P === 'a' ? A.nodes.get(F) : null;
     const kids = P === 'c' ? (F ? [] : caseNodes) : F ? node.kids : root.kids;
     const kind = KIND[P];
-    const list = P === 'c' ? (F ? docs.filter(e => e.caseName === F).sort((x, y) => (x.docDate || x.createdAt).localeCompare(y.docDate || y.createdAt)) : [])
-      : (P === 'd' ? docs : data).filter(e => (e.folder || '') === F).sort((x, y) => (y.docDate || y.createdAt).localeCompare(x.docDate || x.createdAt));
+    const list = P === 'c' ? (F ? docs.filter(e => e.caseName === F).sort((x, y) => (onDate(x) + x.createdAt).localeCompare(onDate(y) + y.createdAt)) : [])
+      : (P === 'd' ? docs : data).filter(e => (e.folder || '') === F).sort((x, y) => (onDate(y) + y.createdAt).localeCompare(onDate(x) + x.createdAt));
     const trail = [[P + ':', root.label], ...(F ? (P === 'c' ? [[cur, F]] : F.split(' / ').map((p, i, a) => [P + ':' + a.slice(0, i + 1).join(' / '), p])) : [])];
     const name = F ? F.split(' / ').pop() : root.label;
     const vaultLocked = state.snap.security.vault.exists && !state.snap.security.vault.unlocked;
     const upKey = F ? P + ':' + (P === 'c' || !F.includes(' / ') ? '' : F.split(' / ').slice(0, -1).join(' / ')) : '';
     return `<div class="head"><h1>Folders</h1><span class="sub">${docs.length} document${docs.length === 1 ? '' : 's'} · ${data.length} in Data</span><span class="spacer"></span>
+        <button class="btn" data-action="sortDlg" title="Read what's in your documents and files and put them in folders">${icon('folder')}Sort into folders…</button>
         <button class="btn" data-action="findDupes2" data-scope="paper">${icon('duplicate')}Find duplicates…</button>
         ${kind ? `<button class="btn" data-action="libAddFolder" data-kind="${kind}" title="Add every file in a folder on your PC">${icon('folder')}Add a folder from the PC…</button>
         <button class="btn primary" data-action="fNew" data-k="${esc(cur)}">${icon('plus')}New folder${F ? ' here' : ''}…</button>` : ''}</div>
@@ -3622,7 +3674,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
               ${list.slice(0, 500).map(e => `<tr data-action="libOpen" data-lib="${esc(e.id)}" draggable="true" title="Drag onto a folder to move it"><td>${libThumb(e)}</td>
                 <td><b>${esc(e.title)}</b> ${e.inVault ? `<span class="pill vault">${icon('lock')}Vault</span>` : ''}${replyPill(e)}${e.kind === 'document' && e.docType ? `<div class="meta">${esc(e.docType)}${e.ref ? ' · Ref ' + esc(e.ref) : ''}</div>` : ''}</td>
                 <td class="meta">${e.sent ? '<span class="faint">To</span> ' : ''}${esc(e.from || '')}</td>
-                <td class="meta nowrap">${e.docDate ? ukDate(e.docDate) : `<span class="faint">Added ${ukDate(e.createdAt)}</span>`}</td>
+                <td class="meta nowrap">${dateHtml(e)}</td>
                 <td class="r meta nowrap">${e.files.length}${e.files.length ? ` <span class="dragout" draggable="true" data-dragout="${esc(e.id)}" title="Drag to your desktop or an email to copy">${icon('download')}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>`
               : `<div class="card empty fempty">${kids.length ? 'Nothing loose here: open a folder above.' : 'Empty. Drag documents or files onto this folder (here or on the left) to move them in.'}</div>`}`}
           ${vaultLocked ? `<p class="faint small">${icon('lock')}Anything in the vault is hidden. <a href="#" data-nav="vault">Unlock the vault</a> to see it.</p>` : ''}
@@ -4279,6 +4331,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'deleteSel': { const n = await run(() => keep.deleteMany([...state.sel])); if (n) { state.sel.clear(); toast(`${n} item${n === 1 ? '' : 's'} moved to Deleted items`, 4000); await refresh(); } break; }
         case 'findDupes': duplicatesView(); break;
         case 'findDupes2': dupesDialog(act.dataset.scope); break;
+        case 'sortDlg': sortDialog(); break;
         case 'dupOpen': e.preventDefault(); closeModal(); go('libitem', { libId: act.dataset.lib }); break;
         case 'dupLibMerge': {
           const g = state.dupes.lib[Number(act.dataset.g)], k = ($(`input[name="dk-l${act.dataset.g}"]:checked`) || {}).value;

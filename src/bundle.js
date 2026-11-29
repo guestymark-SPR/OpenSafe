@@ -22,7 +22,7 @@ const page = (body, title) => `<!doctype html><html><head><meta charset="utf-8">
 
 /** Order entries: by the date on them (no date last, then by when added). */
 function orderEntries(entries, order = 'oldest') {
-  const key = (e) => e.docDate || '';
+  const key = (e) => e.docDate || e.textDate || ''; // the date on it, typed in or read from it
   const out = entries.slice().sort((a, b) => {
     const ka = key(a), kb = key(b);
     if (ka && kb && ka !== kb) return order === 'newest' ? kb.localeCompare(ka) : ka.localeCompare(kb);
@@ -126,7 +126,7 @@ async function buildBundle({ entries, readFile, renderHtml, viewer, title = 'Bun
   const body = await PDFDocument.create();
   const rows = [], skipped = [];
   for (const e of list) {
-    const row = { title: e.title, from: e.from, docDate: e.docDate, ref: e.ref, start: body.getPageCount() + 1, pages: 0, missing: [], notes: [] };
+    const row = { title: e.title, from: e.from, docDate: e.docDate || e.textDate || '', ref: e.ref, start: body.getPageCount() + 1, pages: 0, missing: [], notes: [] };
     for (const f of e.files || []) {
       let name = f.name;
       try {

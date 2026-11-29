@@ -151,6 +151,7 @@ function emptyData() {
       phoneToken: '',
       phonePort: 47820,
       autoBackup: { enabled: false, folder: '', every: 'weekly', keep: 5, last: '', lastError: '' },
+      autoSort: { on: false, byYear: false }, // sort new Documents and Data into folders by what's in them (src/autosort.js)
       depreciation: {} // category -> percent lost per year
     },
     policies: [],
@@ -248,12 +249,14 @@ class Store {
     out.assets = Array.isArray(out.assets) ? out.assets.map(a => this._normaliseAsset(a, a, true)) : [];
     if (out.vault && typeof out.vault !== 'object') delete out.vault;
     out.settings.autoBackup = Object.assign(emptyData().settings.autoBackup, (d && d.settings && d.settings.autoBackup) || {});
+    out.settings.autoSort = Object.assign(emptyData().settings.autoSort, (d && d.settings && d.settings.autoSort) || {});
     out.trips = Array.isArray(out.trips) ? out.trips.filter(t => t && t.id) : [];
     out.people = Array.isArray(out.people) ? out.people.map(p => cleanString(p, 200)).filter(Boolean) : [];
     out.places = out.places && typeof out.places === 'object' && !Array.isArray(out.places) ? out.places : {};
     out.bin = Array.isArray(out.bin) ? out.bin.filter(b => b && b.asset && b.asset.id).map(b => ({ asset: this._normaliseAsset(b.asset, b.asset, true), deletedAt: b.deletedAt || nowIso() })) : [];
     out.policies = Array.isArray(out.policies) ? out.policies.map(p => this._normalisePolicy(p, p)) : [];
     out.library = Array.isArray(out.library) ? out.library.filter(e => e && e.id).map(e => Object.assign(this._normaliseLibrary(e, e), { updatedAt: e.updatedAt || nowIso() })) : [];
+    if (!out.textDatesRead) { for (const e of out.library) if (!e.textDate) this._textDate(e); out.textDatesRead = true; } // once, for things read before 2.35
     out.libBin = Array.isArray(out.libBin) ? out.libBin.filter(b => b && b.entry && b.entry.id) : [];
     out.libFolderList = Array.isArray(out.libFolderList) ? out.libFolderList.filter(f => f && LIBRARY_KINDS.includes(f.kind)).map(f => ({ kind: f.kind, path: libFolderPath(f.path) })).filter(f => f.path) : [];
     out.docText = out.docText && typeof out.docText === 'object' && !Array.isArray(out.docText) ? out.docText : {};
@@ -532,6 +535,10 @@ class Store {
     e.assetIds = (Array.isArray(get('assetIds')) ? get('assetIds') : []).map(x => cleanString(x, 80)).filter(Boolean).slice(0, 200);
     if (existing && LIBRARY_DOC_TYPES.includes(existing.prevDocType)) e.prevDocType = existing.prevDocType;
     if (existing && existing.suggestDone) e.suggestDone = true;
+    if (existing && existing.sortChecked) e.sortChecked = true;
+    if (existing && /^\d{4}-\d{2}-\d{2}$/.test(existing.textDate || '')) e.textDate = existing.textDate; // the date read from its words // looked at once by the folder sorter; never sorted again on its own
+    if (existing && existing.autoSorted && existing.autoSorted.folder === e.folder) e.autoSorted = existing.autoSorted; // put there by the sorter (it can be undone)
+    if (existing && e.folder && e.folder !== existing.folder && e.from) this._learnSort(e); // you filed it: the next from the same sender goes there too
     if (get('onPhone') === true) e.onPhone = true; // a copy goes in the inventory file for the phone
     e.marks = (Array.isArray(get('marks')) ? get('marks') : []).map(cleanMark).filter(Boolean).slice(0, 500); // highlights and notes on PDF pages
     const stm = get('statement'); // a statement written in OpenSafe: its text, to change it later
@@ -637,8 +644,87 @@ class Store {
     if (!found.e.files.some(f => f.id === fileId)) return false;
     found.e.text[fileId] = String(text || '').replace(/\u0000/g, '').slice(0, 300000);
     this._suggestDetails(found.e);
+    this._textDate(found.e);
+    if (found.e.files.every(f => typeof found.e.text[f.id] === 'string')) this._autoSortOne(found.e); // all its files read
     this.save();
     return true;
+  }
+
+  // ---------- sorting Documents and Data into folders by what's in them ----------
+  _sortCtx(kind) {
+    const all = this._libAll();
+    const folders = [...new Set([...all.filter(e => e.kind === kind && e.folder).map(e => e.folder), ...(this.data.libFolderList || []).filter(f => f.kind === kind).map(f => f.path)])];
+    // a parent folder counts too: "Vehicles / Harley" means there's a "Vehicles"
+    for (const f of folders.slice()) { const parts = f.split(' / '); for (let i = 1; i < parts.length; i++) { const p = parts.slice(0, i).join(' / '); if (!folders.includes(p)) folders.push(p); } }
+    const st = this.data.settings.autoSort || {};
+    return { folders, rules: this.data.sortRules || [], byYear: !!st.byYear };
+  }
+  /** Remember where you file a sender's things (up to 500 senders). */
+  _learnSort(e) {
+    const from = require('./autosort').norm(e.from);
+    if (!from || !e.folder) return;
+    const rules = this.data.sortRules = (this.data.sortRules || []).filter(r => !(r.kind === e.kind && r.from === from));
+    // with "by year" on, the sender's folder is the one above the year
+    const folder = this.data.settings.autoSort && this.data.settings.autoSort.byYear ? e.folder.replace(/ \/ \d{4}$/, '') : e.folder;
+    rules.push({ kind: e.kind, from, folder, at: nowIso() });
+    if (rules.length > 500) rules.splice(0, rules.length - 500);
+  }
+  /** With automatic sorting on: file a new entry with no folder, once, if the sorter is sure. */
+  _autoSortOne(e) {
+    const st = this.data.settings.autoSort || {};
+    if (!st.on || e.folder || e.sortChecked) return;
+    e.sortChecked = true;
+    const r = require('./autosort').classify(e, this._sortCtx(e.kind));
+    if (!r || !r.sure) return;
+    e.folder = r.folder.slice(0, 120);
+    e.autoSorted = { folder: e.folder, why: r.why.slice(0, 200), at: nowIso() };
+  }
+  /** Suggested folders for everything without one (both Documents and Data), for you to check before anything moves. */
+  sortSuggestions() {
+    const as = require('./autosort');
+    const out = [];
+    const ctx = { document: this._sortCtx('document'), data: this._sortCtx('data') };
+    for (const e of this._libAll()) {
+      if (e.folder) continue;
+      const r = as.classify(e, ctx[e.kind]);
+      if (r) out.push({ id: e.id, kind: e.kind, title: e.title, from: e.from || '', docDate: e.docDate || '', folder: r.folder, why: r.why, sure: r.sure });
+    }
+    return out.sort((a, b) => (b.sure - a.sure) || a.folder.localeCompare(b.folder) || a.title.localeCompare(b.title));
+  }
+  /** Put entries in the folders chosen in the review: [{ id, folder }]. */
+  applySort(list) {
+    let n = 0;
+    for (const x of (Array.isArray(list) ? list : []).slice(0, 10000)) {
+      let found; try { found = this._libFind(String(x.id)); } catch (_) { continue; }
+      const folder = libFolderPath(x.folder);
+      if (!folder) continue;
+      found.e.folder = folder; found.e.sortChecked = true;
+      found.e.autoSorted = { folder, why: cleanString(x.why, 200) || 'Sorted by you from the suggestions', at: nowIso(), reviewed: true };
+      found.e.updatedAt = nowIso(); n++;
+    }
+    this.save();
+    return n;
+  }
+  /** Take an entry back out of the folder the sorter put it in. */
+  undoAutoSort(id) {
+    const { e } = this._libFind(String(id));
+    if (e.autoSorted && e.folder === e.autoSorted.folder) e.folder = '';
+    delete e.autoSorted; e.sortChecked = true; e.updatedAt = nowIso();
+    this.save();
+    return true;
+  }
+  setAutoSort(patch) {
+    const st = this.data.settings.autoSort = Object.assign({ on: false, byYear: false }, this.data.settings.autoSort || {});
+    if (patch && patch.on !== undefined) st.on = !!patch.on;
+    if (patch && patch.byYear !== undefined) st.byYear = !!patch.byYear;
+    this.save();
+    return st;
+  }
+  /** The date written on it, read from its words (documents and Data), used for timelines and sorting by date when no date has been entered. */
+  _textDate(e) {
+    const t = Object.values(e.text || {}).join('\n\n');
+    const d = t.trim() ? require('./letterinfo').suggest(t).docDate : '';
+    if (d) e.textDate = d; else delete e.textDate;
   }
   /** For a document missing its sender, date or reference, suggest them from its words (never overwrites). */
   _suggestDetails(e) {
@@ -740,6 +826,7 @@ class Store {
     let n = 0;
     for (const e of this._libAll()) if (e.kind === kind && e.folder && re(e.folder) !== e.folder) { e.folder = re(e.folder).slice(0, 120); e.updatedAt = nowIso(); n++; }
     for (const f of this.data.libFolderList || []) if (f.kind === kind) f.path = re(f.path);
+    for (const r of this.data.sortRules || []) if (r.kind === kind) r.folder = re(r.folder);
     this.save();
     return n;
   }
@@ -763,7 +850,10 @@ class Store {
         e.kind = kind;
         e.docType = kind === 'document' ? (LIBRARY_DOC_TYPES.includes(e.prevDocType) ? e.prevDocType : 'Letter') : '';
       }
-      if (folder !== undefined) e.folder = folder;
+      if (folder !== undefined && folder !== e.folder) {
+        e.folder = folder; delete e.autoSorted; e.sortChecked = true;
+        if (folder) this._learnSort(e);
+      }
       if (to && to.caseName !== undefined) e.caseName = cleanString(to.caseName, 120);
       e.updatedAt = nowIso(); n++;
     }

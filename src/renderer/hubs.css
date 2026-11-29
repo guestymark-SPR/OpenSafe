@@ -98,3 +98,8 @@
 .dupg .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .duprow input[type=radio]{width:18px;height:18px;flex:none;margin:0;padding:0;box-shadow:none}
 .duprow > span{min-width:0}
+/* Sort into folders */
+.sortrow input[type=checkbox]{width:18px;height:18px;flex:none;margin:0;padding:0;box-shadow:none}
+.sortrow input[name^=f]{width:230px;margin:0}
+.sortrow .nowrap{display:flex;align-items:center;gap:6px;color:var(--muted,#666)}
+.duprow.sortrow:has(input[name=pick]:not(:checked)){background:none;border-color:var(--line2)}
