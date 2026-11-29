@@ -95,6 +95,8 @@ function cleanMoney(v) {
   if (!Number.isFinite(n) || n < 0) return null;
   return Math.round(n * 100) / 100;
 }
+const refNorm = (r) => String(r || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const refOk = (n) => n.length >= 5 && /\d/.test(n);
 function todayIso() { const d = new Date(); return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())).toISOString().slice(0, 10); }
 function addDaysIso(s, n) { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 function cleanDate(v) {
@@ -555,6 +557,7 @@ class Store {
     e.assetIds = (Array.isArray(get('assetIds')) ? get('assetIds') : []).map(x => cleanString(x, 80)).filter(Boolean).slice(0, 200);
     if (existing && LIBRARY_DOC_TYPES.includes(existing.prevDocType)) e.prevDocType = existing.prevDocType;
     if (existing && existing.suggestDone) e.suggestDone = true;
+    if (existing && existing.sugMoreDone) e.sugMoreDone = true;
     if (existing && existing.sortChecked) e.sortChecked = true;
     if (existing && /^\d{4}-\d{2}-\d{2}$/.test(existing.textDate || '')) e.textDate = existing.textDate; // the date read from its words // looked at once by the folder sorter; never sorted again on its own
     if (existing && existing.autoSorted && existing.autoSorted.folder === e.folder) e.autoSorted = existing.autoSorted; // put there by the sorter (it can be undone)
@@ -570,7 +573,9 @@ class Store {
       for (const k of ['date', 'theirDate']) e.reply[k] = cleanDate(rep[k]);
     }
     if (existing && existing.suggest && typeof existing.suggest === 'object') { // drop suggestions for details now filled in
-      const sg = {}; for (const k of ['from', 'docDate', 'ref']) if (existing.suggest[k] && !e[k]) sg[k] = String(existing.suggest[k]).slice(0, 200);
+      const sg = {}; for (const k of ['from', 'docDate', 'ref', 'caseName']) if (existing.suggest[k] && !e[k]) sg[k] = String(existing.suggest[k]).slice(0, 200);
+      if (existing.suggest.actBy && !e.actBy && !e.sent) { sg.actBy = cleanDate(existing.suggest.actBy); sg.actWhy = String(existing.suggest.actWhy || '').slice(0, 600); if (existing.suggest.actWorking) sg.actWorking = true; }
+      if (sg.caseName && existing.suggest.caseWhy) sg.caseWhy = String(existing.suggest.caseWhy).slice(0, 200);
       if (Object.keys(sg).length) e.suggest = sg;
     }
     return e;
@@ -747,20 +752,67 @@ class Store {
     if (d) e.textDate = d; else delete e.textDate;
   }
   /** For a document missing its sender, date or reference, suggest them from its words (never overwrites). */
-  _suggestDetails(e) {
-    if (e.kind !== 'document' || e.suggestDone) return;
-    const want = ['from', 'docDate', 'ref'].filter(k => !e[k]);
-    if (!want.length) { delete e.suggest; return; }
-    const sug = require('./letterinfo').suggest(Object.values(e.text || {}).join('\n\n'));
+  _suggestDetails(e, today = todayIso(), byRef) {
+    if (e.kind !== 'document') return;
+    const LI = require('./letterinfo'), text = Object.values(e.text || {}).join('\n\n');
     const out = {};
-    for (const k of want) if (sug[k]) out[k] = sug[k];
+    if (!e.suggestDone) {
+      const want = ['from', 'docDate', 'ref'].filter(k => !e[k]);
+      if (want.length && text.trim()) { const sug = LI.suggest(text); for (const k of want) if (sug[k]) out[k] = sug[k]; }
+    }
+    if (!e.sugMoreDone) {
+      // the date to reply or act by, read from the words: only for letters you received, and only if it's still to come
+      if (!e.actBy && !e.sent && !e.call && text.trim()) {
+        const base = e.docDate || out.docDate || e.textDate || '';
+        const dl = LI.findDeadline(text, base);
+        if (dl && dl.date >= today) { out.actBy = dl.date; out.actWhy = dl.why.slice(0, 600); if (dl.working) out.actWorking = true; }
+      }
+      // a case it seems to belong to: the same reference as letters already in a case
+      if (!e.caseName) { const c = this._caseByRef(e, out.ref, text, byRef || this._caseRefs()); if (c) { out.caseName = c.name; out.caseWhy = c.why; } }
+    }
     if (Object.keys(out).length) e.suggest = out; else delete e.suggest;
   }
+  /** The case whose letters have the same reference as this one (its own, the one read from it, or one in its words). */
+  _caseRefs() { // reference (letters and numbers only) → the cases whose letters have it
+    const byRef = new Map(), norm = refNorm, ok = refOk;
+    for (const x of this._libAll()) {
+      if (!x.caseName || !x.ref) continue;
+      const n = norm(x.ref); if (!ok(n)) continue;
+      if (!byRef.has(n)) byRef.set(n, { names: new Map(), ref: x.ref });
+      byRef.get(n).names.set(x.caseName.toLowerCase(), x.caseName);
+    }
+    return byRef;
+  }
+  _caseByRef(e, readRef, text, byRef = this._caseRefs()) {
+    const norm = refNorm, ok = refOk;
+    const one = (hit) => hit && hit.names.size === 1 ? [...hit.names.values()][0] : '';
+    for (const r of [e.ref, readRef]) { const n = norm(r); if (ok(n) && one(byRef.get(n))) return { name: one(byRef.get(n)), why: `same reference (${byRef.get(n).ref}) as letters in it` }; }
+    const flat = norm(text);
+    if (flat.length > 20) {
+      const hits = new Map();
+      for (const [n, hit] of byRef) if (n.length >= 6 && flat.includes(n) && one(hit)) hits.set(one(hit).toLowerCase(), { name: one(hit), why: `its words mention ${hit.ref}, a reference on letters in it` });
+      if (hits.size === 1) return [...hits.values()][0];
+    }
+    return null;
+  }
+  /** Look again at documents for a reply-by date and a case (for letters read before 2.40, and after a new case or reference). */
+  refreshSuggestions(today = todayIso()) { let n = 0, at = 0; do { const r = this.refreshSuggestionsPart(today, at, 1e9); n += r.changed; at = r.next; } while (at >= 0); if (n) this.save(); return n; }
+  /** Part of the look again: documents from..from+count (so a big library doesn't hold everything up). next = -1 when done. */
+  refreshSuggestionsPart(today = todayIso(), from = 0, count = 40, byRef) {
+    const all = this._libAll(); byRef = byRef || this._caseRefs();
+    let n = 0;
+    for (const e of all.slice(from, from + count)) { if (e.kind !== 'document' || e.sugMoreDone) continue; const before = JSON.stringify(e.suggest || null); this._suggestDetails(e, today, byRef); if (JSON.stringify(e.suggest || null) !== before) n++; }
+    return { changed: n, next: from + count < all.length ? from + count : -1 }; // saved by the caller when done
+  }
   /** Use the suggested details (use = true), or dismiss them. */
-  useSuggestion(id, use) {
+  useSuggestion(id, use, keys) {
     const { e } = this._libFind(id);
-    if (use && e.suggest) for (const [k, v] of Object.entries(e.suggest)) if (!e[k]) e[k] = k === 'docDate' ? cleanDate(v) : cleanString(v, 200);
-    delete e.suggest; e.suggestDone = true; e.updatedAt = nowIso();
+    const pick = Array.isArray(keys) ? new Set(keys) : null; // null = all of them
+    if (use && e.suggest) for (const [k, v] of Object.entries(e.suggest)) {
+      if (['actWhy', 'actWorking', 'caseWhy'].includes(k) || (pick && !pick.has(k)) || e[k]) continue;
+      e[k] = k === 'docDate' || k === 'actBy' ? cleanDate(v) : cleanString(v, k === 'caseName' ? 120 : 200);
+    }
+    delete e.suggest; e.suggestDone = true; e.sugMoreDone = true; e.updatedAt = nowIso();
     this.save();
     return e;
   }

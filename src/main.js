@@ -283,8 +283,26 @@ ${dest}` });
   finally { syncAsking = false; notifyChanged(); }
 }
 
+// Look again for reply-by dates and cases in documents (a moment later, so opening and saving stay quick).
+let sugTimer = null;
+function refreshSuggestionsSoon(ms = 1500) {
+  clearTimeout(sugTimer);
+  sugTimer = setTimeout(() => {
+    let at = 0, changed = 0;
+    const step = () => { // 40 documents at a time, letting the window carry on between
+      try {
+        if (store.isLocked()) return;
+        const r = store.refreshSuggestionsPart(undefined, at, 40); changed += r.changed; at = r.next;
+        if (at >= 0) { sugTimer = setTimeout(step, 30); return; }
+        if (changed) { store.save(); libChanged(); }
+      } catch (_) { /* locked or busy: next time */ }
+    };
+    step();
+  }, ms);
+}
 function afterUnlock() {
   if (sync) sync.afterLoad();
+  refreshSuggestionsSoon(4000);
   // Read the dates older photos were taken (a few at a time, so the app stays responsive).
   clearInterval(backfillTimer);
   backfillTimer = setInterval(() => {
@@ -387,7 +405,7 @@ async function init() {
   store.onSave = () => { saveSeq++; if (sync.noteSaved()) scheduleSyncPush(); };
   let startPlan = null;
   try { startPlan = syncFiles(); } catch (e) { sync.setError(e.message); } // before anything is read, so OpenSafe opens the newest copy
-  if (!store.isEncrypted()) { store.load(); sync.afterLoad(); } // with protection on, data is read after the password
+  if (!store.isEncrypted()) { store.load(); sync.afterLoad(); refreshSuggestionsSoon(4000); } // with protection on, data is read after the password
   phone = new PhoneServer({ store, onChange: notifyChanged });
   cleanOpenDir();
 
@@ -904,8 +922,8 @@ function registerIpc() {
   h('lib:move', (ids, to) => libNote(store.moveLibrary(Array.isArray(ids) ? ids.map(String) : [String(ids)], to || {})));
   h('lib:link', (ids, assetId, on) => libNote(store.linkLibrary(Array.isArray(ids) ? ids.map(String) : [String(ids)], String(assetId), on !== false)));
   h('search:all', (q) => store.searchAll(String(q || '').slice(0, 200)));
-  h('lib:save', (e) => libNote(store.saveLibraryEntry(e || {})));
-  h('lib:suggestion', (id, use) => libNote(store.useSuggestion(String(id), !!use)));
+  h('lib:save', (e) => { const r = libNote(store.saveLibraryEntry(e || {})); if (r && (r.caseName || r.ref)) refreshSuggestionsSoon(); return r; });
+  h('lib:suggestion', (id, use, keys) => { const r = libNote(store.useSuggestion(String(id), !!use, Array.isArray(keys) ? keys.map(String) : null)); if (r && r.caseName) refreshSuggestionsSoon(); return r; });
   h('lib:get', (id) => store.getLibraryEntry(String(id)));
   h('lib:text', (id, fileId) => store.libraryText(String(id), String(fileId)));
   h('lib:search', (kind, q) => store.librarySearch(kind === 'data' ? 'data' : 'document', String(q || '').slice(0, 200)));
@@ -1353,7 +1371,7 @@ function registerIpc() {
   h('lib:markUpdate', (id, markId, patch) => libNote(store.updateMark(String(id), String(markId), patch || {})));
   h('lib:markRemove', (id, markId) => libNote(store.removeMark(String(id), String(markId))));
   h('lib:renameCase', (from, to) => libNote(store.renameCase(String(from || ''), String(to || ''))));
-  h('case:save', (c) => { const m = store.saveCase(c || {}); libChanged(); notifyChanged(); return m; });
+  h('case:save', (c) => { const m = store.saveCase(c || {}); refreshSuggestionsSoon(); libChanged(); notifyChanged(); return m; });
   h('case:delete', (name) => { const n = store.deleteCase(String(name || '')); libChanged(); notifyChanged(); return n; });
   h('case:summary', (name) => store.caseSummary(String(name || '')));
   h('case:pdf', async (name) => {

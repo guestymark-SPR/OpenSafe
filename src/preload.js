@@ -136,7 +136,7 @@ contextBridge.exposeInMainWorld('keep', {
   libAddDropped: (kind, paths, blobs, entryId) => call('lib:addDropped', kind, paths, blobs, entryId),
   libSave: (e) => call('lib:save', e),
   searchAll: (q) => call('search:all', q),
-  libSuggestion: (id, use) => call('lib:suggestion', id, use),
+  libSuggestion: (id, use, keys) => call('lib:suggestion', id, use, keys),
   libBundle: (ids, opts) => call('lib:bundle', ids, opts),
   libOnPhone: (ids, on) => call('lib:onPhone', ids, on),
   libSortSuggest: () => call('lib:sortSuggest'),

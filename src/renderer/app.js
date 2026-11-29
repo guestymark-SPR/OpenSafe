@@ -719,6 +719,21 @@
       ${cs.length ? '' : `<p class="lead">A case keeps everything about one matter together: a complaint, a claim, a dispute, a benefit application. Start one now and say what you want from it; letters, calls and files can be added to it later (open a document and choose its case, or drag it onto the case in Folders).</p>`}
       ${casesHtml()}`;
   }
+  /** What OpenSafe read from a letter: tick what to use. */
+  function sugBarHtml(e) {
+    const g = e.suggest || {};
+    const rows = [
+      g.from && ['from', `From <b>${esc(g.from)}</b>`],
+      g.docDate && ['docDate', `Dated <b>${ukDate(g.docDate)}</b>`],
+      g.ref && ['ref', `Reference <b>${esc(g.ref)}</b>`],
+      g.actBy && ['actBy', `Reply or act by <b>${ukDate(g.actBy)}</b> (a reminder)${g.actWhy ? `<span class="sugwhy">“${esc(g.actWhy.length > 260 ? g.actWhy.slice(0, 259) + '…' : g.actWhy)}”${g.actWorking ? ' Weekends are counted out, bank holidays aren\'t: check the date.' : ''}${/\bwithin\b/i.test(g.actWhy || '') ? ' Counted from the date on the letter.' : ''}</span>` : ''}`],
+      g.caseName && ['caseName', `Put it in the case <b>${esc(g.caseName)}</b>${g.caseWhy ? `<span class="sugwhy">${esc(g.caseWhy)}</span>` : ''}`]
+    ].filter(Boolean);
+    if (!rows.length) return '';
+    return `<div class="sugbar sugbox" id="sugBox">${icon('search')}<div class="sugbody"><b>OpenSafe read this letter.</b> Tick what to use:
+      ${rows.map(([k, h]) => `<label class="sugrow"><input type="checkbox" value="${k}" checked><span>${h}</span></label>`).join('')}
+      <div class="sugacts"><button class="btn small primary" data-action="libSugUse">${icon('check')}Use ticked</button><button class="btn small ghost" data-action="libSugNo">No thanks</button></div></div></div>`;
+  }
   function casesHtml() {
     const cs = state.snap.data.libCases || [];
     return `<div class="casegrid"><div class="card casecard casenew" data-action="libCaseNew" tabindex="0">${icon('plus')}<b>New case…</b><span class="meta">Start a case before any letters arrive, and say what you want from it</span></div>${cs.map(c => `<div class="card casecard" data-action="libCaseOpen" data-case="${esc(c.name)}" tabindex="0">
@@ -1812,7 +1827,7 @@
     let lastYear = '';
     return `<div class="backline"><button class="btn ghost" data-nav="cases">${icon('back')}Cases</button></div><div class="head"><h1>${esc(name)}</h1><span class="sub">${(n => `${n} letter${n === 1 ? '' : 's'}`)(list.filter(x => !x.call).length)}${list.some(x => x.call) ? ` · ${list.filter(x => x.call).length} call${list.filter(x => x.call).length === 1 ? '' : 's'}` : ''}${c && c.refs.length ? ' · Ref ' + esc(c.refs.join(', ')) : ''}</span><span class="spacer"></span>
         <button class="btn askbtn" data-action="libAsk" data-case="${esc(name)}">${icon('search')}Ask about this case…</button>
-        ${dd('Print or PDF', [{ label: 'Bundle PDF of the case…', action: 'libBundle', data: { ids }, icon: 'printer' }, { label: 'Summary & chronology PDF…', action: 'libCasePdf', icon: 'file' }], { iconName: 'printer' })}
+        ${dd('Print or PDF', [{ label: 'Bundle PDF of the case…', action: 'libBundle', data: { ids }, icon: 'printer' }, { label: 'Summary & chronology PDF…', action: 'libCasePdf', icon: 'file' }], { iconName: 'printer', title: 'Print or PDF' })}
         ${dd('More', [{ label: 'Edit case: name, aim and notes…', action: 'libCaseEdit', icon: 'edit' }, '-', { label: 'Start a complaint…', action: 'libComplaintNew', icon: 'alert' }, { label: 'Subject access request…', action: 'libSarNew', icon: 'mail' }, { label: 'Draft a statement…', action: 'libStatementNew', icon: 'file' }, { label: 'Write a letter in this case…', action: 'libLetterNew', icon: 'edit' }, { label: 'Log a phone call…', action: 'libCallNew', icon: 'phone' }, { label: 'Add documents to this case…', action: 'libCaseAdd', icon: 'plus' }, '-', { label: 'Rename case…', action: 'libCaseEdit', icon: 'edit' }, { label: 'Delete case…', action: 'libCaseDelete', icon: 'trash', danger: true }])}</div>
       ${caseSummaryHtml(name)}
       <div class="seg casetabs" role="tablist"><button class="${state.caseTab !== 'chron' ? 'on' : ''}" data-action="caseTab" data-v="time">${icon('calendar')}Timeline</button><button class="${state.caseTab === 'chron' ? 'on' : ''}" data-action="caseTab" data-v="chron">${icon('sheet')}Chronology</button></div>
@@ -1839,8 +1854,10 @@
       ${list.map(e => {
         const hit = state.libHits && state.libHits.get(e.id);
         const due = e.actBy && !e.actDone ? `<span class="pill ${e.actBy < new Date().toISOString().slice(0, 10) ? 'bad' : 'warn'}">${icon('calendar')}Reply by ${ukDate(e.actBy)}</span>` : '';
+        const sg = e.suggest || {};
+        const sug = (sg.actBy ? `<span class="pill sug" title="Read from the letter. Open it to check and use it.">${icon('calendar')}Reply by ${ukDate(sg.actBy)}?</span>` : '') + (sg.caseName ? ` <span class="pill sug" title="${esc(sg.caseWhy || '')}. Open it to check and use it.">${icon('folder')}${esc(sg.caseName)}?</span>` : '');
         return `<tr data-action="libOpen" data-lib="${esc(e.id)}" draggable="true" class="${state.libPick.has(e.id) ? 'sel' : ''}"><td><input type="checkbox" data-action="libSelBox" data-lib="${esc(e.id)}" ${state.libPick.has(e.id) ? 'checked' : ''} aria-label="Select"></td><td>${libThumb(e)}</td>
-          <td><b>${esc(e.title)}</b> ${e.inVault ? `<span class="pill vault">${icon('lock')}Vault</span>` : ''} ${e.onPhone ? `<span class="pill" title="A copy goes in the inventory file for your phone">${icon('phone')}Phone</span>` : ''} ${due}
+          <td><b>${esc(e.title)}</b> ${e.inVault ? `<span class="pill vault">${icon('lock')}Vault</span>` : ''} ${e.onPhone ? `<span class="pill" title="A copy goes in the inventory file for your phone">${icon('phone')}Phone</span>` : ''} ${due}${sug}
             ${replyPill(e)}${e.caseName ? ` <span class="pill case" data-action="libCaseOpen" data-case="${esc(e.caseName)}" title="Open the case">${icon('folder')}${esc(e.caseName)}</span>` : ''}
             ${e.ref ? `<div class="meta">Ref ${esc(e.ref)}</div>` : ''}${hit ? `<div class="meta snippet">…${esc(hit)}…</div>` : ''}</td>
           <td class="meta">${kind === 'document' ? esc(e.docType) : e.folder ? esc(e.folder) : `<span class="faint">${esc(fileKind((e.files[0] || { name: '' }).name)[0])}</span>`}</td>
@@ -1911,7 +1928,7 @@
     <div class="dhead libhead"><div><div class="meta">${esc(e.kind === 'document' ? e.docType : (e.folder || 'Data'))}${e.from ? (e.sent ? ' · to ' : ' · ') + esc(e.from) : ''}</div><h1 style="margin:2px 0 6px">${esc(e.title)}</h1>
       <div>${e.inVault ? `<span class="pill vault">${icon('lock')}Vault</span> ` : ''}${e.onPhone ? `<span class="pill">${icon('phone')}On my phone</span> ` : ''}${e.sent ? `<span class="pill">${icon('upload')}Sent by me</span> ${replyPill(e)} ` : ''}${e.caseName ? `<span class="pill case" data-action="libCaseOpen" data-case="${esc(e.caseName)}">${icon('folder')}${esc(e.caseName)}</span> ` : ''}${e.actBy ? (e.actDone ? `<span class="pill good">${icon('check')}Done (was due ${ukDate(e.actBy)})</span>` : `<span class="pill ${e.actBy < today ? 'bad' : 'warn'}">${icon('calendar')}Reply or act by ${ukDate(e.actBy)}</span>`) : ''}</div></div></div>
     ${e.autoSorted && e.folder === e.autoSorted.folder && !e.autoSorted.reviewed ? `<div class="sugbar">${icon('folder')}<span><b>Put in ${esc(e.folder)} automatically.</b> ${esc(e.autoSorted.why)}.</span><span class="spacer"></span><button class="btn small" data-action="libSortUndo">Undo</button></div>` : ''}
-    ${e.suggest && Object.keys(e.suggest).length ? `<div class="sugbar">${icon('search')}<span><b>OpenSafe read this letter.</b> Suggested: ${[e.suggest.from && `from <b>${esc(e.suggest.from)}</b>`, e.suggest.docDate && `dated <b>${ukDate(e.suggest.docDate)}</b>`, e.suggest.ref && `reference <b>${esc(e.suggest.ref)}</b>`].filter(Boolean).join(', ')}.</span><span class="spacer"></span><button class="btn small primary" data-action="libSugUse">${icon('check')}Use these</button><button class="btn small ghost" data-action="libSugNo">No thanks</button></div>` : ''}
+    ${sugBarHtml(e)}
     <div class="libgrid"><div class="libleft">
       <div class="card" id="libFiles"><h2>${icon('file')}Files <span class="faint">(${e.files.length})</span></h2>
         ${e.files.length ? `<div class="rows">${e.files.map(x => { const k = fileKind(x.name); return `<div class="rowi libfile ${x.id === sel.id ? 'on' : ''}" data-libsel="${esc(x.id)}" title="Click to preview, double-click to open. Drag the arrow to your desktop or a folder to copy it there.">${icon(k[1])}<span style="flex:1;min-width:0"><b class="ell">${esc(x.name)}</b><div class="meta">${k[0]} · ${fileSize(x.size || 0)} · ${(e.textByFile || {})[x.id] !== undefined ? '' : ''}<span data-textstate="${esc(x.id)}">${libTextState(e, x)}</span></div></span><span class="dragout" draggable="true" data-dragout="${esc(e.id)}" data-file="${esc(x.id)}" title="Drag to your desktop, a folder or an email to copy this file there">${icon('download')}</span>
@@ -2139,7 +2156,7 @@
       case 'libCopyText': await run(() => keep.copyPlain(state.libTextCopy || ''), '✓ Copied'); return true;
       case 'libFileRemove': if (e) { const f = e.files.find(x => x.id === act.dataset.file); if (f && confirm(`Remove "${f.name}" from this ${e.kind === 'document' ? 'document' : 'entry'}?\n\nThis deletes the file from OpenSafe and can't be undone. (Use Save a copy first if you want to keep it.)`)) { await run(() => keep.libRemoveFile(e.id, f.id), 'File removed'); await refresh(); } } return true;
       case 'libBin': libBinForm(act.dataset.kind); return true;
-      case 'libSugUse': if (e) { await run(() => keep.libSuggestion(e.id, true), '✓ Details filled in. Change them any time with Edit details.'); await refresh(); } return true;
+      case 'libSugUse': if (e) { const keys = $$('#sugBox .sugrow input').filter(c => c.checked).map(c => c.value); await run(() => keep.libSuggestion(e.id, true, keys), keys.length ? '✓ Done. Change it any time with Edit details.' : 'Nothing ticked, so nothing changed.'); await refresh(); } return true;
       case 'libSugNo': if (e) { await run(() => keep.libSuggestion(e.id, false)); await refresh(); } return true;
       case 'libSelClear': state.libPick.clear(); refreshLibList(); return true;
       case 'libOnPhone': { const ids = JSON.parse(act.dataset.ids), on = !!act.dataset.on; const ok = await run(() => keep.libOnPhone(ids, on), on ? `✓ ${ids.length === 1 ? 'It goes' : 'They go'} on your phone next time you use Phone app → Save inventory for phone` : 'Taken off the phone copy (next time you save it)'); if (ok !== undefined) await refresh(); return true; }
@@ -2412,6 +2429,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.40.0', 'Reply-by dates and cases read from letters', ['When OpenSafe reads a letter, it now looks for the date you\'re asked to reply or act by ("please send … within 28 days of the date of this letter", "return the form by 12 December 2026") and shows the sentence it came from. Tick it to get a reminder.', 'It also suggests the case a letter belongs to when its reference is the same as letters already in a case.', 'Everything it suggests is ticked on the letter\'s page: untick what\'s wrong and click <b>Use ticked</b>. Waiting ones show as dashed pills in Documents and in Home → Needs you.', 'Letters already in OpenSafe are looked at too, the next time it opens.', 'On a narrow window, a page\'s main button stays on the right.', 'Fixed: the Settings tabs (and so <b>Updates</b> on Look & layout) had gone missing in 2.39.0. <b>Check for updates</b> is in Ctrl+K too.']],
     ['2.39.0', 'A tidier OpenSafe', ['Each page now has at most three buttons along the top: the main one, Ask, and <b>More ▾</b> for the rest. Nothing has gone: <b>Sort into folders</b>, <b>Find duplicates</b>, <b>Add a folder from the PC</b>, <b>New case</b>, <b>Log a phone call</b> and <b>Deleted</b> are under More; on a case, the bundle and the summary PDF are under <b>Print or PDF</b>.', 'The tabs along the top of each page are gone, because the same pages are listed in the sidebar. To have the tabs back, untick the sidebar list in Settings → Look & layout → Sections and pages.', 'The <b>All / Cases</b> switch in Documents has gone: cases have their own page, <b>Paperwork → Cases</b>.', 'Home: smaller quick buttons on one line, and the items missing a receipt, photo, serial number or insurer are one line in Needs you, not four.', 'A long case name no longer pushes its buttons onto a second line, and on a narrow window the Ask buttons shrink to the magnifying glass.']],
     ['2.38.1', 'Fix: Add documents to this case', ['The list in <b>More → Add documents to this case…</b> was squashed: each tick box filled the row and the titles were crushed into a narrow column on the right. Each document is one line again, with its sender and date.']],
     ['2.38.0', 'New case, and easier to get about', ['<b>Paperwork → Cases</b> is its own page now, with a big <b>New case…</b> button. New case is also in <b>+ New</b> at the bottom of the sidebar, on Home and in Ctrl+K.', 'The pages of the section you\'re in are listed under it in the sidebar, so any page is one click away. (Settings → Look & layout → Sections and pages turns this off.)', '<b>Back and forward</b>: the arrows at the top of the sidebar, Alt+← and Alt+→, or your mouse\'s side buttons.', '<b>Ctrl+1 to Ctrl+5</b> open Home, Things, Paperwork, Money and Tools.', 'Home has quick buttons for what you do most, and <b>Recently opened</b> items, documents and cases. They\'re in Ctrl+K too.', '<b>+ New → Phone call…</b> logs a call from anywhere.']],
@@ -2861,6 +2879,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     act('Import a bank statement', 'csv pdf bank statement transactions', () => { go('budget'); fire('bImport'); }, 'upload');
     act('Write a letter', 'letter reply', () => fire('libLetterNew'), 'edit');
     act('Log a phone call', 'call phoned rang spoke', () => fire('libCallNew'), 'phone');
+    act('Check for updates', 'update new version upgrade', () => { state.stab = 'app'; go('settings'); setTimeout(() => { const u = $('#updMsg'); if (u) u.scrollIntoView({ block: 'center' }); fire('updCheck'); }, 50); }, 'download');
     act('Ask your paperwork', 'ask question find what did say', () => askDialog(''), 'search');
     act('New case', 'case new matter', () => fire('libCaseNew'), 'folder');
     act('Add a savings goal', 'save goal', () => { state.btab = 'goals'; go('budget'); goalForm(null); }, 'pound');
@@ -3122,6 +3141,10 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     for (const l of ((bc.alerts || {}).limits || []).filter(x => x.over)) need.push(['warn', 'pound', `Over the limit: ${esc(l.name)} (${gbp(l.spent)} of ${gbp(l.limit)})`, 'data-action="bTab" data-t="overview"']);
     if (m && m.uncategorised) need.push(['warn', 'tag', `${m.uncategorised} payment${m.uncategorised === 1 ? '' : 's'} this month with no category`, 'data-action="bTab" data-t="tx"']);
     if ((bc.found || []).length) need.push(['acc', 'calendar', `${bc.found.length} regular payment${bc.found.length === 1 ? '' : 's'} found in your statements`, 'data-action="bTab" data-t="regular"']);
+    { // letters where OpenSafe read a reply-by date or a case, waiting for you to check
+      const sl = (d.library || []).filter(e => e.suggest && (e.suggest.actBy || e.suggest.caseName)).sort((x, y) => (x.suggest.actBy || '9').localeCompare(y.suggest.actBy || '9'));
+      if (sl.length) need.push([sl.some(e => e.suggest.actBy) ? 'warn' : 'acc', 'calendar', `${sl.length} letter${sl.length === 1 ? '' : 's'} with a reply-by date or case to check${sl[0].suggest.actBy ? ` (soonest ${ukDate(sl[0].suggest.actBy)})` : ''}`, `data-action="libOpen" data-lib="${esc(sl[0].id)}"`]);
+    }
     if (!((d.settings || {}).autoBackup || {}).enabled) need.push(['warn', 'download', 'Automatic backups are off', 'data-nav="data"']);
     { // items with details missing: one row, the biggest gap first (click it to see those items)
       const gaps = [['receipt', 'receipt'], ['photo', 'photo'], ['serial', 'serial number'], ['insurer', 'insurer']].filter(([k]) => gapsN[k]).sort((x, y) => gapsN[y[0]] - gapsN[x[0]]);
@@ -4084,7 +4107,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const names = { 'Security': ['sec', 'Security & reminders', 'lock', 1], 'Your lists': ['lists', 'Your lists', 'tag', 2], 'This app': ['app', 'Look & layout', 'sun', 3] };
     const tabs = parts.slice(1).map(p => { const t = p.slice(0, p.indexOf('</div>')); return [names[t] || [t.toLowerCase(), t, 'gear', 4], p.slice(p.indexOf('</div>') + 6)]; });
     const cur = tabs.some(x => x[0][0] === state.stab) ? state.stab : tabs[0][0][0];
-    return `<div class="hubbar"><div class="hubname">${icon('gear')}Settings</div><div class="tabs hubtabs">${tabs.map(([[k, l, ic, c]]) => `<button type="button" data-action="sTab" data-t="${k}" style="--tab:var(--c${c});--tab-soft:var(--c${c}s)" class="${k === cur ? 'on' : ''}">${icon(ic)}${esc(l)}</button>`).join('')}</div></div>` + parts[0] + tabs.map(([[k], body]) => `<section class="stab" data-stab="${k}" ${k === cur ? '' : 'hidden'}>${body}</section>`).join('');
+    return `<div class="hubbar settingsbar"><div class="hubname">${icon('gear')}Settings</div><div class="tabs hubtabs">${tabs.map(([[k, l, ic, c]]) => `<button type="button" data-action="sTab" data-t="${k}" style="--tab:var(--c${c});--tab-soft:var(--c${c}s)" class="${k === cur ? 'on' : ''}">${icon(ic)}${esc(l)}</button>`).join('')}</div></div>` + parts[0] + tabs.map(([[k], body]) => `<section class="stab" data-stab="${k}" ${k === cur ? '' : 'hidden'}>${body}</section>`).join('');
   }
 
   function updText() {
@@ -4736,10 +4759,12 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   keep.onLibrary(() => {
     clearTimeout(libTimer);
     libTimer = setTimeout(async () => {
-      if (!state.snap || state.snap.locked || !['docs', 'files', 'libitem', 'reminders', 'dashboard'].includes(state.view)) return;
+      if (!state.snap || state.snap.locked) return;
+      const shows = ['docs', 'files', 'libitem', 'reminders', 'dashboard', 'cases', 'case', 'folders'].includes(state.view);
       const snap = await keep.getData().catch(() => null);
       if (!snap || snap.locked) return;
-      state.snap = snap;
+      state.snap = snap; // kept up to date even on other pages, so Home and Documents are right when you go back
+      if (!shows) return;
       if (!$('#modal').classList.contains('hidden')) return;
       if (document.activeElement && document.activeElement.id === 'libQ') refreshLibList();
       else { const sc = $('#view').scrollTop; render(); $('#view').scrollTop = sc; }

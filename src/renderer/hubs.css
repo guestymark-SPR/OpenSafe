@@ -158,10 +158,23 @@ table.chron .pill{margin-top:4px;white-space:normal}
 .rowi.cprow > span{flex:1;min-width:0}
 
 /* 2.39: tidier pages. With the pages listed in the sidebar, the tabs along the top aren't needed. */
-body.sidepages .hubbar{display:none}
+body.sidepages .hubbar:not(.settingsbar){display:none}
 .head .btn.ghost[data-nav]{margin-left:-10px}
 .backline{margin:-8px 0 2px -10px}
 /* the grey words after a page's title give way (with …) before the buttons drop onto a second line */
 .head > .sub{flex:1 1 0;min-width:60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* on a narrow window, the Ask buttons show just the magnifying glass (hover for the name) */
 @media (max-width:1180px){.head .btn.askbtn{font-size:0;gap:0;padding:0 10px}.head .btn.askbtn svg{width:17px;height:17px}}
+
+/* 2.40: what OpenSafe read from a letter, tick what to use */
+.sugbox{align-items:flex-start}
+.sugbox > svg{margin-top:2px;flex:none}
+.sugbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.sugrow{display:flex;align-items:flex-start;gap:9px;cursor:pointer;font-weight:400}
+.sugrow input[type=checkbox]{width:17px;height:17px;min-height:0;flex:none;margin:2px 0 0;padding:0}
+.sugwhy{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+.sugacts{display:flex;gap:8px;margin-top:2px}
+.pill.sug{background:color-mix(in srgb,var(--accent-2) 12%,var(--surface));color:var(--accent-2);border:1px dashed color-mix(in srgb,var(--accent-2) 45%,transparent)}
+/* on a narrow window, a page's main button that has to drop to the next line stays on the right */
+.head > .btn.primary:last-child{margin-left:auto}
+@media (max-width:1180px){.head .ddbtn[title="Print or PDF"] > span{display:none}}

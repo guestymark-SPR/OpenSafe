@@ -68,4 +68,49 @@ function suggest(text) {
   const lines = t.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
   return { from: findFrom(lines, t), docDate: findDate(lines), ref: findRef(lines) };
 }
-module.exports = { suggest };
+
+// ---------- deadlines: "please reply within 28 days of the date of this letter", "return the form by 12 December 2026" ----------
+const NUMS = { one: 1, a: 1, an: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, twenty: 20, 'twenty-one': 21, 'twenty one': 21, 'twenty-eight': 28, 'twenty eight': 28, thirty: 30, 'thirty-one': 31, sixty: 60, ninety: 90 };
+// what you're asked to do (so "payments are due by…" or "valid until…" aren't taken as something you must do)
+const ACT = /\b(reply|replies|respond|response|return|send|sent|contact|call|phone|tell|let us know|appeal|ask for|asking for|request|complete|fill in|provide|sign|challenge|apply|claim|object|dispute|mandatory reconsideration|reconsider|look again|look at (?:it|this|that|the decision|your \w+) again|disagree|ask us|get in touch|write to|submit|confirm|evidence|information|deadline|no later than)\b/i;
+const NUMW = '(\\d{1,3}|one|a|an|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|twenty(?:[- ]one|[- ]eight)?|thirty(?:-one)?|sixty|ninety)';
+const WITHIN = new RegExp('\\bwithin\\s+' + NUMW + '\\s+(calendar\\s+|working\\s+|clear\\s+)?(days?|weeks?|months?)\\b', 'i');
+const BYDATE = /\b(?:by|before|no later than|on or before|not later than|deadline(?: is| of)?:?)\s+(?:the\s+)?((?:\d{1,2}(?:st|nd|rd|th)?\s+[a-z]{3,9}\.?,?\s+\d{4})|(?:\d{1,2}[/.-]\d{1,2}[/.-]\d{4}))/i;
+const addDays = (isoDate, n) => { const d = new Date(isoDate + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const addMonths = (isoDate, n) => { const [y, m, d] = isoDate.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 + n, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); t.setUTCDate(Math.min(d, last)); return t.toISOString().slice(0, 10); };
+function addWorkingDays(isoDate, n) { // Monday to Friday; bank holidays aren't counted out
+  const d = new Date(isoDate + 'T00:00:00Z'); let left = n;
+  while (left > 0) { d.setUTCDate(d.getUTCDate() + 1); const w = d.getUTCDay(); if (w !== 0 && w !== 6) left--; }
+  return d.toISOString().slice(0, 10);
+}
+/**
+ * The date you're asked to reply or act by, read from a letter's words. base = the letter's own date (needed
+ * for "within 28 days"). Returns { date, why, working } or null. why = the sentence it came from, so you can
+ * check it. Only the first such sentence counts, and only one that asks you to do something.
+ */
+function findDeadline(text, base) {
+  const t = String(text || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ');
+  // sentences: split on full stops and blank lines, keeping each to a sensible length
+  const sents = t.split(/(?<=[.!?])\s+|\n\s*\n/).map(x => x.replace(/\s*\n\s*/g, ' ').trim()).filter(x => x.length > 8 && x.length < 400);
+  for (let i = 0; i < sents.length; i++) {
+    const s = sents[i];
+    // the ask can be in the sentence before: "…ask us to look at it again. You must do this within one month…"
+    const own = ACT.test(s);
+    if (!own && !(/\b(you must|you need to|you have to|you should|you can)\b/i.test(s) && i && ACT.test(sents[i - 1]))) continue;
+    const why = own ? s : sents[i - 1] + ' ' + s;
+    let m = s.match(BYDATE);
+    if (m) { const d = dateIn(m[1]); if (d) return { date: d, why }; }
+    if (!WITHIN.test(s) && !BYDATE.test(s)) continue;
+    m = s.match(WITHIN);
+    if (m && base) {
+      const n = /^\d+$/.test(m[1]) ? Number(m[1]) : NUMS[m[1].toLowerCase().replace(/\s+/g, ' ')];
+      if (!n || n > 400) continue;
+      const kind = (m[2] || '').trim().toLowerCase(), unit = m[3].toLowerCase();
+      // "within 28 days of receiving this letter": the date it reached you isn't known, so it's counted from the letter's date
+      const date = unit.startsWith('month') ? addMonths(base, n) : unit.startsWith('week') ? addDays(base, n * 7) : kind === 'working' ? addWorkingDays(base, n) : addDays(base, n);
+      return { date, why, working: kind === 'working' };
+    }
+  }
+  return null;
+}
+module.exports = { suggest, findDeadline };

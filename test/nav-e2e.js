@@ -99,6 +99,10 @@ app.on('browser-window-created', (_e, win) => {
       R.recentOpen = await view();
       // the switch in Settings turns the list off
       await js(`(b => { b.dataset.nav = 'settings'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(700);
+      // the Settings tabs still show (Updates is on Look & layout)
+      R.settingsTabs = await js(`[...document.querySelectorAll('.settingsbar .hubtabs button')].filter(b => b.offsetParent).map(b => b.innerText.trim())`);
+      await js(`document.querySelector('.settingsbar [data-t=app]').click()`); await wait(500);
+      R.updatesVisible = await js(`!!(document.getElementById('updMsg') || {}).offsetParent`);
       await js(`(c => { c.checked = false; c.dispatchEvent(new Event('change')); })(document.getElementById('subnavOn'))`); await wait(300);
       await js(`document.querySelector('#nav > button[data-hub=paperwork]').click()`); await wait(500);
       R.subnavOff = await js(`document.querySelectorAll('#nav .subnav').length`);

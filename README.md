@@ -140,6 +140,13 @@ Adding: **Add document…** or **Add files…**, or drag files anywhere onto the
 
 It can't read old .doc/.xls files, handwriting or videos; those are stored but only their details can be searched. Reading is automatic, so a poor photo can give mistakes. **Show the words found** on a file shows what was read.
 
+**What OpenSafe reads from a letter:** once it has read a letter's words, the letter's page shows **OpenSafe read this letter. Tick what to use:**
+- **From**, **Dated** and **Reference**, when they're empty.
+- **Reply or act by** a date, with the sentence it came from so you can check it: "please send … within 28 days of the date of this letter", "you must do this within one month", "return the form by 12 December 2026". "Within…" is counted from the date on the letter (the day it reached you isn't known), so check it against when it arrived. "Working days" skip weekends but not bank holidays. It only suggests a date still to come, only for letters you received (not ones you sent or calls), and only when the sentence asks you to do something, so "your payment is due by…" or "valid until…" aren't taken.
+- **Put it in the case…** when its reference (or a reference in its words) is the same as letters already in one case. If two cases share that reference, nothing is suggested.
+
+Untick anything that's wrong and click **Use ticked**, or **No thanks**. Either way it isn't asked again for that letter. Letters waiting for you to check show a dashed **Reply by …?** or **case?** pill in Documents, and Home's **Needs you** says how many there are and opens the soonest. Letters already in OpenSafe are looked at again when it opens, and when you add a case or a reference. It matches words rather than understanding them, so check before you use it. Nothing is sent anywhere.
+
 **Reading files inside OpenSafe:** click a file to show it in the preview box, and double-click it (or click **View**) to read it without leaving OpenSafe:
 - **PDFs:** every page, with zoom;
 - **emails (.eml and Outlook .msg):** the formatted message with its pictures, who it's from and to, and its attachments (open, save a copy, or **Keep in Data**). Pictures from the internet are never loaded, because they can tell the sender you opened the email. Links ask before opening in your browser;
