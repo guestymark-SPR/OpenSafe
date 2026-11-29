@@ -179,7 +179,14 @@
           ${over ? ` <span class="pill bad">Over the cover limit by ${money0(total - p.coverLimit)}</span>` : ''}
           ${covered.length ? `<div class="meta" style="margin-top:4px">${covered.slice(0, 12).map(a => esc(a.name)).join(' · ')}${covered.length > 12 ? ' …' : ''}</div>` : ''}</div></div>`;
     };
+    // covered twice? two policies of the same kind running at the same time (say two travel policies, or a gadget policy and one from your bank)
+    const today = new Date().toISOString().slice(0, 10), live = pols.filter(p => !p.renewalDate || p.renewalDate >= today);
+    const byType = {}; for (const p of live) if (p.type !== 'Other') (byType[p.type] = byType[p.type] || []).push(p);
+    const twice = Object.entries(byType).filter(([, l]) => l.length > 1);
+    const twiceHtml = twice.length ? `<div class="card" id="coveredTwice" style="border-left:4px solid var(--warn)"><h2>${icon('alert')}Covered twice?</h2><p class="muted" style="margin-top:0">These policies are the same kind and both running now. That can be on purpose (two vehicles, say), but if they cover the same thing you may be paying twice, and you can't be paid twice for the same loss. Check what each one covers before cancelling either.</p>
+        ${twice.map(([t, l]) => `<div class="rowi" style="cursor:default"><b>${esc(t)}</b><span class="meta" style="flex:1">${l.map(p => `${esc(p.insurer)}${p.premium !== null ? ' ' + money(p.premium) : ''}${p.renewalDate ? ', renews ' + ukDate(p.renewalDate) : ''}`).join(' · ')}</span></div>`).join('')}</div>` : '';
     return `<div class="head"><h1>Insurance</h1><span class="sub">${pols.length} polic${pols.length === 1 ? 'y' : 'ies'}</span><span class="spacer"></span><button class="btn primary" data-action="polNew">${icon('plus')}Add policy</button></div>
+      ${twiceHtml}
       ${pols.length ? pols.slice().sort((x, y) => (x.renewalDate || '9').localeCompare(y.renewalDate || '9')).map(card).join('')
         : '<div class="card empty">No policies yet. Add your home contents, car, bike or boat insurance here. OpenSafe will remind you before each one renews, and you can link the items each policy covers.</div>'}
       ${unlinked.length ? `<div class="card"><h2>Not covered by a policy</h2><div class="meta">${unlinked.slice(0, 30).map(a => `<a href="#" data-open="${a.id}">${esc(a.name)}</a>`).join(' · ')}${unlinked.length > 30 ? ' …' : ''}</div></div>` : ''}`;
@@ -719,6 +726,18 @@
       ${cs.length ? '' : `<p class="lead">A case keeps everything about one matter together: a complaint, a claim, a dispute, a benefit application. Start one now and say what you want from it; letters, calls and files can be added to it later (open a document and choose its case, or drag it onto the case in Folders).</p>`}
       ${casesHtml()}`;
   }
+  /** Space used: totals by kind and the biggest files. */
+  async function storageDialog() {
+    const r = await run(() => keep.storageReport()); if (!r) return;
+    const mb = (n) => n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(n ? 1 : 0, Math.round(n / 1024)) + ' KB';
+    const k = r.byKind, parts = [['Photos of items', k.photos], ['Receipts and manuals on items', k.itemFiles], ['Documents', k.documents], ['Data', k.data], ['Photos and videos of places', k.places], ['Automatic daily copies', k.backups]].filter(x => x[1]);
+    openModal(`<div class="dialog"><div class="dh"><h2>Space used: ${mb(r.total)}</h2></div><div class="db">
+      <table class="list s3"><tbody>${parts.map(([l, n]) => `<tr><td>${l}</td><td class="num">${mb(n)}</td></tr>`).join('')}</tbody></table>
+      <div class="section-title" style="margin-top:14px">Biggest files</div>
+      ${r.biggest.length ? `<div class="rows" style="max-height:46vh;overflow:auto">${r.biggest.filter(f => f.bytes).map(f => `<div class="rowi" data-action="storageOpen" data-o="${esc(JSON.stringify(f.open))}"><span style="flex:1;min-width:0"><b>${esc(f.name)}</b><span class="meta"> ${esc(f.what)} · ${esc(f.owner)}</span></span><span class="num nowrap">${mb(f.bytes)}</span></div>`).join('')}</div>` : '<p class="muted">No files yet.</p>'}
+      <p class="faint small" style="margin-bottom:0">Click one to open what it belongs to and decide there. A deleted item, document or Data entry stays in Deleted for 30 days in case you change your mind; a single photo or file taken off something is gone straight away.</p></div>
+      <div class="df"><button class="btn primary" data-action="close">OK</button></div></div>`);
+  }
   /** What OpenSafe read from a letter: tick what to use. */
   function sugBarHtml(e) {
     const g = e.suggest || {};
@@ -727,10 +746,12 @@
       g.docDate && ['docDate', `Dated <b>${ukDate(g.docDate)}</b>`],
       g.ref && ['ref', `Reference <b>${esc(g.ref)}</b>`],
       g.actBy && ['actBy', `Reply or act by <b>${ukDate(g.actBy)}</b> (a reminder)${g.actWhy ? `<span class="sugwhy">“${esc(g.actWhy.length > 260 ? g.actWhy.slice(0, 259) + '…' : g.actWhy)}”${g.actWorking ? ' Weekends are counted out, bank holidays aren\'t: check the date.' : ''}${/\bwithin\b/i.test(g.actWhy || '') ? ' Counted from the date on the letter.' : ''}</span>` : ''}`],
+      g.expires && ['expires', `Runs out on <b>${ukDate(g.expires)}</b> (a reminder 60 days before)${g.expWhy ? `<span class="sugwhy">“${esc(g.expWhy)}”</span>` : ''}`],
+      g.assetId && ['assetId', `Link it to <b>${esc(g.assetName || 'an item')}</b> (shows on the item, for a claim)${g.assetWhy ? `<span class="sugwhy">${esc(g.assetWhy)}</span>` : ''}`],
       g.caseName && ['caseName', `Put it in the case <b>${esc(g.caseName)}</b>${g.caseWhy ? `<span class="sugwhy">${esc(g.caseWhy)}</span>` : ''}`]
     ].filter(Boolean);
     if (!rows.length) return '';
-    return `<div class="sugbar sugbox" id="sugBox">${icon('search')}<div class="sugbody"><b>OpenSafe read this letter.</b> Tick what to use:
+    return `<div class="sugbar sugbox" id="sugBox">${icon('search')}<div class="sugbody"><b>OpenSafe read ${e.kind === 'document' ? 'this letter' : 'this file'}.</b> Tick what to use:
       ${rows.map(([k, h]) => `<label class="sugrow"><input type="checkbox" value="${k}" checked><span>${h}</span></label>`).join('')}
       <div class="sugacts"><button class="btn small primary" data-action="libSugUse">${icon('check')}Use ticked</button><button class="btn small ghost" data-action="libSugNo">No thanks</button></div></div></div>`;
   }
@@ -1179,7 +1200,7 @@
   }
   /** Ways to save: findings from your own statements, each with what it's worth a year and what to do. */
   function budgetSave() {
-    const C = bCalc().check || { fees: [], small: [], rising: [], doubles: [], bills: [], made: { list: [], perYear: 0 } }, b = bdata();
+    const C = bCalc().check || { twice: [], fees: [], small: [], rising: [], doubles: [], bills: [], made: { list: [], perYear: 0 } }, b = bdata();
     if (!b.transactions.length) return `<div class="card" style="max-width:720px"><h2>Ways to save</h2><p class="muted">Import a few months of statements and OpenSafe looks through them for money you could save: bank charges, small spending that adds up, categories creeping up, bills that have gone up, subscriptions, and possible double charges. Three months or more gives the best picture.</p></div>`;
     const EV = { week: 'a week', '2weeks': 'every 2 weeks', '4weeks': 'every 4 weeks', month: 'a month', quarter: 'a quarter', half: 'every 6 months', year: 'a year' };
     const sec = (title, sub, body) => `<div class="section-title" style="margin-top:18px">${title}</div>${sub ? `<p class="muted" style="margin:-4px 0 8px">${sub}</p>` : ''}${body}`;
@@ -1188,6 +1209,7 @@
       <div class="card tile"><div class="lbl">Savings you've made</div><div class="num">${gbp(C.made.perYear)} <span style="font-size:14px;font-weight:400" class="muted">a year</span></div><div class="faint small">${C.made.list.length ? `${C.made.list.length} change${C.made.list.length === 1 ? '' : 's'} so far. ` : ''}Cancel something below, or <a href="#" data-action="bMadeNew">note a saving you made</a> (a cheaper deal, say).</div></div></div>`;
     if (C.leftover) h += `<div class="note" style="margin-top:12px">${icon('check')} Over the last ${C.leftover.months} months you had about <b>${gbp(C.leftover.perMonth)} a month</b> left over. Moving it to savings on payday, before it gets spent, is the simplest saving of all. <a href="#" data-action="bLeftGoal" data-amt="${C.leftover.perMonth}">Start a savings goal with it</a></div>`;
     // double charges
+    if ((C.twice || []).length) h += sec(`${icon('duplicate')} Paying twice?`, 'Things you may be paying for more than once: two regular payments to the same place, the same subscription from two accounts, or two services that do the same job. They may be on purpose: these are just worth a look.', `<div class="card" style="padding:0"><table class="list"><tbody>${C.twice.map(t => `<tr><td><b>${esc(t.title)}</b><div class="meta">${t.names.map((n, i) => esc(n) + (t.amounts ? ' ' + gbp(t.amounts[i]) : '')).join(' · ')}</div></td><td class="num nowrap">${t.perYear ? `up to ${gbp(t.perYear)} a year` : ''}</td></tr>`).join('')}</tbody></table></div>`);
     if (C.doubles.length) h += sec(`${icon('alert')} Possible double charges`, 'The same amount to the same place within a day. If one is a mistake, ask the shop or your bank for it back.', `<div class="card" style="padding:0"><table class="list"><tbody>${C.doubles.map(d => `<tr><td>${esc(d.description)}</td><td class="meta nowrap">${ukDate(d.date)}</td><td class="num">${gbp(d.amount)} twice</td><td style="text-align:right"><button class="btn small" data-action="bDismiss" data-key="dbl:${esc(d.b)}">It's fine</button></td></tr>`).join('')}</tbody></table></div>`);
     // fees
     if (C.fees.list) h += sec('Bank charges and interest', `About <b>${gbp(C.fees.perYear)} a year</b> at this rate. Overdraft charges and interest can often be avoided by keeping a little buffer, or asked back if they were a one-off. Some banks charge for spending abroad; others don't.`, `<div class="card" style="padding:0"><table class="list"><tbody>${C.fees.list.map(f => `<tr><td>${esc(f.description)}</td><td class="meta nowrap">${ukDate(f.date)}</td><td class="num">${gbp(f.amount)}</td><td style="text-align:right"><button class="btn small" data-action="bDismiss" data-key="fee:${esc(f.id)}" title="Not a charge">Not a charge</button></td></tr>`).join('')}</tbody></table></div>`);
@@ -1203,7 +1225,7 @@
         <td class="num">${gbp(r.amount)} ${EV[r.every] || ''}</td><td class="num"><b>${gbp(r.yearly)}</b> a year</td>
         <td style="text-align:right" class="nowrap"><button class="btn small" data-action="bReview" data-id="${esc(r.id)}" data-a="keep">Keep</button> <button class="btn small danger" data-action="bReview" data-id="${esc(r.id)}" data-a="cancel" title="I've cancelled it: stop it in the plan and count the saving">I've cancelled it</button></td></tr>`).join('')}</tbody></table></div>
       <p class="faint small">"I've cancelled it" doesn't cancel anything for you: cancel with the company first, then press it to take the bill out of your plan and count the saving.</p>`);
-    if (!C.doubles.length && !C.fees.list && !C.small.length && !C.rising.length && !C.bills.length) h += `<div class="card empty" style="margin-top:12px">Nothing stands out at the moment. Add your bills under Bills &amp; income to review them here.</div>`;
+    if (!(C.twice || []).length && !C.doubles.length && !C.fees.list && !C.small.length && !C.rising.length && !C.bills.length) h += `<div class="card empty" style="margin-top:12px">Nothing stands out at the moment. Add your bills under Bills &amp; income to review them here.</div>`;
     if (C.made.list.length) h += sec('Savings you\'ve made', '', `<div class="card" style="padding:0"><table class="list"><tbody>${C.made.list.map(m => `<tr><td>${esc(m.what)}: ${esc(m.name)}</td><td class="meta">${ukDate(m.date)}</td><td class="num"><b>${gbp(m.perYear)}</b> a year</td><td style="text-align:right"><button class="btn small" data-action="bMadeDel" data-id="${esc(m.id)}" title="Remove">${icon('trash')}</button></td></tr>`).join('')}</tbody></table></div>`);
     return h + `<p class="faint small" style="margin-top:14px">Worked out from your imported statements only, on this PC. OpenSafe doesn't know other companies' prices, so it can't tell you a cheaper deal: it shows where your money goes so you can decide.</p>`;
   }
@@ -1855,9 +1877,10 @@
         const hit = state.libHits && state.libHits.get(e.id);
         const due = e.actBy && !e.actDone ? `<span class="pill ${e.actBy < new Date().toISOString().slice(0, 10) ? 'bad' : 'warn'}">${icon('calendar')}Reply by ${ukDate(e.actBy)}</span>` : '';
         const sg = e.suggest || {};
-        const sug = (sg.actBy ? `<span class="pill sug" title="Read from the letter. Open it to check and use it.">${icon('calendar')}Reply by ${ukDate(sg.actBy)}?</span>` : '') + (sg.caseName ? ` <span class="pill sug" title="${esc(sg.caseWhy || '')}. Open it to check and use it.">${icon('folder')}${esc(sg.caseName)}?</span>` : '');
+        const exp = e.expires && !e.renewed ? (() => { const n = Math.round((Date.parse(e.expires) - Date.parse(new Date().toISOString().slice(0, 10))) / 864e5); return `<span class="pill ${n < 0 ? 'bad' : n <= 60 ? 'warn' : ''}">${icon('calendar')}${n < 0 ? 'Ran out' : 'Runs out'} ${ukDate(e.expires)}</span>`; })() : '';
+        const sug = (sg.assetId ? `<span class="pill sug" title="${esc(sg.assetWhy || '')}. Open it to check and use it.">${icon('box')}${esc(sg.assetName || 'Item')}?</span> ` : '') + (sg.expires ? `<span class="pill sug" title="Read from it. Open it to check and use it.">${icon('calendar')}Runs out ${ukDate(sg.expires)}?</span> ` : '') + (sg.actBy ? `<span class="pill sug" title="Read from the letter. Open it to check and use it.">${icon('calendar')}Reply by ${ukDate(sg.actBy)}?</span>` : '') + (sg.caseName ? ` <span class="pill sug" title="${esc(sg.caseWhy || '')}. Open it to check and use it.">${icon('folder')}${esc(sg.caseName)}?</span>` : '');
         return `<tr data-action="libOpen" data-lib="${esc(e.id)}" draggable="true" class="${state.libPick.has(e.id) ? 'sel' : ''}"><td><input type="checkbox" data-action="libSelBox" data-lib="${esc(e.id)}" ${state.libPick.has(e.id) ? 'checked' : ''} aria-label="Select"></td><td>${libThumb(e)}</td>
-          <td><b>${esc(e.title)}</b> ${e.inVault ? `<span class="pill vault">${icon('lock')}Vault</span>` : ''} ${e.onPhone ? `<span class="pill" title="A copy goes in the inventory file for your phone">${icon('phone')}Phone</span>` : ''} ${due}${sug}
+          <td><b>${esc(e.title)}</b> ${e.inVault ? `<span class="pill vault">${icon('lock')}Vault</span>` : ''} ${e.onPhone ? `<span class="pill" title="A copy goes in the inventory file for your phone">${icon('phone')}Phone</span>` : ''} ${due}${exp}${sug}
             ${replyPill(e)}${e.caseName ? ` <span class="pill case" data-action="libCaseOpen" data-case="${esc(e.caseName)}" title="Open the case">${icon('folder')}${esc(e.caseName)}</span>` : ''}
             ${e.ref ? `<div class="meta">Ref ${esc(e.ref)}</div>` : ''}${hit ? `<div class="meta snippet">…${esc(hit)}…</div>` : ''}</td>
           <td class="meta">${kind === 'document' ? esc(e.docType) : e.folder ? esc(e.folder) : `<span class="faint">${esc(fileKind((e.files[0] || { name: '' }).name)[0])}</span>`}</td>
@@ -1943,7 +1966,7 @@
       ${(e.marks || []).length ? `<div class="card"><h2>${icon('edit')}Your highlights and notes <span class="count">(${e.marks.length})</span></h2><div class="rows">${e.marks.slice().sort((a, b) => a.fileId.localeCompare(b.fileId) || a.page - b.page || a.y0 - b.y0).map(k => `<div class="rowi" data-action="libMarkOpen" data-mark="${esc(k.id)}"><span class="sw ${k.color}" style="width:12px;height:12px;border-radius:3px;flex:none"></span><span style="flex:1">${k.note ? `<b>${esc(k.note)}</b>` : ''}${k.text ? `<div class="meta">“${esc(k.text.slice(0, 160))}${k.text.length > 160 ? '…' : ''}”</div>` : ''}</span><span class="meta nowrap">${esc((e.files.find(f => f.id === k.fileId) || { name: '' }).name)} · p.${k.page}</span></div>`).join('')}</div></div>` : ''}
       ${callCard(e, row)}${postingCard(e, row)}
       <div class="card"><h2>Details</h2>
-        ${row(e.kind === 'document' ? 'Type' : 'Folder', esc(e.kind === 'document' ? e.docType : e.folder))}${row(e.sent ? 'To' : 'From', esc(e.from))}${row('Case', e.caseName ? `<a href="#" data-action="libCaseOpen" data-case="${esc(e.caseName)}">${esc(e.caseName)}</a>` : '')}${e.sent ? row('Reply expected by', e.expectBy ? ukDate(e.expectBy) : '') : ''}${row(e.kind === 'document' ? 'Date on it' : 'Date', e.docDate ? ukDate(e.docDate) : '')}${row('Reference', esc(e.ref))}
+        ${row(e.kind === 'document' ? 'Type' : 'Folder', esc(e.kind === 'document' ? e.docType : e.folder))}${row(e.sent ? 'To' : 'From', esc(e.from))}${row('Case', e.caseName ? `<a href="#" data-action="libCaseOpen" data-case="${esc(e.caseName)}">${esc(e.caseName)}</a>` : '')}${e.sent ? row('Reply expected by', e.expectBy ? ukDate(e.expectBy) : '') : ''}${row(e.kind === 'document' ? 'Date on it' : 'Date', e.docDate ? ukDate(e.docDate) : '')}${row('Reference', esc(e.ref))}${row('Runs out on', e.expires ? ukDate(e.expires) + (e.renewed ? ' (renewed)' : '') : '')}
         ${row('Tags', e.tags.map(t => `<span class="pill">${esc(t)}</span>`).join(' '))}
         ${e.notes ? `<div class="lkv" style="display:block"><span class="k">Notes</span><div class="v" style="white-space:pre-wrap;margin-top:4px">${esc(e.notes)}</div></div>` : ''}
         ${row('Added', ukDate(e.createdAt) + (e.source === 'phone' ? ' · scanned on the phone' : ''))}
@@ -2070,6 +2093,8 @@
       <label class="f s3 lfCall">What they promised<input name="callPromise" maxlength="1000" value="${esc(c.promise || '')}" placeholder="e.g. a decision letter within 10 working days"></label>
       <label class="f lfRecv"><span id="lfActLbl">Reply or act by</span><input type="date" name="actBy" value="${esc(e.actBy)}"><span class="faint small">Shows in Reminders until marked done</span></label>
       <label class="f lfRecv" style="align-self:center"><span class="switch"><input type="checkbox" name="actDone" ${e.actDone ? 'checked' : ''}> Done</span></label>
+      <label class="f lfNotCall">Runs out on<input type="date" name="expires" value="${esc(e.expires || '')}"><span class="faint small">Passport, licence, certificate, card: a reminder 60 days before</span></label>
+      <label class="f lfNotCall" style="align-self:center"><span class="switch"><input type="checkbox" name="renewed" ${e.renewed ? 'checked' : ''}> Renewed</span></label>
       <label class="f lfSent">How it was sent<select name="postMethod"><option value="">—</option>${(state.snap.lists.postMethods || []).map(m => opt(m, m, pst.method)).join('')}</select></label>
       <label class="f lfSent">Tracking number<input name="postTracking" maxlength="40" value="${esc(pst.tracking || '')}" placeholder="e.g. AB123456789GB" style="text-transform:uppercase"></label>
       <label class="f lfSent">Posted or sent on<input type="date" name="postedOn" value="${esc(pst.postedOn || '')}"></label>
@@ -2109,7 +2134,7 @@
     $('#libForm').onsubmit = async (ev) => {
       ev.preventDefault();
       const fd = new FormData(ev.target), v = Object.fromEntries(fd.entries());
-      v.id = e.id; v.actDone = fd.get('actDone') === 'on'; v.tags = String(v.tags || '').split(',');
+      v.id = e.id; v.actDone = fd.get('actDone') === 'on'; v.renewed = fd.get('renewed') === 'on'; v.tags = String(v.tags || '').split(',');
       v.sent = fd.get('sent') === 'on'; v.replyDone = fd.get('replyDone') === 'on';
       if (v.docType === 'Phone call') {
         v.sent = false;
@@ -2429,6 +2454,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.41.0', 'Expiry dates, receipts for items, paying twice and space used', ['<b>Runs out on</b> for documents and Data (passport, licence, MOT certificate, card): a reminder 60 days before. OpenSafe reads it from the words too ("Date of expiry", "Valid until", the passport style "12 MAR /MARS 30") and asks you to tick it.', 'A receipt, order or invoice that mentions something you own (serial number, barcode, model or its name) offers <b>Link it to …</b> that item, so it\'s there for a claim.', '<b>Covered twice?</b> on Insurance: two policies of the same kind running at once.', '<b>Paying twice?</b> on Ways to save: two payments to the same place, the same subscription from two accounts, or two services doing the same job.', '<b>Space used</b> in Import &amp; backup: what takes up room, and the biggest files.']],
     ['2.40.0', 'Reply-by dates and cases read from letters', ['When OpenSafe reads a letter, it now looks for the date you\'re asked to reply or act by ("please send … within 28 days of the date of this letter", "return the form by 12 December 2026") and shows the sentence it came from. Tick it to get a reminder.', 'It also suggests the case a letter belongs to when its reference is the same as letters already in a case.', 'Everything it suggests is ticked on the letter\'s page: untick what\'s wrong and click <b>Use ticked</b>. Waiting ones show as dashed pills in Documents and in Home → Needs you.', 'Letters already in OpenSafe are looked at too, the next time it opens.', 'On a narrow window, a page\'s main button stays on the right.', 'Fixed: the Settings tabs (and so <b>Updates</b> on Look & layout) had gone missing in 2.39.0. <b>Check for updates</b> is in Ctrl+K too.']],
     ['2.39.0', 'A tidier OpenSafe', ['Each page now has at most three buttons along the top: the main one, Ask, and <b>More ▾</b> for the rest. Nothing has gone: <b>Sort into folders</b>, <b>Find duplicates</b>, <b>Add a folder from the PC</b>, <b>New case</b>, <b>Log a phone call</b> and <b>Deleted</b> are under More; on a case, the bundle and the summary PDF are under <b>Print or PDF</b>.', 'The tabs along the top of each page are gone, because the same pages are listed in the sidebar. To have the tabs back, untick the sidebar list in Settings → Look & layout → Sections and pages.', 'The <b>All / Cases</b> switch in Documents has gone: cases have their own page, <b>Paperwork → Cases</b>.', 'Home: smaller quick buttons on one line, and the items missing a receipt, photo, serial number or insurer are one line in Needs you, not four.', 'A long case name no longer pushes its buttons onto a second line, and on a narrow window the Ask buttons shrink to the magnifying glass.']],
     ['2.38.1', 'Fix: Add documents to this case', ['The list in <b>More → Add documents to this case…</b> was squashed: each tick box filled the row and the titles were crushed into a narrow column on the right. Each document is one line again, with its sender and date.']],
@@ -3142,8 +3168,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (m && m.uncategorised) need.push(['warn', 'tag', `${m.uncategorised} payment${m.uncategorised === 1 ? '' : 's'} this month with no category`, 'data-action="bTab" data-t="tx"']);
     if ((bc.found || []).length) need.push(['acc', 'calendar', `${bc.found.length} regular payment${bc.found.length === 1 ? '' : 's'} found in your statements`, 'data-action="bTab" data-t="regular"']);
     { // letters where OpenSafe read a reply-by date or a case, waiting for you to check
-      const sl = (d.library || []).filter(e => e.suggest && (e.suggest.actBy || e.suggest.caseName)).sort((x, y) => (x.suggest.actBy || '9').localeCompare(y.suggest.actBy || '9'));
-      if (sl.length) need.push([sl.some(e => e.suggest.actBy) ? 'warn' : 'acc', 'calendar', `${sl.length} letter${sl.length === 1 ? '' : 's'} with a reply-by date or case to check${sl[0].suggest.actBy ? ` (soonest ${ukDate(sl[0].suggest.actBy)})` : ''}`, `data-action="libOpen" data-lib="${esc(sl[0].id)}"`]);
+      const sl = (d.library || []).filter(e => e.suggest && (e.suggest.actBy || e.suggest.caseName || e.suggest.expires || e.suggest.assetId)).sort((x, y) => (x.suggest.actBy || '9').localeCompare(y.suggest.actBy || '9'));
+      if (sl.length) need.push([sl.some(e => e.suggest.actBy) ? 'warn' : 'acc', 'calendar', `${sl.length} document${sl.length === 1 ? '' : 's'} with a date, case or item to check${sl[0].suggest.actBy ? ` (soonest ${ukDate(sl[0].suggest.actBy)})` : ''}`, `data-action="libOpen" data-lib="${esc(sl[0].id)}"`]);
     }
     if (!((d.settings || {}).autoBackup || {}).enabled) need.push(['warn', 'download', 'Automatic backups are off', 'data-nav="data"']);
     { // items with details missing: one row, the biggest gap first (click it to see those items)
@@ -3795,6 +3821,9 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       ${autoBackupCard()}
       ${syncCard()}
       ${watchCard()}
+      <div class="card tile"><h2>${icon('database')}Space used</h2>
+        <p class="muted">What takes up the most room: big scans, videos and photos, each with what it belongs to, so you can open it and decide. Files kept twice are found by <b>Paperwork → Folders → More → Find duplicates</b>.</p>
+        <div class="acts"><button class="btn" data-action="storageDlg">${icon('chart')}What takes up space…</button></div></div>
     </div>
     <div class="section-title">For your family</div>
     <div class="tiles">${kinCard()}</div>`;
@@ -4387,6 +4416,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       switch (act.dataset.action) {
         case 'new': itemForm(); break;
         case 'close': closeModal(); break;
+        case 'storageDlg': await storageDialog(); break;
+        case 'storageOpen': { const o = JSON.parse(act.dataset.o || '{}'); closeModal(); if (o.item) go('item', { itemId: o.item }); else if (o.lib) go('libitem', { libId: o.lib }); else if (o.place !== undefined) { state.place = o.place; go('places'); } break; }
         case 'navBack': navBack(); break;
         case 'openRecent': { const r = recentOpen().slice(0, 6)[Number(act.dataset.i)]; if (r) openRecent(r); break; }
         case 'navFwd': navFwd(); break;

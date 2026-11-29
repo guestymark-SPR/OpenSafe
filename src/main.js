@@ -1865,6 +1865,7 @@ function registerIpc() {
     return r.filePaths[0];
   });
   h('data:openFolder', () => shell.openPath(DATA_DIR));
+  h('data:storage', () => store.storageReport(40));
   h('import:pick', async () => {
     const r = await dialog.showOpenDialog(win, {
       title: 'Import items from OpenSafe Capture',

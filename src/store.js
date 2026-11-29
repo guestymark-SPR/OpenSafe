@@ -532,6 +532,8 @@ class Store {
     e.ref = cleanString(get('ref'), 120);
     e.actBy = cleanDate(get('actBy'));       // reply or act by (shows in Reminders)
     e.actDone = get('actDone') === true || get('actDone') === 'on' || get('actDone') === 'true';
+    e.expires = cleanDate(get('expires'));   // the date it runs out: passport, licence, MOT certificate, policy (shows in Reminders)
+    e.renewed = !!e.expires && (get('renewed') === true || get('renewed') === 'on' || get('renewed') === 'true');
     e.folder = cleanString(get('folder'), 120);
     e.caseName = cleanString(get('caseName'), 120); // a case groups letters about one matter (shown as a timeline)
     const yes = (v) => v === true || v === 'on' || v === 'true';
@@ -574,6 +576,8 @@ class Store {
     }
     if (existing && existing.suggest && typeof existing.suggest === 'object') { // drop suggestions for details now filled in
       const sg = {}; for (const k of ['from', 'docDate', 'ref', 'caseName']) if (existing.suggest[k] && !e[k]) sg[k] = String(existing.suggest[k]).slice(0, 200);
+      if (existing.suggest.assetId && !e.assetIds.length) { sg.assetId = String(existing.suggest.assetId).slice(0, 80); sg.assetName = String(existing.suggest.assetName || '').slice(0, 200); sg.assetWhy = String(existing.suggest.assetWhy || '').slice(0, 200); }
+      if (existing.suggest.expires && !e.expires) { sg.expires = cleanDate(existing.suggest.expires); sg.expWhy = String(existing.suggest.expWhy || '').slice(0, 300); }
       if (existing.suggest.actBy && !e.actBy && !e.sent) { sg.actBy = cleanDate(existing.suggest.actBy); sg.actWhy = String(existing.suggest.actWhy || '').slice(0, 600); if (existing.suggest.actWorking) sg.actWorking = true; }
       if (sg.caseName && existing.suggest.caseWhy) sg.caseWhy = String(existing.suggest.caseWhy).slice(0, 200);
       if (Object.keys(sg).length) e.suggest = sg;
@@ -753,24 +757,50 @@ class Store {
   }
   /** For a document missing its sender, date or reference, suggest them from its words (never overwrites). */
   _suggestDetails(e, today = todayIso(), byRef) {
-    if (e.kind !== 'document') return;
     const LI = require('./letterinfo'), text = Object.values(e.text || {}).join('\n\n');
     const out = {};
-    if (!e.suggestDone) {
+    if (!e.suggestDone && e.kind === 'document') {
       const want = ['from', 'docDate', 'ref'].filter(k => !e[k]);
       if (want.length && text.trim()) { const sug = LI.suggest(text); for (const k of want) if (sug[k]) out[k] = sug[k]; }
     }
     if (!e.sugMoreDone) {
       // the date to reply or act by, read from the words: only for letters you received, and only if it's still to come
-      if (!e.actBy && !e.sent && !e.call && text.trim()) {
+      if (e.kind === 'document' && !e.actBy && !e.sent && !e.call && text.trim()) {
         const base = e.docDate || out.docDate || e.textDate || '';
         const dl = LI.findDeadline(text, base);
         if (dl && dl.date >= today) { out.actBy = dl.date; out.actWhy = dl.why.slice(0, 600); if (dl.working) out.actWorking = true; }
       }
+      // the date it runs out ("Date of expiry", "Valid until"…), for documents and files alike
+      if (!e.expires && !e.sent && text.trim()) { const x = LI.findExpiry(text); if (x && x.date >= addDaysIso(today, -60)) { out.expires = x.date; out.expWhy = x.why; } }
+      // a receipt, order or invoice for something you own, not linked to it yet
+      if (!(e.assetIds || []).length && text.trim()) { const m = this._receiptItem(e, text); if (m) { out.assetId = m.id; out.assetName = m.name; out.assetWhy = m.why; } }
       // a case it seems to belong to: the same reference as letters already in a case
-      if (!e.caseName) { const c = this._caseByRef(e, out.ref, text, byRef || this._caseRefs()); if (c) { out.caseName = c.name; out.caseWhy = c.why; } }
+      if (e.kind === 'document' && !e.caseName) { const c = this._caseByRef(e, out.ref, text, byRef || this._caseRefs()); if (c) { out.caseName = c.name; out.caseWhy = c.why; } }
     }
     if (Object.keys(out).length) e.suggest = out; else delete e.suggest;
+  }
+  /** For a receipt, order confirmation or invoice: the item it's for (its serial number or barcode in the words, else all the words of its name). */
+  _receiptItem(e, text) {
+    const head = [e.title, e.folder, e.docType, (e.tags || []).join(' ')].join(' ');
+    const RECEIPT = /\b(receipts?|invoices?|tax invoice|order (?:number|confirmation|summary|details)|your order|order no|proof of purchase|purchase|bought|sub-?total|total paid|amount paid|vat (?:no|reg|number)|qty|quantity)\b/i;
+    if (!RECEIPT.test(head) && !RECEIPT.test(text.slice(0, 20000))) return null;
+    const flat = text.toLowerCase(), squash = flat.replace(/[^a-z0-9]/g, '');
+    const STOP = new Set(['the', 'and', 'for', 'with', 'set', 'kit', 'new', 'old', 'my', 'pro', 'plus', 'max', 'mini', 'black', 'white', 'grey', 'gray', 'silver', 'blue', 'red', 'green', 'small', 'large', 'big']);
+    let best = null;
+    for (const a of this.allAssets()) {
+      if (GONE.includes(a.status)) continue;
+      for (const k of ['serial', 'barcode']) { const v = String(a[k] || '').toLowerCase().replace(/[^a-z0-9]/g, ''); if (v.length >= 6 && squash.includes(v)) return { id: a.id, name: a.name, why: `its ${k === 'barcode' ? 'barcode' : 'serial number'} (${a[k]}) is in it` }; }
+      const model = String(a.model || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (model.length >= 5 && /\d/.test(model) && /[a-z]/.test(model) && squash.includes(model)) { const sc = 1000 + model.length; if (!best || sc > best.score) best = { id: a.id, name: a.name, why: `its model (${a.model}) is in it`, score: sc }; else if (sc === best.score) best.tie = true; continue; }
+      const words = String(a.name || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !STOP.has(w));
+      if (words.length < 2 && !(words.length === 1 && words[0].length >= 6 && /\d/.test(words[0]))) continue; // one plain word (say "Drill") would match too much
+      // whole words, except model-like ones ("dhp484" matches "DHP484Z")
+      if (!words.every(w => new RegExp('\\b' + w + (/\d/.test(w) ? '' : '\\b')).test(flat))) continue;
+      const score = words.join('').length;
+      if (!best || score > best.score) best = { id: a.id, name: a.name, why: `it mentions ${words.join(', ')}`, score };
+      else if (score === best.score) best.tie = true;
+    }
+    return best && !best.tie ? best : null;
   }
   /** The case whose letters have the same reference as this one (its own, the one read from it, or one in its words). */
   _caseRefs() { // reference (letters and numbers only) → the cases whose letters have it
@@ -801,7 +831,7 @@ class Store {
   refreshSuggestionsPart(today = todayIso(), from = 0, count = 40, byRef) {
     const all = this._libAll(); byRef = byRef || this._caseRefs();
     let n = 0;
-    for (const e of all.slice(from, from + count)) { if (e.kind !== 'document' || e.sugMoreDone) continue; const before = JSON.stringify(e.suggest || null); this._suggestDetails(e, today, byRef); if (JSON.stringify(e.suggest || null) !== before) n++; }
+    for (const e of all.slice(from, from + count)) { if (e.sugMoreDone) continue; const before = JSON.stringify(e.suggest || null); this._suggestDetails(e, today, byRef); if (JSON.stringify(e.suggest || null) !== before) n++; }
     return { changed: n, next: from + count < all.length ? from + count : -1 }; // saved by the caller when done
   }
   /** Use the suggested details (use = true), or dismiss them. */
@@ -809,8 +839,9 @@ class Store {
     const { e } = this._libFind(id);
     const pick = Array.isArray(keys) ? new Set(keys) : null; // null = all of them
     if (use && e.suggest) for (const [k, v] of Object.entries(e.suggest)) {
-      if (['actWhy', 'actWorking', 'caseWhy'].includes(k) || (pick && !pick.has(k)) || e[k]) continue;
-      e[k] = k === 'docDate' || k === 'actBy' ? cleanDate(v) : cleanString(v, k === 'caseName' ? 120 : 200);
+      if (k === 'assetId') { if ((!pick || pick.has('assetId')) && this.getAsset(v) && !e.assetIds.includes(v)) e.assetIds.push(v); continue; }
+      if (['actWhy', 'actWorking', 'caseWhy', 'expWhy', 'assetName', 'assetWhy'].includes(k) || (pick && !pick.has(k)) || e[k]) continue;
+      e[k] = k === 'docDate' || k === 'actBy' || k === 'expires' ? cleanDate(v) : cleanString(v, k === 'caseName' ? 120 : 200);
     }
     delete e.suggest; e.suggestDone = true; e.sugMoreDone = true; e.updatedAt = nowIso();
     this.save();
@@ -1679,6 +1710,21 @@ class Store {
     return path.join(this.attachDir, assetId);
   }
 
+  /** What takes up space: totals by kind and the biggest files, each with what it belongs to (to open it and decide). */
+  storageReport(limit = 30) {
+    const size = (id, file) => { try { return fs.statSync(this.attachmentPath(id, file)).size; } catch (_) { return 0; } };
+    const files = [], tot = { photos: 0, itemFiles: 0, documents: 0, data: 0, places: 0, backups: 0 };
+    for (const a of this.allAssets()) {
+      for (const p of a.photos || []) { const b = size(a.id, p.file); tot.photos += b; files.push({ bytes: b, name: p.name || p.file, what: 'Photo', owner: a.name, open: { item: a.id } }); }
+      for (const r of a.documents || []) { const b = size(a.id, r.file); tot.itemFiles += b; files.push({ bytes: b, name: r.name || r.file, what: 'Receipt or manual', owner: a.name, open: { item: a.id } }); }
+    }
+    for (const e of this._libAll()) for (const f of e.files || []) { const b = size(e.id, f.file); tot[e.kind === 'data' ? 'data' : 'documents'] += b; files.push({ bytes: b, name: f.name || f.file, what: e.kind === 'data' ? 'Data' : 'Document', owner: e.title, open: { lib: e.id } }); }
+    for (const [place, pe] of Object.entries(this.data.places || {})) for (const f of pe.files || []) { const b = size(pe.id, f.file); tot.places += b; files.push({ bytes: b, name: f.name || f.file, what: f.kind === 'video' ? 'Video of a place' : 'Photo of a place', owner: place, open: { place } }); }
+    try { for (const f of fs.readdirSync(this.backupDir)) { try { tot.backups += fs.statSync(path.join(this.backupDir, f)).size; } catch (_) {} } } catch (_) {}
+    files.sort((x, y) => y.bytes - x.bytes);
+    const total = Object.values(tot).reduce((t, n) => t + n, 0);
+    return { total, byKind: tot, count: files.length, biggest: files.slice(0, limit) };
+  }
   attachmentPath(assetId, file) {
     const dir = this._assetDir(assetId);
     const p = path.resolve(dir, path.basename(file));
@@ -2050,6 +2096,11 @@ class Store {
       if (!e.sent || !e.expectBy || e.replyDone || this._replyTo(e, libAll)) continue;
       const n = diff(e.expectBy);
       if (n <= days) out.push({ libraryId: e.id, libraryKind: e.kind, assetName: e.title + (e.from ? ` (to ${e.from})` : ''), kind: n < 0 ? 'No reply yet' : 'Reply expected', date: e.expectBy, daysLeft: n });
+    }
+    for (const e of libAll) { // things that run out: a renewal takes time, so at least 60 days' warning
+      if (!e.expires || e.renewed) continue;
+      const n = diff(e.expires);
+      if (n <= Math.max(days, 60) && n >= -60) out.push({ libraryId: e.id, libraryKind: e.kind, assetName: e.title + (e.from ? ` (${e.from})` : ''), kind: n < 0 ? 'Expired' : 'Expires', date: e.expires, daysLeft: n });
     }
     for (const e of libAll) {
       if (!e.actBy || e.actDone) continue;

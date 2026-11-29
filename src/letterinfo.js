@@ -113,4 +113,20 @@ function findDeadline(text, base) {
   }
   return null;
 }
-module.exports = { suggest, findDeadline };
+// ---------- the date something runs out: passports, licences, MOT certificates, cards, policies ----------
+const EXPIRY = /\b(date of expiry|expiry date|expiry|expires(?: on)?|expiration date|valid until|valid to|valid till|valid thru|good until|cover ends|insurance ends|period of insurance ends|end date|renewal date|date of renewal|mot (?:runs out|expires)|expiry of (?:this|the) (?:certificate|licence|card|passport))\b/i;
+// UK passports print "12 MAR /MARS 30": English and French month, two-figure year
+const bilingual = (l) => String(l).replace(/\b(\d{1,2})\s+([A-Z]{3,4})\s*\/\s*[A-ZÉÛ]{3,}\.?\s+(\d{2}|\d{4})\b/i, (m, d, mo, y) => `${d} ${mo} ${y.length === 2 ? '20' + y : y}`);
+function findExpiry(text) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(EXPIRY); if (!m) continue;
+    // the date after the words on the same line, else on the next line (passports and licences print the label above the value)
+    const after = lines[i].slice(m.index + m[0].length);
+    let d = dateIn(after) || dateIn(bilingual(after));
+    if (!d && lines[i + 1]) d = dateIn(lines[i + 1]) || dateIn(bilingual(lines[i + 1]));
+    if (d) return { date: d, why: (lines[i] + (dateIn(after) ? '' : ' ' + (lines[i + 1] || ''))).slice(0, 200) };
+  }
+  return null;
+}
+module.exports = { suggest, findDeadline, findExpiry };

@@ -57,6 +57,44 @@ function categorise(desc, rules) {
   return r ? r.categoryId : '';
 }
 /** A sensible rule from a transaction description: the payee part, without masked numbers or dates. */
+// services that do the same job: paying for two of them may be one too many
+const SAME_JOB = [
+  ['TV and film streaming', /\b(netflix|disney\s*\+?|disney plus|prime video|amazon prime|now tv|nowtv|apple tv|paramount|britbox|discovery\+|discovery plus|itvx premium|dazn|tnt sports)\b/i],
+  ['music streaming', /\b(spotify|apple music|youtube music|youtube premium|amazon music|deezer|tidal)\b/i],
+  ['cloud storage', /\b(icloud|google one|google storage|dropbox|onedrive|microsoft 365|office 365)\b/i],
+  ['breakdown cover', /\b(rac|aa membership|the aa\b|green flag|start rescue)\b/i],
+  ['phone or gadget insurance', /\b(gadget cover|phone insurance|protect your bubble|insurance2go|loveit coverit|so-sure)\b/i]
+];
+/**
+ * Possibly paying twice for the same thing: two regular payments to the same place, the same subscription from two
+ * accounts, or two services that do the same job (two music services). These are things to check, not mistakes.
+ */
+function payingTwice(b, today) {
+  const out = [], live = (b.regular || []).filter(r => r.kind !== 'income' && !r.cancelled && (!r.ends || r.ends >= today));
+  const yearly = (r) => Math.round((r.amount || 0) * (PER_YEAR[r.every || 'month'] || 12));
+  const key = (r) => ruleText(r.match || r.name).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length >= 3)[0] || '';
+  // 1. two regular payments to the same place
+  const byKey = {};
+  for (const r of live) { const k = key(r); if (k) (byKey[k] = byKey[k] || []).push(r); }
+  for (const list of Object.values(byKey)) if (list.length > 1) out.push({ kind: 'same', title: `${list.length} regular payments to ${list[0].name.split(' ')[0]}`, names: list.map(r => r.name), ids: list.map(r => r.id), perYear: list.slice(1).reduce((t, r) => t + yearly(r), 0) });
+  // 2. the same subscription paid from two accounts in the last 2 months
+  const recent = (b.transactions || []).filter(t => t.amount < 0 && t.date >= addDays(today, -62) && t.date <= today);
+  const acc = {};
+  for (const t of recent) { const k = ruleText(t.description).toLowerCase(); if (!k || !t.account) continue; ((acc[k] = acc[k] || { name: ruleText(t.description), accounts: {} }).accounts[t.account] = -t.amount); }
+  for (const g of Object.values(acc)) {
+    const accs = Object.keys(g.accounts); if (accs.length < 2) continue;
+    if (!SAME_JOB.some(([, re]) => re.test(g.name)) && !live.some(r => r.subscription && key(r) && g.name.toLowerCase().includes(key(r)))) continue; // only for subscriptions
+    out.push({ kind: 'accounts', title: `${g.name} from ${accs.length} accounts`, names: accs, amounts: accs.map(a => g.accounts[a]), perYear: Math.min(...Object.values(g.accounts)) * 12 });
+  }
+  // 3. services that do the same job, from your regular payments (or, with none set up, the last 2 months' payments)
+  const names = live.length ? live.map(r => ({ name: r.name, text: r.name + ' ' + (r.match || ''), yearly: yearly(r) })) : Object.values(acc).map(g => ({ name: g.name, text: g.name, yearly: Math.min(...Object.values(g.accounts)) * 12 }));
+  for (const [job, re] of SAME_JOB) {
+    const hits = names.filter(n => re.test(n.text));
+    const firms = new Set(hits.map(n => (n.text.match(re) || [''])[0].toLowerCase().replace(/\s+/g, ' ')));
+    if (hits.length > 1 && firms.size > 1) out.push({ kind: 'job', title: `${hits.length} ${job} services`, names: hits.map(n => n.name), perYear: Math.min(...hits.map(n => n.yearly)) });
+  }
+  return out;
+}
 function ruleText(desc) {
   const first = String(desc || '').split(' — ')[0];
   return first.replace(/••••\d{4}/g, '').replace(/\b\d[\d/.:-]*\b/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -406,7 +444,8 @@ function checkup(b, today, { periods, months, nowKey }) {
   const txs = b.transactions || [];
   const from90 = addDays(today, -90);
   const recent = txs.filter(t => t.date >= from90 && t.date < today);
-  const out = { fees: [], small: [], rising: [], doubles: [], bills: [], leftover: null, potential: 0, days: 0 };
+  const out = { fees: [], small: [], rising: [], doubles: [], bills: [], twice: [], leftover: null, potential: 0, days: 0 };
+  out.twice = payingTwice(b, today);
   if (!txs.length) return out;
   const firstDate = txs.reduce((m, t) => t.date < m ? t.date : m, '9999');
   out.days = Math.min(90, Math.round((Date.parse(today) - Date.parse(firstDate > from90 ? firstDate : from90)) / 864e5));
@@ -462,4 +501,4 @@ function checkup(b, today, { periods, months, nowKey }) {
 
 const pounds = (p) => (p < 0 ? '-' : '') + '£' + (Math.abs(p) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-module.exports = { checkup, debtPlan, unusual, netWorth, flexPlan, flexSpent, PER_YEAR, parts, inPeriod, period, periodOf, periodStart, nextKey, carried, accountBalances, forecast, dailySpend, findRegular, sinking, addDays, goalStatus, plan, DEFAULT_CATEGORIES, EVERY, step, occurrences, monthly, categorise, ruleText, matchesRegular, monthSummary, priceChange, pounds };
+module.exports = { payingTwice, checkup, debtPlan, unusual, netWorth, flexPlan, flexSpent, PER_YEAR, parts, inPeriod, period, periodOf, periodStart, nextKey, carried, accountBalances, forecast, dailySpend, findRegular, sinking, addDays, goalStatus, plan, DEFAULT_CATEGORIES, EVERY, step, occurrences, monthly, categorise, ruleText, matchesRegular, monthSummary, priceChange, pounds };
