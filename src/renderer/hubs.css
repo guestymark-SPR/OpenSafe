@@ -151,3 +151,8 @@ table.chron .pill{margin-top:4px;white-space:normal}
 .chipbtn:hover{border-color:var(--page)}
 .chipbtn svg{width:14px;height:14px;color:var(--muted);flex:none}
 .chipbtn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* 2.38.1: tick boxes in row lists (Add documents to this case…) keep their size; the words fill the row */
+.rowi input[type=checkbox],.rowi input[type=radio]{width:18px;height:18px;min-height:0;flex:none;margin:0;padding:0;box-shadow:none;cursor:pointer}
+.rowi.cprow{display:flex;align-items:center;gap:12px;cursor:pointer;text-align:left}
+.rowi.cprow > span{flex:1;min-width:0}
