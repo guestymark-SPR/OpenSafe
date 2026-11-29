@@ -137,7 +137,7 @@ function contentsHtml(title, rows, total, { prepared }) {
  * @param viewer    ./viewer (to turn emails, Word and Excel files into pages)
  * @returns { bytes, pages, documents, skipped: string[] }
  */
-async function buildBundle({ entries, readFile, renderHtml, viewer, title = 'Bundle', order = 'oldest', contents = true, numbers = true, now = new Date(), marks = false, redact: hide = null, ocrWords = null, progress = () => {} }) {
+async function buildBundle({ entries, readFile, renderHtml, viewer, title = 'Bundle', order = 'oldest', contents = true, numbers = true, now = new Date(), marks = false, redact: hide = null, ocrWords = null, progress = () => {}, frontHtml = '' }) {
   if (!entries || !entries.length) throw new Error('Choose at least one document.');
   const list = orderEntries(entries, order);
   const body = await PDFDocument.create();
@@ -204,12 +204,16 @@ async function buildBundle({ entries, readFile, renderHtml, viewer, title = 'Bun
 
   const out = await PDFDocument.create();
   let front = 0;
+  // pages that go after the contents page and before the documents (a case's summary and chronology)
+  let frontPdf = null;
+  if (frontHtml) { try { frontPdf = await PDFDocument.load(await renderHtml(frontHtml)); } catch (err) { skipped.push(`The summary and chronology (${err.message || 'couldn\'t be made'})`); } }
+  const extra = frontPdf ? frontPdf.getPageCount() : 0;
   if (contents) {
     const prepared = now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
     // The contents page count changes the page numbers it lists, so draw it until it settles.
     let pdf = null;
     for (let tries = 0, guess = 1; tries < 4; tries++) {
-      const shifted = rows.map(r => Object.assign({}, r, { start: r.start + guess }));
+      const shifted = rows.map(r => Object.assign({}, r, { start: r.start + guess + extra }));
       pdf = await PDFDocument.load(await renderHtml(contentsHtml(title, shifted, body2.getPageCount() + guess, { prepared })));
       if (pdf.getPageCount() === guess) break;
       guess = pdf.getPageCount();
@@ -217,6 +221,7 @@ async function buildBundle({ entries, readFile, renderHtml, viewer, title = 'Bun
     const cp = await out.copyPages(pdf, pdf.getPageIndices());
     cp.forEach(p => out.addPage(p)); front = cp.length;
   }
+  if (frontPdf) { const fp = await out.copyPages(frontPdf, frontPdf.getPageIndices()); fp.forEach(p => out.addPage(p)); front += fp.length; }
   const bp = await out.copyPages(body2, body2.getPageIndices());
   bp.forEach(p => out.addPage(p));
   if (numbers) await stampNumbers(out, winAnsi(title.replace(/█+/g, '[hidden]')).slice(0, 60));

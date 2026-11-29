@@ -285,6 +285,7 @@
         <label class="f s3">Order<select name="order"><option value="oldest">By the date on each one, oldest first</option><option value="newest">By the date on each one, newest first</option></select></label>
         <label class="switch s3" style="font-weight:500;display:flex;gap:10px"><input type="checkbox" name="contents" checked> Contents page at the front (date, who from, title, reference, page numbers)</label>
         <label class="switch s3" style="font-weight:500;display:flex;gap:10px"><input type="checkbox" name="numbers" checked> Page numbers on every page (“Page 3 of 40”)</label>
+        ${state.view === 'case' && title ? `<label class="switch s3" style="font-weight:500;display:flex;gap:10px"><input type="checkbox" name="caseSummary" checked> The case's summary and chronology after the contents page, with document numbers</label>` : ''}
         ${entries.some(e => (e.marks || []).length) ? `<label class="switch s3" style="font-weight:500;display:flex;gap:10px"><input type="checkbox" name="marks"> Show my highlights, with my notes listed on the contents page</label>` : ''}
         <details class="s3 hidebox" ${lsGet('redactOn', false) ? 'open' : ''}><summary><b>Hide private details</b> <span class="faint">(optional)</span></summary>
           <p class="faint small" style="margin:6px 0">Blacks out what you choose on every page of this PDF. Your own copies aren't changed. Pages become pictures, so the PDF is bigger and its text can't be copied.</p>
@@ -297,6 +298,7 @@
     $('#bundleForm').onsubmit = async (ev) => {
       ev.preventDefault();
       const f = ev.target, el = f.elements, opts = { title: el.title.value, order: el.order.value, contents: el.contents.checked, numbers: el.numbers.checked };
+      if (el.caseSummary && el.caseSummary.checked) { opts.caseSummary = true; opts.caseName = state.caseName; }
       if (el.marks) opts.marks = el.marks.checked;
       const kinds = ['ni', 'bank', 'card', 'phone', 'email'].filter(k => el['hide_' + k].checked);
       const words = el.hideWords.value.split(/\n+/).map(w => w.trim()).filter(Boolean);
@@ -665,7 +667,8 @@
     const head = `<div class="head"><h1>${L.title}</h1><span class="sub">${all.length} ${all.length === 1 ? L.one : L.many}</span><span class="spacer"></span>
       ${binN ? `<button class="btn" data-action="libBin" data-kind="${kind}">${icon('trash')}Deleted (${binN})</button>` : ''}
       <button class="btn" data-action="libAddFolder" data-kind="${kind}" title="Add every file in a folder (and the folders inside it), each as its own ${kind === 'data' ? 'entry' : 'document'}">${icon('folder')}Add a folder…</button>
-      ${kind === 'document' ? `<button class="btn" data-action="libCallNew">${icon('phone')}Log a phone call…</button>` : ''}
+      <button class="btn" data-action="libAsk" title="Find what your letters and notes say about something">${icon('search')}Ask your paperwork…</button>
+      ${kind === 'document' ? `<button class="btn" data-action="libCaseNew">${icon('folder')}New case…</button><button class="btn" data-action="libCallNew">${icon('phone')}Log a phone call…</button>` : ''}
       <button class="btn primary" data-action="libAdd" data-kind="${kind}">${icon('plus')}${L.add}</button></div>`;
     const intro = kind === 'document'
       ? `<p class="lead">Keep an electronic copy of important letters and papers: bills, bank and pension letters, medical and legal letters, certificates. OpenSafe reads the words in them so you can search, and you can set a "reply by" date to get a reminder.</p>`
@@ -710,8 +713,8 @@
   }
   function casesHtml() {
     const cs = state.snap.data.libCases || [];
-    return `<div class="casegrid">${cs.map(c => `<div class="card casecard" data-action="libCaseOpen" data-case="${esc(c.name)}" tabindex="0">
-      <div class="ch"><b>${esc(c.name)}</b><span class="pill">${c.count} letter${c.count === 1 ? '' : 's'}</span></div>
+    return `<div class="casegrid"><div class="card casecard casenew" data-action="libCaseNew" tabindex="0">${icon('plus')}<b>New case…</b><span class="meta">Start a case before any letters arrive, and say what you want from it</span></div>${cs.map(c => `<div class="card casecard" data-action="libCaseOpen" data-case="${esc(c.name)}" tabindex="0">
+      <div class="ch"><b>${esc(c.name)}</b><span class="pill">${c.count} ${c.count === 1 ? 'entry' : 'entries'}</span></div>${c.aim ? `<div class="meta">Aim: ${esc(c.aim.length > 90 ? c.aim.slice(0, 89) + '…' : c.aim)}</div>` : ''}
       <div class="meta">${esc(c.froms.slice(0, 3).join(', '))}${c.froms.length > 3 ? '…' : ''}</div>
       ${c.refs.length ? `<div class="meta">Ref ${esc(c.refs.slice(0, 2).join(', '))}${c.refs.length > 2 ? '…' : ''}</div>` : ''}
       <div class="meta">${c.first ? ukDate(c.first) : ''}${c.last && c.last !== c.first ? ' – ' + ukDate(c.last) : ''}</div>
@@ -1726,6 +1729,72 @@
     if (e.textDate) return `${ukDate(e.textDate)} <span class="faint" title="The date written on it, read by OpenSafe. Edit it to enter the date yourself.">(read from it)</span>`;
     return `<span class="faint" title="No date found on it: this is the day it was added. Edit it to enter the date on it.">Added ${ukDate(e.createdAt)}</span>`;
   }
+  // ---------- a case's summary and chronology (src/casebook.js: facts from what's recorded, nothing made up) ----------
+  function caseSum(name) {
+    state.caseSums = state.caseSums || {};
+    const k = name.toLowerCase(), have = state.caseSums[k];
+    if (!have || Date.now() - have.at > 3000) keep.caseSummary(name).then(sm => { state.caseSums[k] = { sm, at: Date.now() }; if (state.view === 'case' && (state.caseName || '').toLowerCase() === k) render(); }).catch(() => {});
+    return have ? have.sm : null;
+  }
+  function caseSummaryHtml(name) {
+    const sm = caseSum(name);
+    if (!sm) return '<div class="card casesum"><span class="muted">Working out the summary…</span></div>';
+    const open = state.sumOpen !== false;
+    return `<div class="card casesum"><div class="ch"><h2>${icon('file')}Summary</h2><span class="spacer"></span><button class="btn small ghost" data-action="caseSumToggle">${open ? 'Hide' : 'Show'}</button></div>
+      ${open ? `${sm.paras.map(p => `<p>${esc(p)}</p>`).join('')}
+        ${sm.missed.length ? `<div class="sumlist"><b class="bad">Their missed deadlines</b>${sm.missed.map(m => `<a href="#" ${m.id ? `data-action="libOpen" data-lib="${esc(m.id)}"` : ''}>${esc(m.title)}: ${esc(m.text)}</a>`).join('')}</div>` : ''}
+        ${sm.yourMissed.length ? `<div class="sumlist"><b class="warn">Yours, not marked done</b>${sm.yourMissed.map(m => `<a href="#" data-action="libOpen" data-lib="${esc(m.id)}">${esc(m.title)}: ${esc(m.text)}</a>`).join('')}</div>` : ''}
+        ${!sm.aim ? '<p class="faint small" style="margin:6px 0 0"><a href="#" data-action="libCaseEdit">Add what you want from this case</a>: it goes at the top of the summary.</p>' : ''}
+        <p class="faint small" style="margin:6px 0 0">Worked out from the dates, letters, calls and replies recorded here: nothing is guessed. Dates marked (read from it) in the timeline come from the letters' own words.</p>` : ''}</div>`;
+  }
+  function caseChronHtml(name) {
+    const sm = caseSum(name);
+    if (!sm) return '';
+    const kinds = { received: ['Received', 'download'], sent: ['Sent', 'upload'], call: ['Phone call', 'phone'], complaint: ['Complaint', 'alert'] };
+    return `<div class="card" style="padding:0"><table class="list chron"><thead><tr><th style="width:110px">Date</th><th style="width:230px">What</th><th style="width:170px">Who</th><th>Details</th></tr></thead><tbody>
+      ${sm.rows.map(r => `<tr ${r.id ? `data-action="libOpen" data-lib="${esc(r.id)}"` : ''}><td class="nowrap">${ukDate(r.date)}${r.time ? `<div class="meta">${esc(r.time)}</div>` : ''}</td>
+        <td>${icon(kinds[r.kind][1])}<b>${kinds[r.kind][0]}</b><div>${esc(r.title)}</div>${r.ref ? `<div class="meta">Ref ${esc(r.ref)}</div>` : ''}</td><td class="meta">${esc(r.who || '')}</td>
+        <td>${r.text ? `<div>${esc(r.text)}</div>` : ''}${r.flags.map(f => `<div><span class="pill ${f.kind === 'missed' ? 'bad' : f.kind === 'late' ? 'warn' : f.kind === 'waiting' ? '' : 'good'}">${esc(f.text)}</span></div>`).join('')}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nothing yet.</td></tr>'}</tbody></table></div>`;
+  }
+  function caseForm(name) {
+    const c = (state.snap.data.libCases || []).find(x => x.name.toLowerCase() === String(name || '').toLowerCase());
+    const meta = (state.snap.data.caseList || []).find(x => x.name.toLowerCase() === String(name || '').toLowerCase()) || {};
+    openModal(`<form class="dialog" id="caseForm"><div class="dh"><h2>${name ? 'Edit case' : 'New case'}</h2></div><div class="db">
+      <label class="f s3">Name<input name="name" maxlength="120" required value="${esc(name || '')}" placeholder="e.g. CMS recalculation"></label>
+      <label class="f s3">What you want from it (optional)<textarea name="aim" rows="3" maxlength="2000" placeholder="e.g. CMS to work out my maintenance from my pension and EDP, not my old Army salary, and refund what I've overpaid">${esc(meta.aim || (c && c.aim) || '')}</textarea><span class="faint small">Shown at the top of the case's summary and in its PDF</span></label>
+      <label class="f s3">Notes (optional)<textarea name="notes" rows="3" maxlength="5000">${esc(meta.notes || '')}</textarea></label></div>
+      <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">${name ? 'Save' : 'Make the case'}</button></div></form>`);
+    $('#caseForm').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const v = Object.fromEntries(new FormData(ev.target).entries()); if (name) v.was = name;
+      const ok = await run(() => keep.caseSave(v), name ? '✓ Saved' : '✓ Case made');
+      if (ok) { closeModal(); state.caseSums = {}; await refresh(); go('case', { caseName: ok.name }); }
+    };
+  }
+  // ---------- Ask your paperwork: the passages that answer a question, quoted ----------
+  function askDialog(caseName = '') {
+    const cases = (state.snap.data.libCases || []).map(c => c.name);
+    openModal(`<form class="dialog wide" id="askForm"><div class="dh"><h2>${icon('search')}Ask your paperwork</h2></div><div class="db" style="display:block">
+      <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><label class="f" style="flex:1;min-width:300px">Your question<input name="q" maxlength="300" autocomplete="off" placeholder="e.g. what did CMS say about my pension?" value="${esc(state.askQ || '')}"></label>
+        <label class="f" style="width:240px">Look in<select name="c"><option value="">All documents and files</option>${cases.map(c => opt(c, c, caseName)).join('')}</select></label>
+        <button class="btn primary" type="submit">${icon('search')}Find</button></div>
+      <p class="faint small" style="margin:8px 0">It finds the passages in your letters, files, call notes and highlights that best match your question, and quotes them with where they're from. It doesn't write an answer, so read the quotes, and open the letter for the full picture.</p>
+      <div id="askOut"></div></div><div class="df"><button class="btn" type="button" data-action="close">Close</button></div></form>`);
+    const f = $('#askForm');
+    f.elements.q.focus();
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const q = f.elements.q.value.trim(); state.askQ = q;
+      if (!q) return;
+      const r = await run(() => keep.askPaperwork(q, f.elements.c.value));
+      if (!r) return;
+      const mark = (t) => { let h = esc(t); for (const w of r.terms.concat(r.results.length ? r.results[0].hits : [])) { if (w.length < 3) continue; h = h.replace(new RegExp(`\\b(${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\w*)`, 'gi'), '<mark>$1</mark>'); } return h; };
+      $('#askOut').innerHTML = r.results.length ? r.results.map(x => `<div class="card askhit"><div class="meta">${esc([x.from, ukDate(x.date), x.caseName, x.where].filter(Boolean).join(' · '))}</div>
+          <div><b>${esc(x.title)}</b></div><blockquote>${mark(x.passage)}</blockquote><button type="button" class="btn small" data-action="dupOpen" data-lib="${esc(x.id)}">Open</button></div>`).join('')
+        : `<div class="card empty">Nothing found for "${esc(q)}". Try other words (for example "pension" or "income"), or check the letters have been read: search only works on the words OpenSafe found in them.</div>`;
+    };
+    if (state.askQ) f.requestSubmit();
+  }
   function viewCase() {
     const name = state.caseName || '';
     const list = libEntries('document').concat(libEntries('data')).filter(e => (e.caseName || '').toLowerCase() === name.toLowerCase())
@@ -1733,12 +1802,17 @@
     const c = (state.snap.data.libCases || []).find(x => x.name.toLowerCase() === name.toLowerCase());
     const ids = JSON.stringify(list.map(e => e.id));
     let lastYear = '';
-    return `<div class="head"><a href="#" data-nav="docs" class="back">${icon('back')}Documents</a><h1>${esc(name)}</h1><span class="sub">${list.length} letter${list.length === 1 ? '' : 's'}${c && c.refs.length ? ' · Ref ' + esc(c.refs.join(', ')) : ''}</span><span class="spacer"></span>
+    return `<div class="head"><a href="#" data-nav="docs" class="back">${icon('back')}Documents</a><h1>${esc(name)}</h1><span class="sub">${(n => `${n} letter${n === 1 ? '' : 's'}`)(list.filter(x => !x.call).length)}${list.some(x => x.call) ? ` · ${list.filter(x => x.call).length} call${list.filter(x => x.call).length === 1 ? '' : 's'}` : ''}${c && c.refs.length ? ' · Ref ' + esc(c.refs.join(', ')) : ''}</span><span class="spacer"></span>
         <button class="btn" data-action="libBundle" data-ids="${esc(ids)}">${icon('printer')}Bundle PDF of the case…</button>
-        ${dd('More', [{ label: 'Start a complaint…', action: 'libComplaintNew', icon: 'alert' }, { label: 'Subject access request…', action: 'libSarNew', icon: 'mail' }, { label: 'Draft a statement…', action: 'libStatementNew', icon: 'file' }, { label: 'Write a letter in this case…', action: 'libLetterNew', icon: 'edit' }, { label: 'Log a phone call…', action: 'libCallNew', icon: 'phone' }, { label: 'Add documents to this case…', action: 'libCaseAdd', icon: 'plus' }, '-', { label: 'Rename case…', action: 'libCaseRename', icon: 'edit' }])}</div>
+        <button class="btn" data-action="libAsk" data-case="${esc(name)}">${icon('search')}Ask about this case…</button>
+        <button class="btn" data-action="libCasePdf">${icon('printer')}Summary & chronology PDF…</button>
+        ${dd('More', [{ label: 'Edit case: name, aim and notes…', action: 'libCaseEdit', icon: 'edit' }, '-', { label: 'Start a complaint…', action: 'libComplaintNew', icon: 'alert' }, { label: 'Subject access request…', action: 'libSarNew', icon: 'mail' }, { label: 'Draft a statement…', action: 'libStatementNew', icon: 'file' }, { label: 'Write a letter in this case…', action: 'libLetterNew', icon: 'edit' }, { label: 'Log a phone call…', action: 'libCallNew', icon: 'phone' }, { label: 'Add documents to this case…', action: 'libCaseAdd', icon: 'plus' }, '-', { label: 'Rename case…', action: 'libCaseEdit', icon: 'edit' }, { label: 'Delete case…', action: 'libCaseDelete', icon: 'trash', danger: true }])}</div>
+      ${caseSummaryHtml(name)}
+      <div class="seg casetabs" role="tablist"><button class="${state.caseTab !== 'chron' ? 'on' : ''}" data-action="caseTab" data-v="time">${icon('calendar')}Timeline</button><button class="${state.caseTab === 'chron' ? 'on' : ''}" data-action="caseTab" data-v="chron">${icon('sheet')}Chronology</button></div>
+      ${state.caseTab === 'chron' ? caseChronHtml(name) : ''}
       ${complaintsHtml(name)}
       ${caseMoneyHtml(name)}
-      ${!list.length ? '<div class="card empty">No letters in this case yet.</div>' : `<div class="timeline">${list.map(e => {
+      ${state.caseTab === 'chron' ? '' : !list.length ? '<div class="card empty">Nothing in this case yet. Add letters with <b>More → Add documents to this case…</b>, log a call, or write a letter in it.</div>' : `<div class="timeline">${list.map(e => {
         const d = onDate(e), y = d.slice(0, 4);
         const yr = y !== lastYear ? `<div class="tyear">${esc(y)}</div>` : ''; lastYear = y;
         return `${yr}<div class="titem ${e.call ? 'call' : e.sent ? 'sent' : 'recv'}" data-action="libOpen" data-lib="${esc(e.id)}">
@@ -2066,6 +2140,11 @@
       case 'libCaseOpen': go('case', { caseName: act.dataset.case }); return true;
       case 'libSortUndo': if (e) { const ok = await run(() => keep.libSortUndo(e.id), 'Taken out of the folder. It won\'t be sorted automatically again.'); if (ok !== undefined) await refresh(); } return true;
       case 'libTxReceipt': if (libEntry(act.dataset.id)) openLibEntry(act.dataset.id); else toast('That receipt is no longer in Data.'); return true;
+      case 'libCaseNew': caseForm(''); return true;
+      case 'libCaseEdit': caseForm(state.caseName); return true;
+      case 'libCaseDelete': if (confirm(`Delete the case "${state.caseName}"? Its letters, calls and files stay in Documents and Data, just not in a case.`)) { const ok = await run(() => keep.caseDelete(state.caseName), 'Case deleted'); if (ok !== undefined) { state.libMode = 'cases'; await refresh(); go('docs'); } } return true;
+      case 'libCasePdf': await run(() => keep.casePdf(state.caseName)); return true;
+      case 'libAsk': askDialog(act.dataset.case || ''); return true;
       case 'libCaseRename': {
         const to = await promptText('Rename case', 'New name for this case', state.caseName);
         if (to && to.trim() && to.trim() !== state.caseName) { const ok = await run(() => keep.libRenameCase(state.caseName, to.trim()), '✓ Renamed'); if (ok !== undefined) { state.caseName = to.trim(); await refresh(); } }
@@ -2326,6 +2405,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.37.0', 'Case summaries, chronologies and Ask your paperwork', ['<b>New case…</b> in Documents: start a case before any letters arrive, and say what you want from it.', 'Each case now opens with a <b>Summary</b>: who, references, how long it\'s been going, how long they take to reply, their missed deadlines and late replies, your own deadlines, and what\'s next. All worked out from what\'s recorded: nothing guessed.', '<b>Chronology</b>: the case as a table with a flag on every row (replied late, no reply and how overdue, promise broken). <b>Summary &amp; chronology PDF…</b> saves it, and case bundles can put it after the contents page with document numbers.', '<b>Ask your paperwork…</b>: type a question and it quotes the passages in your letters, call notes and highlights that answer it, with where each came from. Offline, and it never writes an answer of its own.']],
     ['2.36.0', 'Phone calls, proof of posting and Contacts', ['<b>Log a phone call</b> (Documents, a case\'s More menu, or a contact): who you spoke to, their call reference, what was said and what they promised, with a reminder for the promise. Calls show on case timelines, in statements and in bundles. On the phone: <b>Scan → Log a call</b>, or tap a contact\'s number and Capture offers to log the call when you come back.', '<b>How it was sent</b> on letters you send: Signed For, Special Delivery, email and so on, the tracking number, posted and delivered dates and who signed. Reply reminders count from the day it was delivered, and statements and bundles include it.', '<b>Paperwork → Contacts</b>: the organisations you deal with, with phone numbers, email and address read from their letters, and your reference with them. Writing to a contact fills in their address and reference. Contacts go to the phone too.']],
     ['2.35.0', 'Sort into folders, and dates read from letters', ['<b>Paperwork → Folders → Sort into folders…</b> reads what\'s in your documents and files (on this PC) and suggests a folder for each one that isn\'t in a folder: your own folders first (a folder called "Harley" gets things that mention Harley), then senders you\'ve filed before, then everyday topics such as Tax, Benefits, Child maintenance, Bank &amp; money, Vehicles, Health and Travel. Check and change them, then move the ticked ones.', 'Tick <b>Sort new documents and files automatically</b> to file new things once they\'ve been read, when it\'s sure. Anything it files says so, with <b>Undo</b>. Things already in a folder are never moved. <b>A folder for each year</b> puts them in Tax / 2026 and so on.', 'Timelines, lists and bundles now go by the <b>date written on</b> a letter or file, read from its words, when you haven\'t entered one, marked <b>(read from it)</b>. The date it was added is only used when there\'s no date on it.']],
     ['2.34.0', 'Phone app: photos, selling, moving and tablets', ['<b>Include bigger photos</b> (Phone app → Save inventory for phone): every photo at a size you can zoom into on the phone, to check a serial number or damage.', '<b>Sell it</b> on the phone: the same advert as the PC, ready to copy or share with the photos to Marketplace, eBay or WhatsApp, then <b>It\'s sold</b> to record it.', '<b>Select</b> in the phone\'s Items: tick several things and <b>Move to…</b> a room, shelf or box in one go.', 'A <b>torch</b> button while the phone\'s camera is scanning.', 'On a tablet in landscape, the item opens <b>beside the list</b>.']],
@@ -2769,6 +2849,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     act('Import a bank statement', 'csv pdf bank statement transactions', () => { go('budget'); fire('bImport'); }, 'upload');
     act('Write a letter', 'letter reply', () => fire('libLetterNew'), 'edit');
     act('Log a phone call', 'call phoned rang spoke', () => fire('libCallNew'), 'phone');
+    act('Ask your paperwork', 'ask question find what did say', () => askDialog(''), 'search');
+    act('New case', 'case new matter', () => fire('libCaseNew'), 'folder');
     act('Add a savings goal', 'save goal', () => { state.btab = 'goals'; go('budget'); goalForm(null); }, 'pound');
     act('Find duplicate documents, files and folders', 'duplicates same copies twice', () => dupesDialog('paper'), 'duplicate');
     act('Find places with the same name', 'duplicates places rooms merge', () => dupesDialog('places'), 'duplicate');
@@ -3775,6 +3857,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const vaultLocked = state.snap.security.vault.exists && !state.snap.security.vault.unlocked;
     const upKey = F ? P + ':' + (P === 'c' || !F.includes(' / ') ? '' : F.split(' / ').slice(0, -1).join(' / ')) : '';
     return `<div class="head"><h1>Folders</h1><span class="sub">${docs.length} document${docs.length === 1 ? '' : 's'} · ${data.length} in Data</span><span class="spacer"></span>
+        <button class="btn" data-action="libAsk" title="Find what your letters and notes say about something">${icon('search')}Ask your paperwork…</button>
         <button class="btn" data-action="sortDlg" title="Read what's in your documents and files and put them in folders">${icon('folder')}Sort into folders…</button>
         <button class="btn" data-action="findDupes2" data-scope="paper">${icon('duplicate')}Find duplicates…</button>
         ${kind ? `<button class="btn" data-action="libAddFolder" data-kind="${kind}" title="Add every file in a folder on your PC">${icon('folder')}Add a folder from the PC…</button>
@@ -4455,6 +4538,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'findDupes': duplicatesView(); break;
         case 'findDupes2': dupesDialog(act.dataset.scope); break;
         case 'sortDlg': sortDialog(); break;
+        case 'caseTab': state.caseTab = act.dataset.v; render(); break;
+        case 'caseSumToggle': state.sumOpen = state.sumOpen === false; render(); break;
         case 'ctNew': contactForm({}); break;
         case 'ctEdit': contactForm(state.cv.contacts[Number(act.dataset.i)]); break;
         case 'ctAdd': { const x = state.cv.suggested.filter(c => !(state.cq || '') || c.name.toLowerCase().includes((state.cq || '').toLowerCase()))[Number(act.dataset.i)]; if (x) contactForm({ name: x.name, phone: x.phone, phone2: x.phones[1] ? x.phones[1].number : '', email: x.email, website: x.website, address: x.address, stats: x.stats }); break; }

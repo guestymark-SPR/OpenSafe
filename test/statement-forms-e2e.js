@@ -53,7 +53,7 @@ app.on('browser-window-created', (_e, win) => {
       // ---- 61: statement from the case
       await js(`window.location.hash = ''; (b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       await js(`document.querySelector('[data-action=libMode][data-v=cases]').click()`); await wait(400);
-      await js(`document.querySelector('.casecard').click()`); await wait(700);
+      await js(`document.querySelector('.casecard[data-case]').click()`); await wait(700);
       await js(`document.querySelector('#view .head [data-action=moreMenu]').click()`); await wait(300);
       await js(`document.querySelector('#view .head .menu [data-action=libStatementNew]').click()`); await wait(900);
       R.draft = await js(`document.getElementById('stForm').elements.text.value`);

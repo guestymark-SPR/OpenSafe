@@ -1353,6 +1353,19 @@ function registerIpc() {
   h('lib:markUpdate', (id, markId, patch) => libNote(store.updateMark(String(id), String(markId), patch || {})));
   h('lib:markRemove', (id, markId) => libNote(store.removeMark(String(id), String(markId))));
   h('lib:renameCase', (from, to) => libNote(store.renameCase(String(from || ''), String(to || ''))));
+  h('case:save', (c) => { const m = store.saveCase(c || {}); libChanged(); notifyChanged(); return m; });
+  h('case:delete', (name) => { const n = store.deleteCase(String(name || '')); libChanged(); notifyChanged(); return n; });
+  h('case:summary', (name) => store.caseSummary(String(name || '')));
+  h('case:pdf', async (name) => {
+    const sum = store.caseSummary(String(name || ''));
+    const r = await dialog.showSaveDialog(win, { title: 'Save summary and chronology', defaultPath: path.join(app.getPath('documents'), `${sum.name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Case'} - summary and chronology ${new Date().toISOString().slice(0, 10)}.pdf`), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    if (r.canceled || !r.filePath) return null;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"></head><body>${require('./casebook').html(sum)}</body></html>`;
+    fs.writeFileSync(r.filePath, Buffer.from(await renderHtmlToPdf(html)));
+    shell.openPath(r.filePath);
+    return { path: r.filePath };
+  });
+  h('ask:paperwork', (q, caseName) => store.askPaperwork(String(q || ''), String(caseName || '')));
   h('contacts:view', () => store.contactsView());
   h('contacts:save', (c) => { const r = store.saveContact(c || {}); notifyChanged(); return r; });
   h('contacts:delete', (id) => { store.deleteContact(String(id)); notifyChanged(); return true; });
@@ -1367,6 +1380,14 @@ function registerIpc() {
     opts = opts || {};
     const title = String(opts.title || '').trim().slice(0, 120) || 'Bundle';
     const entries = ids.map(id => store.getLibraryEntry(id));
+    // a case's summary and chronology at the front, with document numbers as in this bundle
+    let frontHtml = '';
+    if (opts.caseSummary && opts.caseName) {
+      const cb = require('./casebook');
+      const order = bundle.orderEntries(entries, opts.order === 'newest' ? 'newest' : 'oldest'), docNos = {};
+      order.forEach((e, i) => { docNos[e.id] = i + 1; });
+      frontHtml = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"></head><body>${cb.html(store.caseSummary(String(opts.caseName)), { bundle: true, docNos })}</body></html>`;
+    }
     const r = await dialog.showSaveDialog(win, {
       title: 'Save bundle PDF',
       defaultPath: path.join(app.getPath('documents'), `${title.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Bundle'} ${new Date().toISOString().slice(0, 10)}.pdf`),
@@ -1377,7 +1398,7 @@ function registerIpc() {
       entries, viewer, title,
       order: opts.order === 'newest' ? 'newest' : 'oldest', contents: opts.contents !== false, numbers: opts.numbers !== false, marks: !!opts.marks,
       readFile: (id, fileId) => store.readLibraryFile(id, fileId),
-      renderHtml: renderHtmlToPdf,
+      renderHtml: renderHtmlToPdf, frontHtml,
       redact: opts.redact && typeof opts.redact === 'object' ? {
         kinds: (Array.isArray(opts.redact.kinds) ? opts.redact.kinds : []).map(String).filter(k => redact.KINDS[k]),
         words: (Array.isArray(opts.redact.words) ? opts.redact.words : []).map(w => String(w).slice(0, 120)).slice(0, 100)

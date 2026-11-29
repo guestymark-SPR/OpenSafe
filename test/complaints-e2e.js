@@ -31,7 +31,7 @@ app.on('browser-window-created', (_e, win) => {
       win.setSize(1320, 900); await wait(1500);
       await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       await js(`document.querySelector('[data-action=libMode][data-v=cases]').click()`); await wait(400);
-      await js(`document.querySelector('.casecard').click()`); await wait(600);
+      await js(`document.querySelector('.casecard[data-case]').click()`); await wait(600);
       // ---- 64: start a complaint about the CMS
       await js(`document.querySelector('#view .head [data-action=moreMenu]').click()`); await wait(300);
       await js(`document.querySelector('#view .head .menu [data-action=libComplaintNew]').click()`); await wait(800);

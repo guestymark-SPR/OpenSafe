@@ -163,6 +163,7 @@ function emptyData() {
     bin: [], // deleted items, kept for BIN_DAYS: [{ asset, deletedAt }]
     library: [], // Documents and Data entries (see _normaliseLibrary)
     libBin: [], // deleted Documents and Data entries, kept for BIN_DAYS: [{ entry, deletedAt }]
+    caseList: [], // cases: [{ name, createdAt, aim, notes }] (a case can exist before anything is in it)
     contacts: [], // organisations you deal with: [{ id, name, aliases, address, phone, phone2, email, website, myRef, person, hours, notes }]
     libFolderList: [], // folders made in Folders before anything is in them: [{ kind: 'document'|'data', path: 'Tax / 2026' }]
     categories: DEFAULT_CATEGORIES.slice(),
@@ -262,6 +263,7 @@ class Store {
     if (!out.textDatesRead) { for (const e of out.library) if (!e.textDate) this._textDate(e); out.textDatesRead = true; } // once, for things read before 2.35
     out.libBin = Array.isArray(out.libBin) ? out.libBin.filter(b => b && b.entry && b.entry.id) : [];
     out.libFolderList = Array.isArray(out.libFolderList) ? out.libFolderList.filter(f => f && LIBRARY_KINDS.includes(f.kind)).map(f => ({ kind: f.kind, path: libFolderPath(f.path) })).filter(f => f.path) : [];
+    out.caseList = Array.isArray(out.caseList) ? out.caseList.filter(c => c && c.name) : [];
     out.contacts = Array.isArray(out.contacts) ? out.contacts.filter(c => c && c.id && c.name) : [];
     out.docText = out.docText && typeof out.docText === 'object' && !Array.isArray(out.docText) ? out.docText : {};
     out.version = DATA_VERSION;
@@ -1095,7 +1097,7 @@ class Store {
       c.ids.push(e.id);
       if (e.from) c.froms.add(e.from);
       if (e.ref && !e.call) c.refs.add(e.ref); // a call's reference is only for that call
-      const d = e.docDate || (e.createdAt || '').slice(0, 10);
+      const d = e.docDate || e.textDate || (e.createdAt || '').slice(0, 10);
       if (d && (!c.first || d < c.first)) c.first = d;
       if (d && d > c.last) c.last = d;
       const st = rs[e.id];
@@ -1108,6 +1110,11 @@ class Store {
       if (!map.has(k)) map.set(k, { name: cp.caseName, ids: [], froms: new Set(cp.org ? [cp.org] : []), refs: new Set(), first: '', last: (cp.createdAt || '').slice(0, 10), waiting: 0, overdue: 0, vault: 0 });
       const c = map.get(k); c.complaints = (c.complaints || 0) + 1;
     }
+    for (const m of this.data.caseList || []) { // cases made with New case, and what you want from each
+      const k = m.name.toLowerCase();
+      if (!map.has(k)) map.set(k, { name: m.name, ids: [], froms: new Set(), refs: new Set(), first: '', last: (m.createdAt || '').slice(0, 10), waiting: 0, overdue: 0, vault: 0 });
+      map.get(k).aim = m.aim || '';
+    }
     return [...map.values()].map(c => Object.assign(c, { froms: [...c.froms], refs: [...c.refs], count: c.ids.length }))
       .sort((a, b) => b.last.localeCompare(a.last));
   }
@@ -1116,6 +1123,10 @@ class Store {
     if (!f) throw new Error('Which case?');
     let n = 0;
     for (const e of this._allLibrary()) if ((e.caseName || '').toLowerCase() === f) { e.caseName = t; e.updatedAt = nowIso(); n++; }
+    for (const c of this.data.complaints || []) if ((c.caseName || '').toLowerCase() === f) c.caseName = t;
+    for (const m of this.data.caseList || []) if (m.name.toLowerCase() === f) m.name = t;
+    for (const tx of (this.data.budget && this.data.budget.transactions) || []) if ((tx.caseName || '').toLowerCase() === f) tx.caseName = t;
+    if (!t) this.data.caseList = (this.data.caseList || []).filter(m => m.name);
     this.save();
     return n;
   }
@@ -2290,6 +2301,55 @@ class Store {
     b.phoneSpends = b.phoneSpends.slice(-5000);
     this.save();
     return res;
+  }
+  // ---------- cases: New case, summary, chronology, Ask your paperwork ----------
+  /** Make a case before anything is in it, or change what you want from it. */
+  saveCase(input) {
+    const name = cleanString(input.name, 120);
+    if (!name) throw new Error('Give the case a name.');
+    const list = this.data.caseList = this.data.caseList || [];
+    const was = input.was ? cleanString(input.was, 120) : '';
+    if (was && was.toLowerCase() !== name.toLowerCase()) {
+      if (this.libraryCases().some(c => c.name.toLowerCase() === name.toLowerCase())) throw new Error(`There's already a case called ${name}.`);
+      this.renameCase(was, name);
+    } else if (!was && this.libraryCases().some(c => c.name.toLowerCase() === name.toLowerCase()) && !list.some(m => m.name.toLowerCase() === name.toLowerCase())) {
+      // a case that already exists from its letters: just keep its details
+    } else if (!was && list.some(m => m.name.toLowerCase() === name.toLowerCase())) throw new Error(`There's already a case called ${name}.`);
+    let m = list.find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (!m) { m = { name, createdAt: nowIso() }; list.push(m); }
+    m.name = name;
+    if (input.aim !== undefined) m.aim = cleanString(input.aim, 2000);
+    if (input.notes !== undefined) m.notes = cleanString(input.notes, 5000);
+    this.save();
+    return m;
+  }
+  /** Remove a case's name (its letters and calls stay, out of the case). */
+  deleteCase(name) {
+    const n = this.renameCase(name, '');
+    this.data.caseList = (this.data.caseList || []).filter(m => m.name && m.name.toLowerCase() !== String(name).toLowerCase());
+    this.save();
+    return n;
+  }
+  _caseParts(name) {
+    const k = String(name || '').toLowerCase();
+    const entries = this._allLibrary().filter(e => (e.caseName || '').toLowerCase() === k);
+    const cps = (this.data.complaints || []).filter(c => (c.caseName || '').toLowerCase() === k);
+    const meta = (this.data.caseList || []).find(m => m.name.toLowerCase() === k) || { name };
+    let money = null;
+    try { const tx = ((this.data.budget && this.data.budget.transactions) || []).filter(t => (t.caseName || '').toLowerCase() === k); if (tx.length) money = { in: tx.filter(t => t.amount > 0).reduce((a, t) => a + t.amount, 0), out: -tx.filter(t => t.amount < 0).reduce((a, t) => a + t.amount, 0) }; } catch (_) { money = null; }
+    return { entries, cps, meta, money };
+  }
+  /** The case's summary and chronology (src/casebook.js), worked out from what's recorded. */
+  caseSummary(name, today) {
+    const { entries, cps, meta, money } = this._caseParts(name);
+    const sum = require('./casebook').summary(meta.name || name, entries, cps, meta, today || todayIso(), money);
+    return Object.assign(sum, { aim: meta.aim || '', notes: meta.notes || '' });
+  }
+  /** Ask your paperwork: the passages that best match a question, across everything or one case. */
+  askPaperwork(question, caseName) {
+    const k = String(caseName || '').toLowerCase();
+    const list = this._allLibrary().filter(e => !k || (e.caseName || '').toLowerCase() === k);
+    return require('./casebook').ask(String(question || '').slice(0, 300), list);
   }
   /** Phone calls logged in OpenSafe Capture (export version 7): each becomes a Phone call document, in its case if one was chosen. */
   importPhoneCalls(list) {
