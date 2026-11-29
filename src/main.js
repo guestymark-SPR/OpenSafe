@@ -325,7 +325,7 @@ if (!app.requestSingleInstanceLock()) {
 // so putting the records back is enough. Anything that removes a file from disk isn't offered.
 const UNDOABLE = {
   'asset:delete': 'Item deleted', 'asset:deleteMany': (ids) => `${(ids || []).length} items deleted`, 'asset:bulk': (ids) => `${(ids || []).length} item${(ids || []).length === 1 ? '' : 's'} changed`,
-  'lib:delete': 'Deleted', 'lib:move': 'Moved', 'lib:folderAdd': 'New folder', 'place:rename': 'Place renamed', 'lib:folderRename': 'Folder renamed', 'lib:folderRemove': 'Folder removed', 'lib:renameCase': 'Case renamed', 'lib:markRemove': 'Highlight removed',
+  'lib:delete': 'Deleted', 'lib:move': 'Moved', 'lib:folderAdd': 'New folder', 'dupes:libMerge': 'Merged', 'dupes:namesMerge': 'Merged', 'dupes:notDup': 'Marked as not duplicates', 'place:rename': 'Place renamed', 'lib:folderRename': 'Folder renamed', 'lib:folderRemove': 'Folder removed', 'lib:renameCase': 'Case renamed', 'lib:markRemove': 'Highlight removed',
   'trip:delete': 'Packing list deleted', 'policy:delete': 'Policy deleted', 'complaint:delete': 'Complaint deleted', 'policy:historyRemove': 'Premium year deleted', 'service:delete': 'Service entry deleted', 'value:remove': 'Valuation removed',
   'budget:txCategory': 'Category changed', 'budget:txDelete': 'Transactions deleted', 'budget:txCase': 'Case changed', 'budget:txSplits': 'Split changed', 'budget:txGoal': 'Goal changed',
   'budget:review': (id, a) => a === 'cancel' ? 'Bill marked cancelled' : 'Bill kept', 'budget:regularDelete': 'Bill deleted', 'budget:goalDelete': 'Goal deleted', 'budget:debtDelete': 'Debt deleted',
@@ -1487,6 +1487,11 @@ function registerIpc() {
     return r.response === 0 ? store.deleteMany(list) : 0;
   });
   h('dupes:find', () => store.findDuplicates());
+  h('dupes:lib', () => store.findLibraryDuplicates());
+  h('dupes:libMerge', (keepId, others) => { const r = store.mergeLibraryEntries(String(keepId), (Array.isArray(others) ? others : []).map(String)); libChanged(); readLibraryText(); return r; });
+  h('dupes:names', () => store.findNameDuplicates());
+  h('dupes:namesMerge', (kind, into, others) => { const n = store.mergeNames(String(kind), String(into), (Array.isArray(others) ? others : []).map(String)); libChanged(); return n; });
+  h('dupes:notDup', (key) => store.notDuplicateKey(String(key)));
   h('dupes:ignore', (ids) => store.notDuplicates(ids));
   h('dupes:merge', (keepId, otherIds) => store.mergeAssets(String(keepId), otherIds));
   h('spending:get', () => store.spendingByYear());

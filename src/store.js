@@ -957,6 +957,129 @@ class Store {
     return found;
   }
 
+  // ---------- duplicates in Documents and Data ----------
+  /** Entries that hold the same file (exact bytes), or look like the same letter twice (same title, date and sender).
+   *  Pairs marked "not duplicates" are left out. The vault is only looked at while it's open, and never mixed with the rest. */
+  findLibraryDuplicates() {
+    const all = this._allLibrary(), { vault } = this._libLists(), inV = new Set((vault || []).map(e => e.id));
+    const ignored = new Set(this.data.notDuplicates || []);
+    this._shaChanged = false;
+    // the same file: join entries that share any file, so A=B and B=C make one group
+    const parent = new Map(all.map(e => [e.id, e.id]));
+    const find = (x) => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+    const bySha = new Map();
+    for (const e of all) for (const f of e.files) { const h = this._fileSha(e, f); if (!h) continue; if (!bySha.has(h)) bySha.set(h, []); bySha.get(h).push(e.id); }
+    for (const ids of bySha.values()) for (const id of ids.slice(1)) { const a = find(ids[0]), b = find(id); if (a !== b && inV.has(a) === inV.has(b)) parent.set(b, a); }
+    const groups = [], seen = new Set();
+    const add = (reason, ids) => {
+      ids = [...new Set(ids)].sort();
+      if (ids.length < 2) return;
+      const key = ids.join('|');
+      if (ignored.has(key) || seen.has(key)) return;
+      seen.add(key); groups.push({ key, reason, ids });
+    };
+    const sets = new Map();
+    for (const e of all) { const r = find(e.id); if (!sets.has(r)) sets.set(r, []); sets.get(r).push(e.id); }
+    for (const ids of sets.values()) add('The same file', ids);
+    // the same letter kept twice (scanned and emailed, say): same title, date on it and sender, different files
+    const norm = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const same = new Map();
+    for (const e of all) {
+      if (!norm(e.title) || !e.docDate) continue;
+      const k = [e.kind, norm(e.title), e.docDate, norm(e.from), inV.has(e.id) ? 'v' : ''].join('|');
+      if (!same.has(k)) same.set(k, []); same.get(k).push(e.id);
+    }
+    for (const ids of same.values()) if (!groups.some(g => ids.every(id => g.ids.includes(id)))) add('Same title, date and sender', ids);
+    if (this._shaChanged) this.save();
+    const byId = new Map(all.map(e => [e.id, e]));
+    return groups.map(g => Object.assign(g, { entries: g.ids.map(id => { const e = byId.get(id); return { id, title: e.title, kind: e.kind, from: e.from, docDate: e.docDate, folder: e.folder, caseName: e.caseName, files: e.files.map(f => ({ name: f.name, size: f.size })), createdAt: e.createdAt, inVault: inV.has(id) }; }) }));
+  }
+  /** Keep one entry: files it doesn't already have are copied in, missing details filled in, links, tags and notes joined;
+   *  the others go to the bin (restorable). */
+  mergeLibraryEntries(keepId, otherIds) {
+    const { e: k, inVault } = this._libFind(String(keepId));
+    let moved = 0;
+    const have = new Set(k.files.map(f => this._fileSha(k, f)).filter(Boolean));
+    for (const id of otherIds.map(String).filter(id => id !== k.id)) {
+      const { e: o, inVault: ov } = this._libFind(id);
+      if (ov !== inVault) throw new Error('One of these is in the vault: merge them with the vault open, both in or both out.');
+      for (const f of o.files) {
+        const h = this._fileSha(o, f);
+        if (h && have.has(h)) continue;
+        const rec = this.addLibraryFile(k.id, f.name, this.readAttachment(o.id, f.file), { save: false });
+        if (o.text && f.id in o.text) k.text[rec.id] = o.text[f.id];
+        if (h) have.add(h); moved++;
+      }
+      for (const fld of ['from', 'ref', 'docDate', 'folder', 'caseName', 'actBy', 'expectBy', 'docType']) if (!k[fld] && o[fld]) k[fld] = o[fld];
+      k.assetIds = [...new Set([...(k.assetIds || []), ...(o.assetIds || [])])];
+      k.tags = [...new Set([...(k.tags || []), ...(o.tags || [])])];
+      if (o.notes && !(k.notes || '').includes(o.notes)) k.notes = [k.notes, o.notes].filter(Boolean).join('\n\n').slice(0, 20000);
+      if (o.onPhone) k.onPhone = true;
+      k.updatedAt = nowIso();
+      this.deleteLibraryEntry(o.id);
+    }
+    this.save();
+    return { kept: k.id, filesCopied: moved };
+  }
+
+  // ---------- places and folders with the same (or nearly the same) name ----------
+  /** "Living-Room", "living room" and "Living rooms" are the same name; "Garage" and "Home / Garage" have the same last part. */
+  findNameDuplicates() {
+    const ignored = new Set(this.data.notDuplicates || []);
+    const key = (p) => p.split(' / ').map(x => x.toLowerCase().replace(/^the\s+/, '').replace(/[^a-z0-9]/g, '').replace(/(ies)$/, 'y').replace(/(?<=[a-z]{3})s$/, '')).join('/');
+    const out = [];
+    const group = (kind, label, paths, counts) => {
+      const full = new Map(), last = new Map();
+      for (const p of paths) {
+        const k = key(p); if (!full.has(k)) full.set(k, []); full.get(k).push(p);
+        const l = k.split('/').pop(); if (l.length >= 3) { if (!last.has(l)) last.set(l, []); last.get(l).push(p); }
+      }
+      const push = (reason, list) => {
+        list = [...new Set(list)].sort();
+        const gk = kind + ':' + list.join('|');
+        if (list.length < 2 || ignored.has(gk) || out.some(g => g.key === gk)) return;
+        out.push({ key: gk, kind, label, reason, paths: list.map(p => ({ path: p, count: counts(p) })) });
+      };
+      for (const l of full.values()) push('Same name, written differently', l);
+      for (const l of last.values()) {
+        // "Garage" and "Home / Garage": the same name at different levels; leave out a place and the places inside it
+        const roots = l.filter(p => !l.some(q => q !== p && p.startsWith(q + ' / ')));
+        if (new Set(roots.map(key)).size > 1) push('Same name in different places', roots);
+      }
+    };
+    const items = this.allAssets().filter(a => !GONE.includes(a.status));
+    const locs = new Set();
+    for (const l of [...this.data.locations, ...items.map(a => a.location)]) { const parts = (l || '').split(' / ').filter(Boolean); parts.forEach((_, i) => locs.add(parts.slice(0, i + 1).join(' / '))); }
+    group('place', 'Places', [...locs], (p) => items.filter(a => a.location === p || (a.location || '').startsWith(p + ' / ')).length);
+    const lib = this._allLibrary();
+    for (const kind of LIBRARY_KINDS) {
+      const ps = new Set();
+      for (const f of [...lib.filter(e => e.kind === kind).map(e => e.folder), ...(this.data.libFolderList || []).filter(f => f.kind === kind).map(f => f.path)]) { const parts = (f || '').split(' / ').filter(Boolean); parts.forEach((_, i) => ps.add(parts.slice(0, i + 1).join(' / '))); }
+      group(kind === 'document' ? 'docfolder' : 'datafolder', kind === 'document' ? 'Folders in Documents' : 'Folders in Data', [...ps], (p) => lib.filter(e => e.kind === kind && (e.folder === p || (e.folder || '').startsWith(p + ' / '))).length);
+    }
+    const cases = [...new Set(lib.map(e => e.caseName).filter(Boolean))];
+    group('case', 'Cases', cases, (c) => lib.filter(e => e.caseName === c).length);
+    return out.filter(g => !(g.reason === 'Same name in different places' && g.kind === 'case'));
+  }
+  /** Put everything from the other places (or folders, or cases) into one. */
+  mergeNames(kind, into, others) {
+    let n = 0;
+    for (const from of others.filter(x => x !== into)) {
+      if (kind === 'place') n += this.renamePlace(from, into);
+      else if (kind === 'case') n += this.renameCase(from, into);
+      else n += this.renameLibraryFolder(kind === 'docfolder' ? 'document' : 'data', from, into);
+    }
+    if (kind === 'docfolder' || kind === 'datafolder') { const seen = new Set(); this.data.libFolderList = (this.data.libFolderList || []).filter(f => { const k = f.kind + '|' + f.path.toLowerCase(); return seen.has(k) ? false : (seen.add(k), true); }); this.save(); }
+    return n;
+  }
+  /** Mark a group as not duplicates, so it isn't shown again. */
+  notDuplicateKey(key) {
+    if (!Array.isArray(this.data.notDuplicates)) this.data.notDuplicates = [];
+    const k = cleanString(key, 4000);
+    if (k && !this.data.notDuplicates.includes(k)) { this.data.notDuplicates.push(k); this.save(); }
+    return true;
+  }
+
   /** Link (or unlink) documents/data to items, so they show on the items' pages. */
   linkLibrary(ids, assetId, on = true) {
     const aid = cleanString(assetId, 80);
