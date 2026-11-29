@@ -139,3 +139,42 @@ main{padding:8px 14px calc(var(--navh) + 40px + env(safe-area-inset-bottom))}
 .spendpic{width:100%;max-height:260px;object-fit:contain;border-radius:12px;background:var(--soft);margin-bottom:8px}
 .paidseg{display:flex;gap:8px}.paidseg .btn{flex:1}.paidseg .btn.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
 .readmsg{margin:4px 0 8px}
+
+/* torch while scanning */
+.torchbtn{position:absolute;top:calc(env(safe-area-inset-top) + 56px);right:16px;width:52px;height:52px;border-radius:26px;border:0;background:rgba(0,0,0,.55);color:#fff;display:flex;align-items:center;justify-content:center;z-index:2;cursor:pointer}
+.torchbtn .ic{width:26px;height:26px}
+.torchbtn.on{background:#ffd54a;color:#222}
+.torchbtn.hidden{display:none}
+
+/* tick several items */
+.chips{flex-wrap:wrap}
+#selChip.on{background:var(--accent2);border-color:var(--accent2);color:#fff}
+.selmode .item{position:relative;padding-left:46px}
+.selmode .item::before{content:"";position:absolute;left:14px;top:50%;width:20px;height:20px;margin-top:-11px;border:2px solid var(--muted);border-radius:6px;background:var(--card)}
+.selmode .item.chosen{outline:2px solid var(--accent2);outline-offset:-2px}
+.selmode .item.chosen::before{background:var(--accent2);border-color:var(--accent2)}
+.selmode .item.chosen::after{content:"";position:absolute;left:21px;top:50%;width:6px;height:11px;margin-top:-9px;border:solid #fff;border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}
+.selbar{position:fixed;left:12px;right:12px;bottom:calc(var(--navh) + env(safe-area-inset-bottom) + 10px);z-index:16;display:flex;align-items:center;gap:8px;background:var(--card);color:var(--ink);border-radius:16px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:8px 8px 8px 14px}
+.selbar #selCount{flex:1;font-weight:700;white-space:nowrap}
+.selbar .btn{width:auto;margin:0;min-height:40px;padding:0 12px}
+.selmode #invList{padding-bottom:80px}
+
+/* photos and the item card */
+.photobtn{display:block;position:relative;width:100%;padding:0;border:0;background:none;cursor:zoom-in}
+.photocount{position:absolute;right:10px;bottom:10px;display:inline-flex;align-items:center;gap:6px;background:rgba(0,0,0,.6);color:#fff;border-radius:14px;padding:5px 10px;font:600 13px system-ui}
+.photocount .ic{width:16px;height:16px}
+.photostrip{display:flex;gap:6px;margin-top:6px;overflow-x:auto}
+.photostrip img{width:72px;height:72px;object-fit:cover;border-radius:10px;flex:none;cursor:zoom-in;background:var(--line)}
+.dtitle{margin-top:12px}
+
+/* tablets: the list and the item side by side */
+@media (min-width:840px){
+  .invpanes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:16px;align-items:start}
+  .invpanes:has(.invpane.hidden){grid-template-columns:minmax(0,1fr)}
+  .invpane{position:sticky;top:120px;max-height:calc(100vh - 220px);overflow:auto;padding:16px;margin:0}
+  .invpane .detail img.big{max-height:42vh}
+  #invList .item.open{outline:2px solid var(--accent2);outline-offset:-2px}
+  .selbar{left:auto;right:24px;width:520px}
+  body[data-sec=inv] main{max-width:1240px}
+}
+.invpane.hidden{display:none}

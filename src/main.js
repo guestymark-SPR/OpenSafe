@@ -1669,7 +1669,7 @@ function registerIpc() {
   });
 
   // ---- phone: read-only inventory, QR labels, barcode lookup ----
-  h('export:phoneView', async (passphrase, includeVault) => {
+  h('export:phoneView', async (passphrase, includeVault, bigPhotos) => {
     const makeThumb = (buf) => {
       const img = nativeImage.createFromBuffer(buf);
       if (img.isEmpty()) return null;
@@ -1677,6 +1677,14 @@ function registerIpc() {
       const small = width > height ? img.resize({ width: Math.min(360, width), quality: 'good' }) : img.resize({ height: Math.min(360, height), quality: 'good' });
       return 'data:image/jpeg;base64,' + small.toJPEG(72).toString('base64');
     };
+    // "Include bigger photos": each photo at up to 1600 px, so it can be looked at closely (serial numbers, damage)
+    const makePhoto = bigPhotos ? (buf) => {
+      const img = nativeImage.createFromBuffer(buf);
+      if (img.isEmpty()) return null;
+      const { width, height } = img.getSize(), max = phoneview.PHOTO_LIMITS.size;
+      const big = Math.max(width, height) > max ? (width > height ? img.resize({ width: max, quality: 'good' }) : img.resize({ height: max, quality: 'good' })) : img;
+      return 'data:image/jpeg;base64,' + big.toJPEG(70).toString('base64');
+    } : null;
     const withVault = !!includeVault && store.vaultUnlocked();
     const marked = store.phoneLibraryEntries(withVault);
     const pd = marked.length ? await phoneview.buildDocs(store, marked, {
@@ -1696,7 +1704,7 @@ function registerIpc() {
       htmlToPdf: renderHtmlToPdf,
       fileHtml: (name, buf) => bundle.fileHtml(name, buf, viewer)
     }) : { docs: [], skipped: [], pages: 0 };
-    const view = phoneview.buildView(store, { includeVault: withVault, makeThumb, docs: pd.docs });
+    const view = phoneview.buildView(store, { includeVault: withVault, makeThumb, makePhoto, docs: pd.docs });
     const text = phoneview.encryptView(view, String(passphrase || ''));
     const r = await dialog.showSaveDialog(win, {
       title: 'Save inventory for your phone',
@@ -1706,7 +1714,8 @@ function registerIpc() {
     if (r.canceled || !r.filePath) return null;
     fs.writeFileSync(r.filePath, text, 'utf8');
     shell.showItemInFolder(r.filePath);
-    if (pd.skipped.length) dialog.showMessageBox(win, { type: 'warning', title: 'Inventory for your phone', message: 'Saved, but some files weren\'t included', detail: pd.skipped.join('\n') });
+    const notIn = pd.skipped.concat(view.photosLeftOut ? [`${view.photosLeftOut} bigger photo${view.photosLeftOut === 1 ? '' : 's'}: the file reached its limit of ${phoneview.PHOTO_LIMITS.totalBytes / 1048576} MB of photos (those items still have their small photo)`] : []);
+    if (notIn.length) dialog.showMessageBox(win, { type: 'warning', title: 'Inventory for your phone', message: 'Saved, but some files weren\'t included', detail: notIn.join('\n') });
     return { path: r.filePath, count: view.count, docs: pd.docs.length, pages: pd.pages, kb: Math.round(text.length / 1024) };
   });
 

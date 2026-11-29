@@ -502,13 +502,19 @@
     const list = inv.items.filter(a => (!grabOnly || a.grab) && (!q || [a.name, a.brand, a.model, a.serial, a.category, a.location, a.barcode, (a.details || {}).reg, (a.tags || []).join(' ')].join(' ').toLowerCase().includes(q)));
     if (grabOnly) list.sort((x, y) => (x.location || '~').localeCompare(y.location || '~') || x.name.localeCompare(y.name));
     $('invMeta').textContent = `${inv.count} items · copied from the PC on ${new Date(inv.exportedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    shownIds = list.map(a => a.id);
+    $('invOpen').classList.toggle('selmode', selMode);
+    $('selChip').classList.toggle('on', selMode);
     $('invList').replaceChildren(...list.map(a => {
-      const d = document.createElement('div'); d.className = 'item'; d.dataset.inv = a.id;
+      const d = document.createElement('div'); d.className = 'item' + (selMode && chosen.has(a.id) ? ' chosen' : '') + (!selMode && paneId === a.id && paneShown() ? ' open' : ''); d.dataset.inv = a.id;
+      if (selMode) d.setAttribute('aria-checked', chosen.has(a.id) ? 'true' : 'false');
       const meta = [a.category, a.location, gbp(a.currentValue ?? a.purchasePrice ?? '')].filter(Boolean).join(' · ');
       d.innerHTML = `${a.thumb ? `<img src="${a.thumb}" alt="">` : `<div class="ph">${window.icon ? icon('box') : '▣'}</div>`}<div class="t"><div class="n">${esc(a.name)}</div><div class="m">${esc(meta) || '&nbsp;'}</div><div class="m">${esc([a.brand, a.model].filter(Boolean).join(' '))}</div></div>${a.inVault ? '<span class="pill">🔒</span>' : ''}`;
       return d;
     }));
     if (!list.length) $('invList').innerHTML = '<div class="empty muted">No matches.</div>';
+    selCountText();
+    if (paneShown()) showInvItem(paneId);
   }
 
   function showInvItem(id) {
@@ -521,7 +527,10 @@
       ['Owner', a.owner], ['Belongs to', a.status === 'Borrowed' ? a.borrowedFrom : ''], ['Give back by', a.status === 'Borrowed' ? ukd(a.returnBy) : ''], ['Insurer', a.insurer], ['Policy number', a.policyNumber], ['Lent to', a.lentTo], ['Their contact', a.lentContact], ['Due back', ukd(a.dueBack)],
       ['Registration', d.reg], ['VIN / frame no.', d.vin], ['Mileage', d.mileage], ['MOT due', ukd(d.motDue)], ['Road tax due', ukd(d.taxDue)], ['Hull ID', d.hin], ['Engine hours', d.engineHours], ['Mooring', d.mooring]]
       .filter(([, v]) => v);
-    sheet(`<div class="detail">${a.thumb ? `<img class="big" src="${a.thumb}" alt="">` : ''}<h2 style="margin-top:12px">${esc(a.name)}</h2>
+    const pics = a.pics && a.pics.length ? a.pics : null;
+    const photoHtml = pics ? `<button type="button" class="photobtn" data-act="photos" data-id="${a.id}" aria-label="Show the photos full size"><img class="big" src="${pics[0]}" alt=""><span class="photocount">${window.icon ? icon('expand') : ''}${pics.length > 1 ? `${pics.length} photos` : 'Full size'}</span></button>${pics.length > 1 ? `<div class="photostrip">${pics.slice(1, 6).map((src, i) => `<img src="${src}" alt="" data-act="photos" data-id="${a.id}" data-i="${i + 1}">`).join('')}</div>` : ''}`
+      : a.thumb ? `<img class="big" src="${a.thumb}" alt="">` : '';
+    const html = (`<div class="detail">${photoHtml}<h2 class="dtitle">${esc(a.name)}</h2>
       <div class="kv">${rows.map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join('')}</div>
       ${a.grab ? '<div class="waiting" style="background:#fde8e6;color:var(--danger)">🚨 On the grab list</div>' : ''}
       ${/^https?:\/\//i.test(a.webLink || '') ? `<p><a class="weblink" href="${esc(a.webLink)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(a.webLink.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60))}</a></p>` : ''}
@@ -531,7 +540,127 @@
       <p class="muted small">${a.photos} photo${a.photos === 1 ? '' : 's'} and ${a.documents} document${a.documents === 1 ? '' : 's'} on the PC.</p>
       ${d.kind ? `<button class="btn primary" data-act="itemAction" data-kind="service" data-id="${a.id}"><span data-icon="wrench"></span>Log a service</button>` : ''}
       <button class="btn ${d.kind ? '' : 'primary'}" data-act="itemActions" data-id="${a.id}">Move, lend or report a problem…</button>
+      ${GONE.includes(currentState(a.id).status) ? '' : `<button class="btn" data-act="sell" data-id="${a.id}"><span data-icon="sell"></span>Sell it</button>`}
+      ${!pics && a.photos ? '<p class="muted small">For bigger photos, tick <b>Include bigger photos</b> when you save the inventory on the PC.</p>' : ''}
       <button class="btn" data-act="closeSheet">Close</button></div>`);
+    if (isWide() && tab === 'inv') {
+      if (!$('sheet').classList.contains('hidden')) closeSheet();
+      paneId = a.id;
+      const pane = $('invPane');
+      pane.innerHTML = html.replace('<button class="btn" data-act="closeSheet">Close</button></div>', '<button class="btn" data-act="closePane">Close</button></div>');
+      drawIcons(pane); pane.classList.remove('hidden');
+      for (const el of $('invList').querySelectorAll('[data-inv]')) el.classList.toggle('open', el.dataset.inv === a.id);
+      return;
+    }
+    sheet(html);
+  }
+
+  // ---------- two panes on a tablet: the list on the left, the item on the right ----------
+  let paneId = null;
+  const wideMq = window.matchMedia('(min-width: 840px)');
+  const isWide = () => wideMq.matches;
+  const paneShown = () => !!paneId && isWide() && !$('invPane').classList.contains('hidden');
+  function closePane() { paneId = null; $('invPane').classList.add('hidden'); $('invPane').innerHTML = ''; for (const el of $('invList').querySelectorAll('.open')) el.classList.remove('open'); }
+  wideMq.addEventListener('change', () => { if (!isWide()) closePane(); });
+
+  // ---------- full-size photos (when the inventory file has bigger photos) ----------
+  function showPhotos(id, start) {
+    const a = inv && inv.items.find(x => x.id === id);
+    if (!a || !a.pics || !a.pics.length) return;
+    sheet(`<h2>${esc(a.name)}</h2><p class="muted small">${a.pics.length} photo${a.pics.length === 1 ? '' : 's'}. Pinch to zoom.</p>
+      <div class="readpages">${a.pics.map((src, i) => `<img src="${src}" alt="Photo ${i + 1}" id="pic${i}" loading="${i === start ? 'eager' : 'lazy'}">`).join('')}</div>
+      <button class="btn" data-act="invItemOpen" data-id="${a.id}">← Back to the item</button><button class="btn" data-act="closeSheet">Close</button>`);
+    if (start) { const el = document.getElementById('pic' + start); if (el) setTimeout(() => el.scrollIntoView({ block: 'start' }), 50); }
+  }
+
+  // ---------- Sell it: an advert to copy or share ----------
+  // The PC writes the starting text (src/listing.js): no notes, serial number or price paid.
+  function sellSheet(id) {
+    const a = inv && inv.items.find(x => x.id === id); if (!a) return;
+    const l = a.listing || { title: [a.brand, a.name, a.model].filter(Boolean).join(' '), text: [a.name, '', a.condition ? 'Condition: ' + a.condition : ''].filter(Boolean).join('\n') };
+    const nPics = (a.pics && a.pics.length) || (a.thumb ? 1 : 0);
+    sheet(`<form id="sellForm" data-id="${a.id}" autocomplete="off" novalidate><h2>💷 Sell ${esc(a.name)}</h2>
+      <p class="muted small">A starting point for eBay, Facebook Marketplace or Gumtree. Edit it first. Your notes, serial number and price paid aren't in it.</p>
+      <label>Title <span class="muted small" id="sellLen"></span><input name="title" maxlength="200" value="${esc(l.title)}"></label>
+      <label>Asking price (£, optional)<input name="price" inputmode="decimal" placeholder="0.00"></label>
+      <label>Description<textarea name="text" rows="10">${esc(l.text)}</textarea></label>
+      <div class="row2"><button type="button" class="btn" data-act="sellCopy" data-what="title"><span data-icon="copy"></span>Copy title</button><button type="button" class="btn" data-act="sellCopy" data-what="text"><span data-icon="copy"></span>Copy description</button></div>
+      <button type="button" class="btn primary" data-act="sellShare"><span data-icon="upload"></span>Share${nPics ? ` with ${nPics} photo${nPics === 1 ? '' : 's'}` : ''}…</button>
+      <p class="muted small">Share sends the text${nPics ? ' and photos' : ''} to an app such as Marketplace, eBay or WhatsApp. Some apps only take the photos: paste the copied text there.${a.pics ? '' : nPics ? ' The photo is the small one: tick Include bigger photos on the PC for better ones.' : ''}</p>
+      <button type="button" class="btn" data-act="itemAction" data-kind="sold" data-id="${a.id}">It's sold: record the date and price</button>
+      <button type="button" class="btn" data-act="closeSheet">Close</button></form>`);
+    const t = $('sellForm').elements.title, len = () => { $('sellLen').textContent = `${t.value.length} characters${t.value.length > 80 ? ' (eBay allows 80)' : ''}`; };
+    t.oninput = len; len();
+  }
+  function sellText(f) { const p = f.elements.price.value.trim().replace(/[£,\s]/g, ''); return f.elements.text.value.trim() + (p && Number.isFinite(Number(p)) ? `\n\nPrice: £${Number(p).toFixed(2)}` : ''); }
+  async function copyText(text, what) {
+    try { await navigator.clipboard.writeText(text); toast(`✓ ${what} copied`); }
+    catch (_) { toast('Couldn\'t copy. Press and hold in the box to copy instead.', 4000); }
+  }
+  function dataUrlFile(src, name) { // no fetch(): the page's security rules don't allow data: URLs there
+    const m = /^data:([^;,]+);base64,(.*)$/.exec(src); if (!m) throw new Error('not a picture');
+    return new File([Uint8Array.from(atob(m[2]), c => c.charCodeAt(0))], name, { type: m[1] });
+  }
+  async function sellShare() {
+    const f = $('sellForm'); if (!f) return;
+    const a = inv.items.find(x => x.id === f.dataset.id);
+    const title = f.elements.title.value.trim(), body = sellText(f), text = body.startsWith(title) ? body : title + '\n\n' + body;
+    if (!navigator.share) { await copyText(text, 'Advert'); return; }
+    let files = [];
+    try { const srcs = a.pics && a.pics.length ? a.pics : a.thumb ? [a.thumb] : []; files = srcs.slice(0, 10).map((src, i) => dataUrlFile(src, `${a.name.replace(/[^\w-]+/g, '-').slice(0, 40)}-${i + 1}.jpg`)); } catch (_) { files = []; }
+    const data = { title, text };
+    if (files.length && navigator.canShare && navigator.canShare({ files })) data.files = files;
+    try { await navigator.share(data); }
+    catch (ex) { if (ex && ex.name !== 'AbortError') { await copyText(text, 'Advert'); } }
+  }
+
+  // ---------- tick several items, then move them in one go ----------
+  let selMode = false, shownIds = [];
+  const chosen = new Set();
+  function selCountText() { $('selBar').classList.toggle('hidden', !selMode); $('selCount').textContent = `${chosen.size} chosen`; $('selBar').querySelector('[data-act=selMove]').disabled = !chosen.size; }
+  function setSelMode(on) { selMode = on; chosen.clear(); if (on) closePane(); renderInv(); }
+  function selMoveSheet() {
+    if (!chosen.size) return;
+    const places = [...new Set([...inv.items.map(a => currentState(a.id).location), ...items.map(i => i.location)].filter(Boolean))].sort((x, y) => x.localeCompare(y));
+    sheet(`<form id="selMoveForm" autocomplete="off" novalidate><h2>📍 Move ${chosen.size} item${chosen.size === 1 ? '' : 's'}</h2>
+      <label>Where to<input name="place" list="selPlaces" maxlength="120" placeholder="e.g. Garage / Shelf 2 or Box 4" required></label>
+      <datalist id="selPlaces">${places.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
+      <p class="muted small">${[...chosen].slice(0, 8).map(id => esc(itemInfo(id).name)).join(', ')}${chosen.size > 8 ? ` and ${chosen.size - 8} more` : ''}</p>
+      <div id="selErr" class="error hidden" role="alert"></div>
+      <button class="btn primary" type="submit">Move them</button><button class="btn" type="button" data-act="closeSheet">Cancel</button></form>`);
+  }
+  async function selMoveSave(f) {
+    const place = f.elements.place.value.trim();
+    if (!place) { const e = $('selErr'); e.textContent = 'Enter where they are now.'; e.classList.remove('hidden'); return; }
+    await loadUpdates();
+    let n = 0, already = 0;
+    for (const id of chosen) {
+      if ((currentState(id).location || '') === place) { already++; continue; }
+      const info = itemInfo(id);
+      updates.push({ id: uid(), itemId: id, itemName: info.known ? info.name : '', at: new Date().toISOString(), kind: 'move', changes: { location: place }, summary: `Moved to ${place}`, note: '', exportedAt: null });
+      n++;
+    }
+    await kvSet('updates', updates);
+    closeSheet(); setSelMode(false); renderList();
+    toast(n ? `✓ ${n} item${n === 1 ? '' : 's'} moved to ${place}${already ? ` (${already} already there)` : ''}. They go to the PC with your next Send.` : 'They\'re all there already.', 4500);
+  }
+
+  // ---------- torch, while the camera is scanning ----------
+  let torchTrack = null, torchOn = false;
+  function torchFor(stream) {
+    torchTrack = null; torchOn = false;
+    const t = stream && stream.getVideoTracks()[0];
+    let ok = false;
+    try { ok = !!(t && t.getCapabilities && t.getCapabilities().torch); } catch (_) { ok = false; }
+    if (ok) torchTrack = t;
+    for (const b of document.querySelectorAll('.torchbtn')) { b.classList.toggle('hidden', !ok); b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); }
+  }
+  async function toggleTorch() {
+    if (!torchTrack) return;
+    const want = !torchOn;
+    try { await torchTrack.applyConstraints({ advanced: [{ torch: want }] }); torchOn = want; }
+    catch (_) { toast('Couldn\'t switch the torch ' + (want ? 'on' : 'off'), 3000); }
+    for (const b of document.querySelectorAll('.torchbtn')) { b.classList.toggle('on', torchOn); b.setAttribute('aria-pressed', String(torchOn)); }
   }
 
   $('invFile').onchange = async (e) => {
@@ -753,6 +882,8 @@
   document.addEventListener('submit', async (e) => {
     if (e.target.id === 'actForm') { e.preventDefault(); saveAction(e.target); }
     if (e.target.id === 'spendForm') { e.preventDefault(); spendSave(); }
+    if (e.target.id === 'selMoveForm') { e.preventDefault(); selMoveSave(e.target); }
+    if (e.target.id === 'sellForm') e.preventDefault();
     if (e.target.id === 'stockForm') { e.preventDefault(); stock = { loc: e.target.loc.value, found: new Set(), unknown: new Set() }; runStockScan(); }
     if (e.target.id === 'quickUnlock') {
       e.preventDefault();
@@ -787,7 +918,7 @@
     if (!want.length) throw new Error('This phone can\'t scan that kind of code.');
     const detector = new BarcodeDetector({ formats: want });
     scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-    const v = $('scanVideo'); v.srcObject = scanStream; await v.play();
+    const v = $('scanVideo'); v.srcObject = scanStream; await v.play(); torchFor(scanStream);
     $('scanCount').textContent = ''; $('scanCloseBtn').textContent = 'Cancel';
     $('scanner').classList.remove('hidden');
     return new Promise((resolve) => {
@@ -807,7 +938,7 @@
     if (!want.length) throw new Error('This phone can\'t scan that kind of code.');
     const detector = new BarcodeDetector({ formats: want });
     scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-    const v = $('scanVideo'); v.srcObject = scanStream; await v.play();
+    const v = $('scanVideo'); v.srcObject = scanStream; await v.play(); torchFor(scanStream);
     $('scanCloseBtn').textContent = 'Finish';
     $('scanner').classList.remove('hidden');
     return new Promise((resolve) => {
@@ -1048,7 +1179,7 @@
   function stopScan() {
     clearTimeout(scanTimer);
     if (scanStream) scanStream.getTracks().forEach(t => t.stop());
-    scanStream = null;
+    scanStream = null; torchFor(null);
     $('scanner').classList.add('hidden');
   }
 
@@ -1137,7 +1268,7 @@
   async function roomScan(place) {
     room = { place, best: {}, lastShot: {}, errors: 0 };
     roomStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
-    const v = $('roomVideo'); v.srcObject = roomStream; await v.play();
+    const v = $('roomVideo'); v.srcObject = roomStream; await v.play(); torchFor(roomStream);
     $('roomFound').textContent = 'Point the camera at your things';
     $('roomScanner').classList.remove('hidden');
     const cv = $('roomBoxes'), g = cv.getContext('2d');
@@ -1211,6 +1342,7 @@
   function roomStop() {
     clearTimeout(roomTimer);
     if (roomStream) roomStream.getTracks().forEach(t => t.stop());
+    torchFor(null);
     roomStream = null;
     $('roomScanner').classList.add('hidden');
   }
@@ -1358,7 +1490,7 @@
     try {
       dscan.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false });
     } catch (ex) { toast('The camera isn\'t available. You can choose photos instead.', 4500); docDetails(); return; }
-    const v = $('docVideo'); v.srcObject = dscan.stream; await v.play();
+    const v = $('docVideo'); v.srcObject = dscan.stream; await v.play(); torchFor(dscan.stream);
     $('docScanner').classList.remove('hidden');
     docCount();
     const cv = $('docOutline'), g = cv.getContext('2d');
@@ -1381,7 +1513,7 @@
     loop();
   }
   function docCount() { const n = dscan ? dscan.doc.pages.length : 0; $('docDoneBtn').textContent = n ? `Done (${n} page${n === 1 ? '' : 's'})` : 'Done'; }
-  function docStopCamera() { if (!dscan) return; clearTimeout(dscan.timer); if (dscan.stream) dscan.stream.getTracks().forEach(t => t.stop()); dscan.stream = null; $('docScanner').classList.add('hidden'); }
+  function docStopCamera() { if (!dscan) return; clearTimeout(dscan.timer); if (dscan.stream) dscan.stream.getTracks().forEach(t => t.stop()); dscan.stream = null; torchFor(null); $('docScanner').classList.add('hidden'); }
   function docShoot() {
     const v = $('docVideo'); if (!v.videoWidth) return;
     const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
@@ -1813,6 +1945,7 @@
       return;
     }
     const invCard = e.target.closest('[data-inv]');
+    if (invCard && selMode) { const id = invCard.dataset.inv; if (chosen.has(id)) chosen.delete(id); else chosen.add(id); invCard.classList.toggle('chosen', chosen.has(id)); invCard.setAttribute('aria-checked', String(chosen.has(id))); selCountText(); return; }
     if (invCard) { showInvItem(invCard.dataset.inv); return; }
     const card = e.target.closest('.item[data-id]');
     if (card) { const it = items.find(i => i.id === card.dataset.id); if (it) showForm(it); return; }
@@ -1829,6 +1962,15 @@
     switch (a.dataset.act) {
       case 'new': showForm(null); break;
       case 'copyLast': copyLastItem(); break;
+      case 'torch': toggleTorch(); break;
+      case 'photos': showPhotos(a.dataset.id, Number(a.dataset.i || 0)); break;
+      case 'sell': sellSheet(a.dataset.id); break;
+      case 'sellCopy': { const f = $('sellForm'); if (f) copyText(a.dataset.what === 'title' ? f.elements.title.value.trim() : sellText(f), a.dataset.what === 'title' ? 'Title' : 'Description'); break; }
+      case 'sellShare': sellShare(); break;
+      case 'selMode': setSelMode(!selMode); break;
+      case 'selAll': for (const id of shownIds) chosen.add(id); renderInv(); break;
+      case 'selMove': selMoveSheet(); break;
+      case 'closePane': closePane(); break;
       case 'readReceipt': readReceiptIntoForm(); break;
       case 'readLabel': readLabelIntoForm(); break;
       case 'spend': spendForm(null); break;

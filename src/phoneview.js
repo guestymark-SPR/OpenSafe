@@ -4,6 +4,7 @@
 // which the phone can decrypt with the browser's built-in Web Crypto.
 
 const crypto = require('crypto');
+const { buildListing } = require('./listing');
 
 const ITERATIONS = 310000;
 const CAPTURE_URL = 'https://guestymark-spr.github.io/OpenSafe/';
@@ -32,7 +33,8 @@ function decryptView(text, passphrase) { // used by tests; the phone does the sa
 /**
  * Build the read-only inventory. makeThumb(buffer, ext) returns a small JPEG data URL (or null).
  */
-function buildView(store, { includeVault = false, makeThumb, docs = null }) {
+function buildView(store, { includeVault = false, makeThumb, makePhoto = null, docs = null }) {
+  let photoBytes = 0, photosLeftOut = 0;
   const assets = store.allAssets().filter(a => includeVault || !store.isVaultAsset(a));
   const policies = store.data.policies || [];
   const items = assets.map(a => {
@@ -40,13 +42,24 @@ function buildView(store, { includeVault = false, makeThumb, docs = null }) {
     let thumb = null;
     if (cover && makeThumb) { try { thumb = makeThumb(store.readAttachment(a.id, cover.file), cover.file); } catch (_) { thumb = null; } }
     const pol = policies.find(p => p.id === a.policyId);
+    // "Include bigger photos": every photo (not vault ones) at phone-screen size, up to PHOTO_LIMITS
+    let pics;
+    if (makePhoto) {
+      pics = [];
+      for (const p of a.photos.filter(x => !x.vault).slice(0, PHOTO_LIMITS.perItem)) {
+        if (photoBytes >= PHOTO_LIMITS.totalBytes) { photosLeftOut++; continue; }
+        try { const u = makePhoto(store.readAttachment(a.id, p.file), p.file); if (u) { pics.push(u); photoBytes += u.length; } } catch (_) { /* a photo that can't be read is left out */ }
+      }
+    }
+    let listing = null;
+    try { listing = buildListing(store, a); } catch (_) { listing = null; }
     return {
       id: a.id, name: a.name, category: a.category, location: a.location, status: a.status, brand: a.brand, model: a.model,
       serial: a.serial, barcode: a.barcode, webLink: a.webLink, condition: a.condition, purchaseDate: a.purchaseDate, purchasePrice: a.purchasePrice,
       supplier: a.supplier, currentValue: a.currentValue, warrantyExpiry: a.warrantyExpiry,
       insurer: pol ? pol.insurer : a.insurer, policyNumber: pol ? pol.policyNumber : a.policyNumber, insuredValue: a.insuredValue,
       lentTo: a.lentTo, lentContact: a.lentContact, dueBack: a.dueBack, details: a.details, tags: a.tags, notes: a.notes,
-      grab: !!a.grab, owner: a.owner, borrowedFrom: a.borrowedFrom, returnBy: a.returnBy, photos: a.photos.length, documents: a.documents.length, inVault: store.isVaultAsset(a), thumb
+      grab: !!a.grab, owner: a.owner, borrowedFrom: a.borrowedFrom, returnBy: a.returnBy, photos: a.photos.length, documents: a.documents.length, inVault: store.isVaultAsset(a), thumb, pics, listing
     };
   });
   const ids = new Set(items.map(i => i.id));
@@ -67,10 +80,12 @@ function buildView(store, { includeVault = false, makeThumb, docs = null }) {
   let budgetCats = [];
   try { budgetCats = store.budget().categories.filter(c => c.kind === 'spend').map(c => c.name); } catch (_) { budgetCats = []; }
   const out = { exportedAt: new Date().toISOString(), count: items.length, items, trips, coming, budgetCats };
+  if (makePhoto) { out.bigPhotos = true; out.photosLeftOut = photosLeftOut; }
   if (docs && docs.length) out.docs = docs.map(d => Object.assign({}, d, { assetIds: (d.assetIds || []).filter(id => ids.has(id)) }));
   return out;
 }
 
+const PHOTO_LIMITS = { perItem: 8, totalBytes: 150 * 1024 * 1024, size: 1600 };
 const LIMITS = { pagesPerDoc: 40, pages: 300, width: 1100, text: 30000 };
 const extOf = (f) => (String(f).match(/\.[a-z0-9]+$/i) || [''])[0].toLowerCase();
 /**
@@ -114,4 +129,4 @@ async function buildDocs(store, entries, tools, limits = LIMITS) {
   return { docs, skipped, pages: total };
 }
 
-module.exports = { buildDocs, LIMITS,  encryptView, decryptView, buildView, itemLink, placeLink, CAPTURE_URL, ITERATIONS };
+module.exports = { buildDocs, LIMITS, PHOTO_LIMITS, encryptView, decryptView, buildView, itemLink, placeLink, CAPTURE_URL, ITERATIONS };

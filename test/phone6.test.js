@@ -153,3 +153,27 @@ test('the phone inventory carries what is coming up and the spending categories'
   const back = pv.decryptView(pv.encryptView(v, 'phone pass 1'), 'phone pass 1');
   assert.strictEqual(back.coming.length, v.coming.length);
 });
+
+test('bigger photos and Sell it text go in the phone inventory when asked, never vault photos or private details', () => {
+  const s = tmpStore();
+  const a = s.saveAsset({ name: 'Camera', brand: 'Sony', model: 'A7 III', serial: 'SN-SECRET-1', notes: 'Private note', purchasePrice: 1500, condition: 'Good' });
+  for (const n of [1, 2, 3]) s.addPhoto(a.id, `p${n}.jpg`, Buffer.from('photo' + n));
+  const plain = pv.buildView(s, {});
+  assert.strictEqual(plain.items[0].pics, undefined);
+  assert.strictEqual(plain.bigPhotos, undefined);
+  assert.match(plain.items[0].listing.title, /Sony Camera A7 III/);
+  assert.doesNotMatch(plain.items[0].listing.text, /SN-SECRET-1|Private note|1500/);
+  const seen = [];
+  const v = pv.buildView(s, { makePhoto: (buf) => { seen.push(buf.toString()); return 'data:image/jpeg;base64,' + buf.toString('base64'); } });
+  assert.strictEqual(v.items[0].pics.length, 3);
+  assert.deepStrictEqual(seen, ['photo1', 'photo2', 'photo3']);
+  assert.strictEqual(v.bigPhotos, true);
+  assert.strictEqual(v.photosLeftOut, 0);
+  // the size limit: photos past it are left out and counted
+  const old = pv.PHOTO_LIMITS.totalBytes; pv.PHOTO_LIMITS.totalBytes = 30;
+  try {
+    const v2 = pv.buildView(s, { makePhoto: () => 'data:image/jpeg;base64,' + 'A'.repeat(20) });
+    assert.strictEqual(v2.items[0].pics.length, 1);
+    assert.strictEqual(v2.photosLeftOut, 2);
+  } finally { pv.PHOTO_LIMITS.totalBytes = old; }
+});
