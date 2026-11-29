@@ -55,7 +55,7 @@ app.on('browser-window-created', (_e, win) => {
       R.pricePaid = await js(`[...document.querySelectorAll('.kv > div')].map(d => d.innerText.replace(/\\n/g, ': ')).find(t => t.startsWith('Price paid'))`);
       // photos and videos of a place
       await js(`(b => { b.dataset.nav = 'places'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
-      await js(`document.querySelector('[data-action=placeSel][data-place="Home / Lounge"]').click()`); await wait(500);
+      await js(`(b => { b.dataset.action = 'goPlace'; b.dataset.place = 'Home / Lounge'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       R.placeCardEmpty = await js(`[...document.querySelectorAll('.card h2')].map(h => h.innerText).find(t => t.includes('Photos and videos')) + ' | ' + document.querySelector('.places h1, .places h2, .card h1')?.innerText`);
       await js(`document.querySelector('[data-action=placeAdd]').click()`); await wait(800);
       R.placeRows = await js(`[...document.querySelectorAll('[data-action=placeOpen]')].map(b => b.closest('.rowi').innerText.replace(/\\s+/g, ' ').trim())`);
@@ -63,7 +63,8 @@ app.on('browser-window-created', (_e, win) => {
       R.openedVideo = openedPaths.slice(-1)[0] && fs.readFileSync(openedPaths.slice(-1)[0], 'utf8');
       await shot('e2-place-videos');
       await js(`(b => { b.dataset.nav = 'places'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
-      R.dashMarker = await js(`!!document.querySelector('[data-action=placeSel][data-place="Home / Lounge"] svg') && !document.querySelector('[data-action=placeSel][data-place="Home / Bedroom"] svg')`);
+      await js(`${"(b => { b.dataset.action = 'goPlace'; b.dataset.place = 'Home'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))"}`); await wait(400);
+      R.dashMarker = await js(`!!document.querySelector('.frow[data-k="Home / Lounge"] .fmedia') && !document.querySelector('.frow[data-k="Home / Bedroom"] .fmedia')`);
       // place labels
       await js(`(b => { b.dataset.nav = 'reports'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       await js(`document.querySelector('[data-action=placeLabelsMany]').click()`); await wait(400);

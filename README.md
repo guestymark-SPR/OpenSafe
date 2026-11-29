@@ -11,13 +11,19 @@ Everything stays on your PC. There's no account, no cloud and no subscription.
 The sidebar has five sections. Each section's pages are tabs along the top, and a section opens on the page you were last on in it:
 
 - **Home:** **Overview** and **Reminders**.
-- **Things:** **Items**, **Places** (every room, shelf and box with what's in it, its photos and videos, and its label) and **Packing lists**.
-- **Paperwork:** **Documents** (scanned letters and important papers), **Data** (saved emails, PDFs, Word files, photos and anything else), **Insurance** and the **Vault**.
+- **Things:** **Places** (first), **All items** and **Packing lists**.
+- **Paperwork:** **Folders** (first), **Documents**, **Data**, **Insurance** and the **Vault**.
 - **Money:** Bills & budget: **This month**, **Transactions**, **Bills & income**, **Coming up**, **Savings goals**, **Ways to save**, **Plan** and **Net worth**.
 - **Tools:** **Reports & printing**, **Phone app**, **Import & backup** and **Help & what's new**.
 - **Settings**, **Lock OpenSafe** (when password protection is on) and **+ New** sit at the bottom. Settings has three tabs: **Security & reminders**, **Your lists** and **Look & layout**.
 
 Hold a section in the sidebar for a moment and drag it to change the order (or Alt+↑ / Alt+↓). **Settings → Look & layout → Sections and pages** hides a page or a whole section you don't use; right-clicking a section hides it too.
+
+**Folders, like Outlook.** **Things → Places** and **Paperwork → Folders** have a list on the left that opens and closes (click the arrow, or use → and ←), and on the right the folders inside the one you're in, as tiles to click into, then what's kept right there. A trail along the top (All places › Home › Garage) and the back arrow take you up again.
+
+- **Places:** every room, cupboard, shelf and box, with how many things are in it and what they're worth. **New place here…** makes one inside the place you're in; **Rename…** renames it, and its items, the places inside it, and its photos and videos go with it. Tick **Include what's inside the places above** to see everything at once. **No location set** lists items with no place.
+- **Folders:** **Documents** and **Data** as folders (including the folders made by **Add a folder from the PC**), and **Cases** with each case's letters oldest first. **New folder…** makes one even before anything is in it; **Rename…** and **Remove** (for an empty one).
+- Drag items onto a place, or documents onto a folder or a case, in the list or on the tiles. Hold over a closed folder in the list and it opens.
 
 **Home** is an overview: a tile for each area (Things, Paperwork, Money, Insurance) with its key number, which opens that area when clicked; **Needs you** (overdue reminders, a possible shortfall, categories over their limit, payments with no category, regular payments found, automatic backups off, items with no receipt, photo, serial number or insurer), each line going straight to the place to deal with it; **Coming up**; and below, **Your things** (value by category, recently added, product recalls, places and who owns what).
 

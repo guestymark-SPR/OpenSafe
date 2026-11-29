@@ -2119,7 +2119,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       if (to.newFolder) newFolderForm(info.ids);
       else if (to.link) linkPick(info.ids);
       else if (to.vault !== undefined) { await run(() => Promise.all(info.ids.map(id => keep.libVault(id, to.vault)))); await refresh(); }
-      else await libMoveIds(info.ids, to, to.kind === 'document' ? 'Documents' : to.folder ? 'Data › ' + to.folder : 'Data');
+      else await libMoveIds(info.ids, to, to.caseName ? 'the case ' + to.caseName : (to.kind === 'document' ? 'Documents' : 'Data') + (to.folder ? ' › ' + to.folder : ''));
     }
   }
   // dragging a file out of OpenSafe, to the desktop, a folder or an email: Windows does the copying
@@ -2158,10 +2158,45 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     document.body.appendChild(g); e.dataTransfer.setDragImage(g, 10, 10); setTimeout(() => g.remove(), 0);
   });
   document.addEventListener('dragend', () => setTimeout(endDrag, 50));
+  // the folder tree by keyboard: ↑ ↓ move, → opens, ← closes or goes up, Enter opens the folder
+  document.addEventListener('keydown', (e) => {
+    const r = e.target.closest && e.target.closest('.frow');
+    if (!r || e.ctrlKey || e.altKey) return;
+    const rows = $$('.ftree .frow'), i = rows.indexOf(r), k = r.dataset.k, exp = r.getAttribute('aria-expanded');
+    const refocus = (key) => { const x = $$('.ftree .frow').find(y => y.dataset.k === key); if (x) x.focus(); };
+    if (e.key === 'ArrowDown' && rows[i + 1]) { e.preventDefault(); rows[i + 1].focus(); }
+    else if (e.key === 'ArrowUp' && rows[i - 1]) { e.preventDefault(); rows[i - 1].focus(); }
+    else if (e.key === 'ArrowRight' && exp === 'false') { e.preventDefault(); fOpen().add(k); fOpen().delete('-' + k); fSaveOpen(); render(); refocus(k); }
+    else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (exp === 'true') { const t = r.querySelector('.ftog'); if (t) t.click(); refocus(k); }
+      else { const pre = /^[dac]:/.test(k) ? k.slice(0, 2) : '', F = pre ? k.slice(2) : k, up = F.includes(' / ') ? pre + F.split(' / ').slice(0, -1).join(' / ') : pre; if (up !== k) refocus(up); }
+    } else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); r.click(); refocus(k); }
+  });
+  // folders and places in the folder browser take drops too
+  document.addEventListener('dragover', (e) => {
+    const t = dragInfo && e.target.closest && e.target.closest('[data-fdrop]');
+    if (!t) return;
+    const to = JSON.parse(t.dataset.fdrop);
+    if ((dragInfo.type === 'items') !== (to.loc !== undefined)) return; // items onto places, documents onto folders
+    e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+    $$('.fover').forEach(x => x !== t && x.classList.remove('fover')); t.classList.add('fover');
+    // hovering on a closed folder opens it after a moment, like Outlook
+    if (t.classList.contains('frow') && t.getAttribute('aria-expanded') === 'false') { clearTimeout(dragInfo.openT); dragInfo.openT = setTimeout(() => { if (dragInfo && t.isConnected) { fOpen().add(t.dataset.k); fSaveOpen(); const keepInfo = dragInfo; render(); dragInfo = keepInfo; } }, 900); }
+  });
+  document.addEventListener('dragleave', (e) => { const t = e.target.closest && e.target.closest('[data-fdrop]'); if (t) t.classList.remove('fover'); });
+  document.addEventListener('drop', async (e) => {
+    const t = dragInfo && e.target.closest && e.target.closest('[data-fdrop]');
+    if (!t) return;
+    e.preventDefault(); e.stopPropagation();
+    const to = JSON.parse(t.dataset.fdrop), info = dragInfo; endDrag();
+    await dropOn(info, to);
+  }, true);
 
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.32.0', 'Folders, like Outlook', ['<b>Things</b> now opens on <b>Places</b>: a list of places on the left that opens and closes like Outlook\'s folders, and on the right the places inside the one you\'re in, as folders to click into, then the items kept right there.', '<b>Paperwork</b> now opens on <b>Folders</b>: Documents, Cases and Data the same way. Make a folder before anything is in it, rename it, or remove an empty one.', 'Drag items onto a place, or documents onto a folder or case, on either side. Hold over a closed folder and it opens. Places can be renamed too: their items, photos and videos go with them.', 'Keyboard: ↑ ↓ to move, → to open, ← to close, Enter to go in.']],
     ['2.31.0', 'More from the phone app', ['<b>Read a receipt</b> on the phone: it fills in the shop, date and price, and <b>Read serial number</b> reads a label. It runs on the phone, offline after a one-time download of about 7 MB.', '<b>Log a service</b> on the phone (Scan → Log a service, or after scanning a label): type, mileage, cost, who did it, next due and a photo of the invoice. It goes into the item\'s service log, and updates the mileage and MOT date.', '<b>Vehicle or boat</b> boxes when adding an item on the phone: registration, VIN, mileage, MOT, tax and service dates (or a boat\'s details).', '<b>Coming up</b> on the phone\'s Home page: warranties, MOT, tax, services, insurance renewals, letters and things due back, from your next inventory file.', '<b>Spending receipts</b>: photograph a receipt on the phone for Bills &amp; budget. Cash ones are added as spending from a "Cash" account; card ones are matched to the payment when you import your bank statement, with a <b>Receipt</b> link on the transaction.', '<b>Same as last item</b> copies the category, place, shop and date when adding several things, and <b>packing-list ticks</b> made on the phone now come back to the PC.', '<b>Lock with fingerprint</b> (Capture\'s ⋮ menu): it asks for your fingerprint or screen lock when it opens and after a minute away.']],
     ['2.30.0', 'A new phone app layout', ['OpenSafe Capture has a <b>bar along the bottom</b>: Home, Scan, Items and Send, with a round <b>+</b> in the middle to add an item.', '<b>Home</b> shows what\'s waiting to send and your inventory, with quick buttons to scan a label, a letter or a room. <b>Send</b> has a red number when things are waiting.', 'The same colours and line icons as the PC app, and <b>dark mode</b> that follows the phone. Open Capture once with internet to get the new version.']],
     ['2.29.0', 'A new layout', ['The sidebar is now five sections: <b>Home, Things, Paperwork, Money and Tools</b>. Each has its pages as tabs along the top, and opens on the page you were last on.', '<b>Home</b> is an overview: a tile for each area with its key number, <b>Needs you</b> (what\'s worth doing) and <b>Coming up</b>, then a summary of your things.', 'Bills &amp; budget\'s tabs are Money\'s tabs. <b>Settings</b> is in three tabs: Security &amp; reminders, Your lists, and Look &amp; layout.', 'Settings → Look &amp; layout → <b>Sections and pages</b> hides a page or a whole section; hold and drag a section to reorder.']],
@@ -2222,6 +2257,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     ['addfolder', 2, 'Add a folder', 'Documents → Add a folder… and choose a folder with a few files and a folder inside it. Each file should become its own document, filed under the folder\'s name.'],
     ['sidebar', 1, 'Reorder the sidebar', 'Hold the mouse button down on a sidebar section for a moment, then drag it up or down and let go. Close and reopen OpenSafe: the order should stay. Right-click a section to hide it; Settings → Look & layout → Sections and pages puts it back.'],
     ['undo', 1, 'Undo', 'Delete an item: the message at the bottom should have Undo, and pressing it should bring the item straight back. Change a transaction\'s category and press Ctrl+Z.'],
+    ['folders', 1, 'Folders, like Outlook', 'Things → Places: click the arrows on the left to open and close places, click a place to go in. Drag an item onto another place in the list: it should move. Paperwork → Folders: make a New folder, drag a document onto it, and Rename it.'],
     ['phone2', 1, 'The new phone app', 'Open Capture on your phone with internet (close it fully and open it again if it looks the same). The bar along the bottom should show Home, Scan, +, Items and Send. Add an item with +: Send should show a red 1.'],
     ['hubs', 1, 'The new layout', 'Click each of the five sections in the sidebar: its pages should be tabs along the top. Go to Things → Places, then Home, then Things again: it should open on Places.'],
     ['hometiles', 1, 'Home', 'Home → click each of the four tiles: each should open its area. Click a line under "Needs you": it should go to the right place.'],
@@ -2538,7 +2574,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     item: ['An item', 'Everything about one thing you own: details, photos, documents and its service log. The value history shows how its value has changed.'],
     docs: ['Documents', 'Letters and paperwork: drag files in, or add a whole folder. OpenSafe reads the words in them so you can search, and you can group them into cases, reply to letters and set deadlines.'],
     files: ['Data', 'Any other files you want to keep safely: spreadsheets, emails, photos, downloads. Organise them into folders. Drag the arrow on a row to copy a file back out.'],
-    places: ['Places', 'Where your things are: rooms, garages, a storage unit. Places can be inside places. Useful for an insurance claim room by room.'],
+    places: ['Places', 'Your things by where they are, like folders in Outlook: the list on the left opens and closes (click the arrow), and clicking a place shows the places inside it as folders, then the items kept right there. Drag items onto a place to move them. New place adds a room, cupboard, shelf or box inside the one you\'re in.'],
+    folders: ['Folders', 'Documents, cases and Data as folders, like Outlook: open and close them on the left, click a folder to see the folders inside it and what\'s in it. Drag documents onto a folder (or a case) to move them. New folder makes one, even before anything is in it.'],
     trips: ['Packing lists', 'Lists for trips made from the things in OpenSafe, so you know what you took and what came back.'],
     budget: ['Money', 'Import your bank statements (CSV or PDF), give spending a category, and see what\'s left each month. The tabs along the top: This month, Transactions, Bills & income (what\'s regular), Coming up (warns if you could run short), Savings goals, Ways to save, and in full mode Plan and Net worth.'],
     policies: ['Insurance', 'Your policies, what they cover, when they renew and what they cost each year, so you can compare at renewal.'],
@@ -2586,7 +2623,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   function commands() {
     const d = state.snap.data, list = [];
     const page = (k, l, words) => list.push({ label: 'Go to ' + l, words, run: () => go(k), icon: 'chevron' });
-    page('dashboard', 'Home', 'start summary'); page('reminders', 'Reminders', 'due warranty'); page('items', 'Items', 'things inventory'); page('docs', 'Documents', 'letters paperwork');
+    page('dashboard', 'Home', 'start summary'); page('reminders', 'Reminders', 'due warranty'); page('items', 'Items', 'things inventory'); page('docs', 'Documents', 'letters paperwork'); page('folders', 'Folders', 'paperwork documents data cases tree');
     page('files', 'Data', 'files folders'); page('places', 'Places', 'rooms locations'); page('trips', 'Packing lists', 'trip'); page('budget', 'Bills & budget', 'money bank spending');
     page('policies', 'Insurance', 'policy cover'); page('vault', 'Vault', 'private pin'); page('reports', 'Reports & printing', 'print pdf claim'); page('phone', 'Phone app', 'capture');
     page('data', 'Import & backup', 'backup restore'); page('settings', 'Settings', 'options password'); page('help', 'Help and what\'s new', 'news');
@@ -2667,8 +2704,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // [view, label, icon, colour]; Money's pages are the tabs of Bills & budget.
   const HUBS = [
     { id: 'home', label: 'Home', icon: 'home', c: 1, pages: [['dashboard', 'Overview', 'home', 1], ['reminders', 'Reminders', 'bell', 7]] },
-    { id: 'things', label: 'Things', icon: 'box', c: 2, pages: [['items', 'Items', 'box', 2], ['places', 'Places', 'pin', 6], ['trips', 'Packing lists', 'bag', 4]] },
-    { id: 'paperwork', label: 'Paperwork', icon: 'letter', c: 5, pages: [['docs', 'Documents', 'letter', 5], ['files', 'Data', 'folder', 8], ['policies', 'Insurance', 'shield', 1], ['vault', 'Vault', 'lock', 5]] },
+    { id: 'things', label: 'Things', icon: 'box', c: 2, pages: [['places', 'Places', 'pin', 6], ['items', 'All items', 'box', 2], ['trips', 'Packing lists', 'bag', 4]] },
+    { id: 'paperwork', label: 'Paperwork', icon: 'letter', c: 5, pages: [['folders', 'Folders', 'folder', 5], ['docs', 'Documents', 'letter', 7], ['files', 'Data', 'sheet', 8], ['policies', 'Insurance', 'shield', 1], ['vault', 'Vault', 'lock', 5]] },
     { id: 'money', label: 'Money', icon: 'pound', c: 3, pages: [['budget:overview', 'This month', 'pound', 1], ['budget:tx', 'Transactions', 'sheet', 3], ['budget:regular', 'Bills & income', 'calendar', 2], ['budget:calendar', 'Coming up', 'bell', 4], ['budget:goals', 'Savings goals', 'check', 5], ['budget:save', 'Ways to save', 'pound', 6], ['budget:plan', 'Plan', 'chart', 7, 'adv'], ['budget:worth', 'Net worth', 'chart', 8, 'adv']] },
     { id: 'tools', label: 'Tools', icon: 'printer', c: 8, pages: [['reports', 'Reports & printing', 'printer', 8], ['phone', 'Phone app', 'phone', 2], ['data', 'Import & backup', 'database', 6], ['help', 'Help & what\'s new', 'help', 3]] }
   ];
@@ -2716,7 +2753,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const pageKey = [state.view, state.itemId, state.libId, state.view === 'budget' ? state.btab : '', state.view === 'item' ? state.tab : ''].join('|');
     if (pageKey !== state.lastPageKey) { state.lastPageKey = pageKey; v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
     else v.classList.remove('enter');
-    const views = { dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, budget: viewBudget };
+    const views = { dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, folders: viewFolders, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, budget: viewBudget };
     v.innerHTML = (hub ? hubBar(hub, cur) : '') + (views[state.view] || viewDashboard)();
     const h1 = $('.head h1', v);
     if (h1 && PAGE_HELP[state.view]) h1.insertAdjacentHTML('beforeend', `<button type="button" class="helpq" data-action="pageHelp" title="What's this page for?" aria-label="What's this page for?">?</button>`);
@@ -2725,7 +2762,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (state.view === 'item') wireDrop();
     if (state.view === 'docs' || state.view === 'files') wireLibrary();
     if (state.view === 'libitem') loadLibItem();
-    if (state.view === 'search') loadLibThumbs();
+    if (state.view === 'search' || state.view === 'folders') loadLibThumbs();
     if (state.view === 'items' && state.f.q.trim().length > 1 && (!state.itemHits || state.itemHits.q !== state.f.q.trim())) {
       const q = state.f.q.trim();
       keep.searchAll(q).then(r => { state.itemHits = { q, ids: new Set(r.items.map(x => x.id)), why: new Map(r.items.filter(x => x.snippet).map(x => [x.id, x])) }; if (state.view === 'items' && state.f.q.trim() === q && r.items.some(x => x.snippet)) { const qi = $('#q'), pos = qi && qi.selectionStart, had = document.activeElement === qi; render(); if (had) { const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); } } }).catch(() => {});
@@ -3364,33 +3401,223 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   }
 
   // ---------- Places ----------
+  // ---------- Outlook-style folders: a tree on the left, what's inside on the right ----------
+  /** Opened folders in the tree, kept on this PC. */
+  function fOpen() { if (!state.fOpenSet) state.fOpenSet = new Set(lsGet('fOpen', [])); return state.fOpenSet; }
+  function fSaveOpen() { lsSet('fOpen', [...fOpen()].slice(-400)); }
+  /** Build a tree from "A / B / C" paths. */
+  function pathTree(paths, keyOf) {
+    const nodes = new Map(), roots = [];
+    for (const p of [...new Set(paths)].sort((a, b) => a.localeCompare(b, 'en-GB'))) {
+      const parts = p.split(' / ');
+      parts.forEach((part, i) => {
+        const path = parts.slice(0, i + 1).join(' / ');
+        if (nodes.has(path)) return;
+        const n = { path, k: keyOf(path), label: part, kids: [] };
+        nodes.set(path, n);
+        if (i === 0) roots.push(n); else nodes.get(parts.slice(0, i).join(' / ')).kids.push(n);
+      });
+    }
+    return { roots, nodes };
+  }
+  /** Tree rows: an arrow to open and close, the name, how many things are in it. */
+  /** Is folder k one of the folders that cur is inside? ('' is All places; 'd:' is the Documents root) */
+  function fAncestor(k, cur) {
+    if (!cur || cur === k) return false;
+    if (k === '') return cur !== '\u0000none';
+    if (/^[dac]:$/.test(k)) return cur.startsWith(k);
+    return cur.startsWith(k + ' / ');
+  }
+  /** Open in the tree: opened by you, holding the folder you're in, or a top folder you haven't closed. */
+  function fIsOpen(n, cur) { const o = fOpen(); return o.has(n.k) || fAncestor(n.k, cur) || ((!!n.root || n.k === cur) && !o.has('-' + n.k)); }
+  function treeHtml(nodes, cur, act, depth = 0) {
+    return nodes.map(n => {
+      const has = n.kids && n.kids.length, isOpen = has && fIsOpen(n, cur);
+      return `<div class="frow ${n.k === cur ? 'on' : ''} ${n.count ? '' : 'none'}" role="treeitem" aria-expanded="${has ? !!isOpen : ''}" aria-selected="${n.k === cur}" tabindex="0"
+          data-action="${act}" data-k="${esc(n.k)}" ${n.drop ? `data-fdrop='${esc(JSON.stringify(n.drop))}'` : ''} style="padding-left:${6 + depth * 16}px">
+        ${has ? `<span class="ftog" data-action="fTog" data-k="${esc(n.k)}" aria-label="${isOpen ? 'Close' : 'Open'} ${esc(n.label)}">${icon('chevron')}</span>` : '<span class="ftog none"></span>'}
+        ${icon(n.icon || 'folder')}<span class="fn">${esc(n.label)}</span>${n.media ? `<span class="fmedia" title="Has photos or videos">${icon('video')}</span>` : ''}${n.count ? `<span class="fc">${n.count}</span>` : ''}</div>
+        ${isOpen ? treeHtml(n.kids, cur, act, depth + 1) : ''}`;
+    }).join('');
+  }
+  /** Folders inside the open one, as big tiles: click to go in, drop things on them to move them there. */
+  function folderTiles(list, act) {
+    if (!list.length) return '';
+    return `<div class="ftiles">${list.map(n => `<button type="button" class="ftile" data-action="${act}" data-k="${esc(n.k)}" ${n.drop ? `data-fdrop='${esc(JSON.stringify(n.drop))}'` : ''} title="Open ${esc(n.label)}">
+        <span class="fti">${icon(n.icon || 'folder')}</span><span class="ftn"><b>${esc(n.label)}</b><span class="meta">${n.sub || (n.count ? `${n.count} inside` : 'Empty')}</span></span></button>`).join('')}</div>`;
+  }
+  function crumbs(trail, act) {
+    if (trail.length < 2) return '';
+    return `<div class="fcrumbs" role="navigation" aria-label="Where you are">${trail.map(([k, l], i) => i === trail.length - 1 ? `<b aria-current="location">${esc(l)}</b>` : `<a href="#" data-action="${act}" data-k="${esc(k)}">${esc(l)}</a><span class="sep">›</span>`).join('')}</div>`;
+  }
+
+  // Things → Places
   function viewPlaces() {
-    const paths = locPaths();
     const by = state.snap.summary.byLocation || {};
     const live = state.snap.data.assets.filter(a => !INACTIVE.includes(a.status));
-    const noLoc = live.filter(a => !a.location).length;
-    if (!paths.length) return `<div class="head"><h1>Places</h1></div>
-      <div class="card empty" style="max-width:720px;margin:0 auto">Places are the rooms, cupboards, shelves and boxes where your things are kept. Give an item a location to start. Use <b>/</b> for places inside places, for example <i>Home / Garage / Shelf 2</i>.</div>`;
-    const cur = paths.includes(state.place) ? state.place : (paths.filter(p => !p.includes(' / ')).sort((x, y) => ((by[y] || {}).count || 0) - ((by[x] || {}).count || 0))[0] || paths[0]);
+    const noLoc = live.filter(a => !a.location);
+    const paths = locPaths();
+    const NOLOC = '\u0000none';
+    const { roots, nodes } = pathTree(paths, p => p);
+    const dress = (n) => { const d = by[n.path] || {}; n.count = d.count || 0; n.value = d.value || 0; n.icon = n.path.includes(' / ') ? 'box' : 'pin'; n.drop = { loc: n.path }; n.media = !!(((state.snap.data.places || {})[n.path] || {}).files || []).length; n.sub = `${n.count} item${n.count === 1 ? '' : 's'}${n.value ? ' · ' + money0(n.value) : ''}`; n.kids.forEach(dress); };
+    roots.forEach(dress);
+    const cur = state.place === NOLOC ? NOLOC : nodes.has(state.place) ? state.place : '';
     state.place = cur;
-    const here = live.filter(a => inLoc(a.location, cur)).sort((x, y) => (x.location || '').localeCompare(y.location || '') || x.name.localeCompare(y.name, 'en-GB'));
-    const d = by[cur] || { count: here.length, value: 0 };
-    const parts = cur.split(' / ');
-    return `<div class="head"><h1>Places</h1><span class="sub">${paths.length} place${paths.length === 1 ? '' : 's'}</span><span class="spacer"></span><button class="btn" data-action="placeLabelsMany">${icon('printer')}Print place labels…</button></div>
-    <div class="places">
-      <div class="card ptree">${paths.map(p => { const dp = by[p] || { count: 0 }; const n = p.split(' / ').length - 1; return `<div class="prow ${p === cur ? 'on' : ''} ${dp.count ? '' : 'empty'}" data-action="placeSel" data-place="${esc(p)}" style="padding-left:${10 + n * 18}px">${n ? '<span class="tree-l"></span>' : icon('pin')}<span class="n">${esc(p.split(' / ').pop())}</span>${((state.snap.data.places || {})[p] || { files: [] }).files.length ? icon('video') : ''}<span class="c">${dp.count}</span></div>`; }).join('')}
-        ${noLoc ? `<div class="prow" data-action="gap" data-gap="noloc" style="margin-top:6px;border-top:1px solid var(--line2)"><span class="n faint">No location set</span><span class="c">${noLoc}</span></div>` : ''}</div>
-      <div>
-        <div class="card" style="margin-bottom:16px"><div style="display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap">
-          <div style="flex:1;min-width:220px">${parts.length > 1 ? `<div class="meta">${esc(parts.slice(0, -1).join(' / '))}</div>` : ''}<h2 style="font-size:20px;margin:2px 0 4px">${esc(parts[parts.length - 1])}</h2>
-            <div class="muted">${d.count} item${d.count === 1 ? '' : 's'}, including anything inside it · worth ${money0(d.value)}</div></div>
-          <button class="btn" data-action="filterLoc" data-loc="${esc(cur)}">${icon('box')}Show in Items</button>
-          <button class="btn" data-action="placeLabelOne" data-place="${esc(cur)}">${icon('qr')}Print label</button></div>
-          ${here.length ? `<table class="list" style="margin-top:14px"><thead><tr><th>Item</th><th>Where</th><th class="r">Value</th></tr></thead><tbody>
-            ${here.slice(0, 200).map(a => `<tr data-open="${a.id}" draggable="true" title="Drag onto another place to move it"><td><b>${esc(a.name)}</b>${a.status !== 'Owned' ? ` <span class="pill">${esc(a.status)}</span>` : ''}</td><td class="meta">${esc(a.location === cur ? '' : a.location.slice(cur.length + 3))}</td><td class="r nowrap">${value(a) ? money(value(a)) : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:12px 0 0">Nothing is recorded here.</p>'}</div>
-        ${placeCard(cur)}
-      </div>
-    </div>`;
+    const node = nodes.get(cur);
+    const top = { k: '', label: 'All places', icon: 'home', count: live.length, kids: roots, root: true };
+    const tree = treeHtml([top], cur, 'placeSel') + (noLoc.length ? treeHtml([{ k: NOLOC, label: 'No location set', icon: 'search', count: noLoc.length, kids: [] }], cur, 'placeSel') : '');
+    const kids = cur === NOLOC ? [] : cur ? node.kids : roots;
+    const deep = !!state.pDeep;
+    const here = (cur === NOLOC ? noLoc : cur ? live.filter(a => deep ? inLoc(a.location, cur) : a.location === cur) : []).sort((x, y) => (x.location || '').localeCompare(y.location || '') || x.name.localeCompare(y.name, 'en-GB'));
+    const trail = [['', 'All places'], ...(cur === NOLOC ? [[NOLOC, 'No location set']] : cur ? cur.split(' / ').map((p, i, a) => [a.slice(0, i + 1).join(' / '), p]) : [])];
+    const name = cur === NOLOC ? 'No location set' : cur ? cur.split(' / ').pop() : 'All places';
+    const d = cur && cur !== NOLOC ? by[cur] || { count: 0, value: 0 } : { count: live.length, value: state.snap.summary.currentTotal };
+    const inside = kids.length ? live.filter(a => cur ? inLoc(a.location, cur) && a.location !== cur : !!a.location).length : 0;
+    return `<div class="head"><h1>Places</h1><span class="sub">${paths.length} place${paths.length === 1 ? '' : 's'}</span><span class="spacer"></span>
+        <button class="btn" data-action="placeLabelsMany">${icon('printer')}Print place labels…</button>
+        <button class="btn primary" data-action="placeNew" data-place="${esc(cur === NOLOC ? '' : cur)}">${icon('plus')}New place${cur && cur !== NOLOC ? ' here' : ''}…</button></div>
+      <div class="fbrowser">
+        <div class="card ftree" role="tree" aria-label="Places">${tree}</div>
+        <div class="fmain">
+          <div class="card fhead">
+            ${crumbs(trail, 'placeSel')}
+            <div class="fhrow">
+              ${cur ? `<button class="btn icon" data-action="placeSel" data-k="${esc(cur === NOLOC || !cur.includes(' / ') ? '' : cur.split(' / ').slice(0, -1).join(' / '))}" title="Up one level" aria-label="Up one level">${icon('back')}</button>` : ''}
+              <div style="flex:1;min-width:0"><h2 class="fname">${icon(cur === NOLOC ? 'search' : cur ? (cur.includes(' / ') ? 'box' : 'pin') : 'home')}${esc(name)}</h2>
+                <div class="muted">${d.count} item${d.count === 1 ? '' : 's'}${cur && cur !== NOLOC ? ', including anything inside it' : ''} · worth ${money0(d.value)}</div></div>
+              ${cur && cur !== NOLOC ? `<button class="btn" data-action="filterLoc" data-loc="${esc(cur)}">${icon('box')}Show in Items</button>
+                <button class="btn" data-action="placeRename" data-place="${esc(cur)}">${icon('edit')}Rename…</button>
+                <button class="btn" data-action="placeLabelOne" data-place="${esc(cur)}">${icon('qr')}Label</button>` : ''}
+            </div></div>
+          ${kids.length ? `<div class="fsec">${kids.length} place${kids.length === 1 ? '' : 's'} in here</div>${folderTiles(kids, 'placeSel')}` : ''}
+          ${cur ? `<div class="fsec">${cur === NOLOC ? 'Items with no location' : deep ? 'Everything in here, including inside the places above' : 'Items kept right here'}
+              ${cur !== NOLOC && inside ? `<span class="spacer"></span><label class="switch small"><input type="checkbox" data-action="pDeep" ${deep ? 'checked' : ''}> Include what's inside the places above (${inside})</label>` : ''}</div>
+            ${here.length ? `<div class="card" style="padding:0"><table class="list"><thead><tr><th style="width:52px"></th><th>Item</th><th>Category</th>${deep || cur === NOLOC ? '<th>Where</th>' : ''}<th class="r">Value</th></tr></thead><tbody>
+              ${here.slice(0, 500).map(a => `<tr data-open="${a.id}" draggable="true" title="Drag onto a place to move it"><td>${thumb(a)}</td><td><b>${esc(a.name)}</b>${a.status !== 'Owned' ? ` <span class="pill">${esc(a.status)}</span>` : ''}${a.brand ? `<div class="meta">${esc([a.brand, a.model].filter(Boolean).join(' '))}</div>` : ''}</td>
+                <td class="meta">${esc(a.category || '')}</td>${deep || cur === NOLOC ? `<td class="meta">${esc(cur === NOLOC ? '' : a.location === cur ? 'Here' : a.location.slice(cur.length + 3))}</td>` : ''}<td class="r">${money0(value(a))}</td></tr>`).join('')}</tbody></table></div>`
+              : `<div class="card empty fempty">${kids.length ? 'Nothing is kept right here: open a place above.' : 'Nothing here yet. Drag items onto this place in the list on the left, or give an item this location.'}</div>`}
+            ${cur !== NOLOC ? placeCard(cur) : ''}`
+          : `<p class="faint small">Click a place to go into it. Drag items onto a place, here or on the left, to move them. Use <b>New place</b> to add rooms, cupboards, shelves and boxes.</p>`}
+        </div>
+      </div>`;
+  }
+  function placeNewForm(parent) {
+    openModal(`<form class="dialog narrow" id="pnForm"><div class="dh"><h2>${parent ? `New place in ${esc(parent.split(' / ').pop())}` : 'New place'}</h2></div><div class="db">
+      <label class="f s3">Name<input name="name" maxlength="120" required placeholder="${parent ? 'e.g. Top shelf, Blue box' : 'e.g. Home, Garage, Storage unit'}"></label>
+      ${parent ? `<p class="s3 muted small" style="margin:0">It goes inside <b>${esc(parent)}</b>.</p>` : ''}</div>
+      <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">${icon('plus')}Make it</button></div></form>`);
+    $('#pnForm').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const nm = ev.target.name.value.split('/').map(x => x.trim()).filter(Boolean).join(' / ');
+      if (!nm) return;
+      const loc = parent ? parent + ' / ' + nm : nm, locs = state.snap.data.locations;
+      if (!locs.includes(loc)) await run(() => keep.setLists(state.snap.data.categories, [...locs, loc]));
+      closeModal(); if (parent) fOpen().add(parent), fSaveOpen(); state.place = loc; await refresh(); toast(`✓ ${nm} made`, 2500);
+    };
+  }
+  function placeRenameForm(p) {
+    const parts = p.split(' / ');
+    openModal(`<form class="dialog narrow" id="prForm"><div class="dh"><h2>Rename ${esc(parts[parts.length - 1])}</h2></div><div class="db">
+      <label class="f s3">New name<input name="name" maxlength="120" required value="${esc(parts[parts.length - 1])}"></label>
+      <p class="s3 muted small" style="margin:0">Everything in it, the places inside it, and its photos and videos go with it.</p></div>
+      <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Rename</button></div></form>`);
+    $('#prForm').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const nm = ev.target.name.value.replace(/\//g, '-').trim(); if (!nm) return;
+      const to = [...parts.slice(0, -1), nm].join(' / ');
+      const n = await run(() => keep.placeRename(p, to));
+      if (n === undefined) return;
+      closeModal(); state.place = to; await refresh(); toast(`✓ Renamed${n ? `, ${n} item${n === 1 ? '' : 's'} updated` : ''}`, 3000);
+    };
+  }
+
+  // Paperwork → Folders: Documents, cases and Data as folders
+  function viewFolders() {
+    const docs = libEntries('document'), data = libEntries('data');
+    const extra = state.snap.data.libFolderList || [];
+    const cases = state.snap.data.libCases || [];
+    const KIND = { d: 'document', a: 'data' };
+    const mk = (pre, kind, list) => {
+      const t = pathTree([...list.map(e => e.folder).filter(Boolean), ...extra.filter(f => f.kind === kind).map(f => f.path)], p => pre + ':' + p);
+      const dress = (n) => { n.count = list.filter(e => e.folder === n.path || (e.folder || '').startsWith(n.path + ' / ')).length; n.drop = { kind, folder: n.path }; n.kind = kind; n.kids.forEach(dress); };
+      t.roots.forEach(dress); return t;
+    };
+    const D = mk('d', 'document', docs), A = mk('a', 'data', data);
+    const caseNodes = cases.map(c => ({ k: 'c:' + c.name, label: c.name, icon: 'letter', count: c.count, kids: [], drop: { kind: 'document', caseName: c.name }, sub: `${c.count} letter${c.count === 1 ? '' : 's'}${c.last ? ' · last ' + ukDate(c.last) : ''}` }));
+    const roots = [
+      { k: 'd:', label: 'Documents', icon: 'letter', count: docs.length, kids: D.roots, drop: { kind: 'document', folder: '' }, root: true },
+      ...(cases.length ? [{ k: 'c:', label: 'Cases', icon: 'users', count: cases.length, kids: caseNodes, root: true }] : []),
+      { k: 'a:', label: 'Data', icon: 'folder', count: data.length, kids: A.roots, drop: { kind: 'data', folder: '' }, root: true }];
+    let cur = state.fKey || 'd:';
+    const pre = cur.slice(0, 1), path = cur.slice(2);
+    const ok = (pre === 'd' && (!path || D.nodes.has(path))) || (pre === 'a' && (!path || A.nodes.has(path))) || (pre === 'c' && (!path || cases.some(c => c.name === path)));
+    if (!ok) cur = 'd:';
+    state.fKey = cur;
+    const P = cur.slice(0, 1), F = cur.slice(2), root = roots.find(r => r.k === P + ':');
+    const node = P === 'd' ? D.nodes.get(F) : P === 'a' ? A.nodes.get(F) : null;
+    const kids = P === 'c' ? (F ? [] : caseNodes) : F ? node.kids : root.kids;
+    const kind = KIND[P];
+    const list = P === 'c' ? (F ? docs.filter(e => e.caseName === F).sort((x, y) => (x.docDate || x.createdAt).localeCompare(y.docDate || y.createdAt)) : [])
+      : (P === 'd' ? docs : data).filter(e => (e.folder || '') === F).sort((x, y) => (y.docDate || y.createdAt).localeCompare(x.docDate || x.createdAt));
+    const trail = [[P + ':', root.label], ...(F ? (P === 'c' ? [[cur, F]] : F.split(' / ').map((p, i, a) => [P + ':' + a.slice(0, i + 1).join(' / '), p])) : [])];
+    const name = F ? F.split(' / ').pop() : root.label;
+    const vaultLocked = state.snap.security.vault.exists && !state.snap.security.vault.unlocked;
+    const upKey = F ? P + ':' + (P === 'c' || !F.includes(' / ') ? '' : F.split(' / ').slice(0, -1).join(' / ')) : '';
+    return `<div class="head"><h1>Folders</h1><span class="sub">${docs.length} document${docs.length === 1 ? '' : 's'} · ${data.length} in Data</span><span class="spacer"></span>
+        ${kind ? `<button class="btn" data-action="libAddFolder" data-kind="${kind}" title="Add every file in a folder on your PC">${icon('folder')}Add a folder from the PC…</button>
+        <button class="btn primary" data-action="fNew" data-k="${esc(cur)}">${icon('plus')}New folder${F ? ' here' : ''}…</button>` : ''}</div>
+      <div class="fbrowser">
+        <div class="card ftree" role="tree" aria-label="Folders">${treeHtml(roots, cur, 'fSel')}</div>
+        <div class="fmain">
+          <div class="card fhead">${crumbs(trail, 'fSel')}
+            <div class="fhrow">
+              ${F ? `<button class="btn icon" data-action="fSel" data-k="${esc(upKey)}" title="Up one level" aria-label="Up one level">${icon('back')}</button>` : ''}
+              <div style="flex:1;min-width:0"><h2 class="fname">${icon(P === 'c' ? 'letter' : P === 'd' && !F ? 'letter' : 'folder')}${esc(name)}</h2>
+                <div class="muted">${P === 'c' && !F ? `${cases.length} case${cases.length === 1 ? '' : 's'}: letters about one matter, kept together` : `${list.length} here${kids.length ? ` · ${kids.length} folder${kids.length === 1 ? '' : 's'}` : ''}`}</div></div>
+              ${P === 'c' && F ? `<button class="btn" data-action="libCaseOpen" data-case="${esc(F)}">${icon('calendar')}Timeline</button>` : ''}
+              ${(P === 'd' || P === 'a') && F ? `<button class="btn" data-action="fRename" data-k="${esc(cur)}">${icon('edit')}Rename…</button>${!list.length && !kids.length ? `<button class="btn danger" data-action="fRemove" data-k="${esc(cur)}">${icon('trash')}Remove</button>` : ''}` : ''}
+              ${kind && !F ? `<button class="btn" data-nav="${P === 'd' ? 'docs' : 'files'}">${icon('search')}Search and filter</button>` : ''}
+            </div></div>
+          ${kids.length ? `<div class="fsec">${P === 'c' && !F ? 'Cases' : 'Folders'}</div>${folderTiles(kids, 'fSel')}` : ''}
+          ${P === 'c' && !F ? '' : `<div class="fsec">${P === 'c' ? 'Letters in this case, oldest first' : F ? 'In this folder' : `Not in a folder`}</div>
+            ${list.length ? `<div class="card" style="padding:0"><table class="list libtable"><thead><tr><th style="width:64px"></th><th>Title</th><th>From / to</th><th>Date</th><th class="r">Files</th></tr></thead><tbody>
+              ${list.slice(0, 500).map(e => `<tr data-action="libOpen" data-lib="${esc(e.id)}" draggable="true" title="Drag onto a folder to move it"><td>${libThumb(e)}</td>
+                <td><b>${esc(e.title)}</b> ${e.inVault ? `<span class="pill vault">${icon('lock')}Vault</span>` : ''}${replyPill(e)}${e.kind === 'document' && e.docType ? `<div class="meta">${esc(e.docType)}${e.ref ? ' · Ref ' + esc(e.ref) : ''}</div>` : ''}</td>
+                <td class="meta">${e.sent ? '<span class="faint">To</span> ' : ''}${esc(e.from || '')}</td>
+                <td class="meta nowrap">${e.docDate ? ukDate(e.docDate) : `<span class="faint">Added ${ukDate(e.createdAt)}</span>`}</td>
+                <td class="r meta nowrap">${e.files.length}${e.files.length ? ` <span class="dragout" draggable="true" data-dragout="${esc(e.id)}" title="Drag to your desktop or an email to copy">${icon('download')}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+              : `<div class="card empty fempty">${kids.length ? 'Nothing loose here: open a folder above.' : 'Empty. Drag documents or files onto this folder (here or on the left) to move them in.'}</div>`}`}
+          ${vaultLocked ? `<p class="faint small">${icon('lock')}Anything in the vault is hidden. <a href="#" data-nav="vault">Unlock the vault</a> to see it.</p>` : ''}
+        </div>
+      </div>`;
+  }
+  function fNewForm(key) {
+    const P = key.slice(0, 1), F = key.slice(2), kind = P === 'a' ? 'data' : 'document';
+    openModal(`<form class="dialog narrow" id="fnForm"><div class="dh"><h2>New folder${F ? ` in ${esc(F.split(' / ').pop())}` : ` in ${P === 'a' ? 'Data' : 'Documents'}`}</h2></div><div class="db">
+      <label class="f s3">Name<input name="name" maxlength="80" required placeholder="e.g. Tax, Car, Pension"></label></div>
+      <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">${icon('plus')}Make it</button></div></form>`);
+    $('#fnForm').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const nm = ev.target.name.value.replace(/\//g, '-').trim(); if (!nm) return;
+      const p = await run(() => keep.libFolderAdd(kind, F ? F + ' / ' + nm : nm));
+      if (p === undefined) return;
+      closeModal(); if (F) { fOpen().add(key); fSaveOpen(); } state.fKey = P + ':' + p; await refresh(); toast(`✓ Folder ${nm} made`, 2500);
+    };
+  }
+  function fRenameForm(key) {
+    const P = key.slice(0, 1), F = key.slice(2), kind = P === 'a' ? 'data' : 'document', parts = F.split(' / ');
+    openModal(`<form class="dialog narrow" id="frForm"><div class="dh"><h2>Rename ${esc(parts[parts.length - 1])}</h2></div><div class="db">
+      <label class="f s3">New name<input name="name" maxlength="80" required value="${esc(parts[parts.length - 1])}"></label>
+      <p class="s3 muted small" style="margin:0">Everything in it, and the folders inside it, go with it.</p></div>
+      <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Rename</button></div></form>`);
+    $('#frForm').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const nm = ev.target.name.value.replace(/\//g, '-').trim(); if (!nm) return;
+      const to = [...parts.slice(0, -1), nm].join(' / ');
+      const n = await run(() => keep.libFolderRename(kind, F, to));
+      if (n === undefined) return;
+      closeModal(); state.fKey = P + ':' + to; await refresh(); toast('✓ Renamed', 2500);
+    };
   }
   function linkedDocsCard(a) {
     const docs = (state.snap.data.library || []).filter(e => e.assetIds.includes(a.id));
@@ -3992,8 +4219,23 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'placeOpen': { const e = state.snap.data.places[act.dataset.place]; if (e) await run(() => keep.openAttachment(e.id, act.dataset.file, act.dataset.name)); break; }
         case 'placeRm': if (confirm('Delete this file from OpenSafe?')) { await run(() => keep.placeRemove(act.dataset.place, act.dataset.fid), 'Deleted'); await refresh(); } break;
         case 'placeLabels': { const places = [...document.querySelectorAll('.plab:checked')].map(i => i.value); if (!places.length) { toast('Tick at least one place'); break; } const p = await run(() => keep.placeLabels(places, { copies: Number($('#plCopies').value), skip: Number($('#plSkip').value) || 0 })); if (p) { closeModal(); toast('✓ Labels saved. Print at 100% (no "fit to page").', 5000); } break; }
-        case 'goPlace': e.preventDefault(); state.place = act.dataset.place; go('places'); break;
-        case 'placeSel': state.place = act.dataset.place; render(); break;
+        case 'goPlace': e.preventDefault(); state.place = act.dataset.place; { const pp = (state.place || '').split(' / '); for (let i = 1; i < pp.length; i++) fOpen().add(pp.slice(0, i).join(' / ')); fOpen().delete('-' + state.place); fSaveOpen(); } go('places'); break;
+        case 'placeSel': state.place = act.dataset.k !== undefined ? act.dataset.k : act.dataset.place; fOpen().delete('-' + state.place); if (state.place) { const pp = state.place.split(' / '); for (let i = 1; i < pp.length; i++) fOpen().add(pp.slice(0, i).join(' / ')); fSaveOpen(); } if (state.view !== 'places') go('places'); else { render(); $('#view').scrollTop = 0; } break;
+        case 'fTog': e.stopPropagation(); {
+          const k = act.dataset.k, o = fOpen(), cur = state.view === 'places' ? state.place : state.fKey, row = act.closest('.frow');
+          if (row && row.getAttribute('aria-expanded') === 'true') { // close it; if you were inside it, you're now on it
+            o.delete(k); o.add('-' + k);
+            if (fAncestor(k, cur)) { if (state.view === 'places') state.place = k; else state.fKey = k; }
+          } else { o.add(k); o.delete('-' + k); }
+          fSaveOpen(); render();
+        } break;
+        case 'fSel': state.fKey = act.dataset.k; fOpen().delete('-' + state.fKey); { const k = state.fKey, F = k.slice(2), pp = F.split(' / '); fOpen().add(k.slice(0, 2)); for (let i = 1; i < pp.length; i++) fOpen().add(k.slice(0, 2) + pp.slice(0, i).join(' / ')); fSaveOpen(); } if (state.view !== 'folders') go('folders'); else { render(); $('#view').scrollTop = 0; } break;
+        case 'fNew': fNewForm(act.dataset.k); break;
+        case 'fRename': fRenameForm(act.dataset.k); break;
+        case 'fRemove': { const k = act.dataset.k; const ok = await run(() => keep.libFolderRemove(k.slice(0, 1) === 'a' ? 'data' : 'document', k.slice(2))); if (ok) { const F = k.slice(2); state.fKey = k.slice(0, 2) + (F.includes(' / ') ? F.split(' / ').slice(0, -1).join(' / ') : ''); await refresh(); toast('✓ Folder removed', 2500); } } break;
+        case 'placeNew': placeNewForm(act.dataset.place || ''); break;
+        case 'placeRename': placeRenameForm(act.dataset.place); break;
+        case 'pDeep': state.pDeep = act.checked; render(); break;
         case 'placeLabelOne': { const p = await run(() => keep.placeLabels([act.dataset.place], { copies: 1, skip: 0 })); if (p) toast('✓ Label saved. Print at 100% (no "fit to page").', 5000); break; }
         case 'placeLabelsMany': placeLabelsForm(state.view === 'places' && state.place ? [state.place] : []); break;
         case 'deleteSel': { const n = await run(() => keep.deleteMany([...state.sel])); if (n) { state.sel.clear(); toast(`${n} item${n === 1 ? '' : 's'} moved to Deleted items`, 4000); await refresh(); } break; }

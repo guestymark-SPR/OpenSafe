@@ -325,7 +325,7 @@ if (!app.requestSingleInstanceLock()) {
 // so putting the records back is enough. Anything that removes a file from disk isn't offered.
 const UNDOABLE = {
   'asset:delete': 'Item deleted', 'asset:deleteMany': (ids) => `${(ids || []).length} items deleted`, 'asset:bulk': (ids) => `${(ids || []).length} item${(ids || []).length === 1 ? '' : 's'} changed`,
-  'lib:delete': 'Deleted', 'lib:move': 'Moved', 'lib:renameCase': 'Case renamed', 'lib:markRemove': 'Highlight removed',
+  'lib:delete': 'Deleted', 'lib:move': 'Moved', 'lib:folderAdd': 'New folder', 'place:rename': 'Place renamed', 'lib:folderRename': 'Folder renamed', 'lib:folderRemove': 'Folder removed', 'lib:renameCase': 'Case renamed', 'lib:markRemove': 'Highlight removed',
   'trip:delete': 'Packing list deleted', 'policy:delete': 'Policy deleted', 'complaint:delete': 'Complaint deleted', 'policy:historyRemove': 'Premium year deleted', 'service:delete': 'Service entry deleted', 'value:remove': 'Valuation removed',
   'budget:txCategory': 'Category changed', 'budget:txDelete': 'Transactions deleted', 'budget:txCase': 'Case changed', 'budget:txSplits': 'Split changed', 'budget:txGoal': 'Goal changed',
   'budget:review': (id, a) => a === 'cancel' ? 'Bill marked cancelled' : 'Bill kept', 'budget:regularDelete': 'Bill deleted', 'budget:goalDelete': 'Goal deleted', 'budget:debtDelete': 'Debt deleted',
@@ -894,6 +894,10 @@ function registerIpc() {
     res.errors.unshift(...errors);
     return res;
   });
+  h('place:rename', (from, to) => { const n = store.renamePlace(String(from || ''), String(to || '')); notifyChanged(); return n; });
+  h('lib:folderAdd', (kind, p) => libNote(store.addLibraryFolder(String(kind), String(p || ''))));
+  h('lib:folderRename', (kind, from, to) => libNote(store.renameLibraryFolder(String(kind), String(from || ''), String(to || ''))));
+  h('lib:folderRemove', (kind, p) => { store.removeLibraryFolder(String(kind), String(p || '')); return libNote(true); });
   h('lib:move', (ids, to) => libNote(store.moveLibrary(Array.isArray(ids) ? ids.map(String) : [String(ids)], to || {})));
   h('lib:link', (ids, assetId, on) => libNote(store.linkLibrary(Array.isArray(ids) ? ids.map(String) : [String(ids)], String(assetId), on !== false)));
   h('search:all', (q) => store.searchAll(String(q || '').slice(0, 200)));

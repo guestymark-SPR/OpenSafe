@@ -160,11 +160,15 @@ function emptyData() {
     bin: [], // deleted items, kept for BIN_DAYS: [{ asset, deletedAt }]
     library: [], // Documents and Data entries (see _normaliseLibrary)
     libBin: [], // deleted Documents and Data entries, kept for BIN_DAYS: [{ entry, deletedAt }]
+    libFolderList: [], // folders made in Folders before anything is in them: [{ kind: 'document'|'data', path: 'Tax / 2026' }]
     categories: DEFAULT_CATEGORIES.slice(),
     locations: DEFAULT_LOCATIONS.slice(),
     assets: []
   };
 }
+
+/** "Tax/ 2026 " → "Tax / 2026" (folders inside folders are joined with " / "). */
+function libFolderPath(p) { return cleanString(String(p || '').split('/').map(x => x.trim()).filter(Boolean).join(' / '), 120); }
 
 class Store {
   constructor(dir) {
@@ -251,6 +255,7 @@ class Store {
     out.policies = Array.isArray(out.policies) ? out.policies.map(p => this._normalisePolicy(p, p)) : [];
     out.library = Array.isArray(out.library) ? out.library.filter(e => e && e.id).map(e => Object.assign(this._normaliseLibrary(e, e), { updatedAt: e.updatedAt || nowIso() })) : [];
     out.libBin = Array.isArray(out.libBin) ? out.libBin.filter(b => b && b.entry && b.entry.id) : [];
+    out.libFolderList = Array.isArray(out.libFolderList) ? out.libFolderList.filter(f => f && LIBRARY_KINDS.includes(f.kind)).map(f => ({ kind: f.kind, path: libFolderPath(f.path) })).filter(f => f.path) : [];
     out.docText = out.docText && typeof out.docText === 'object' && !Array.isArray(out.docText) ? out.docText : {};
     out.version = DATA_VERSION;
     return out;
@@ -544,6 +549,7 @@ class Store {
     return e;
   }
   _libLists() { return { normal: this.data.library, vault: this.vault ? (this.vault.library = this.vault.library || []) : null }; }
+  _libAll() { const { normal, vault } = this._libLists(); return [...normal, ...(vault || [])]; }
   _libFind(id) {
     const { normal, vault } = this._libLists();
     let e = normal.find(x => x.id === id);
@@ -701,6 +707,50 @@ class Store {
     return e;
   }
   /** Move entries between Documents and Data and/or into a folder. to: { kind?, folder? } (folder '' = no folder). */
+  /** Rename a place, and every place inside it: items, the list of locations, and its photos and videos follow. */
+  renamePlace(from, to) {
+    const a = libFolderPath(from), b = cleanString(String(to || '').split('/').map(x => x.trim()).filter(Boolean).join(' / '), 200);
+    if (!a || !b) throw new Error('Give the place a name.');
+    if (a === b) return 0;
+    const re = (x) => (x === a ? b : x && x.startsWith(a + ' / ') ? b + x.slice(a.length) : x);
+    let n = 0;
+    for (const list of [this.data.assets, (this.vault && this.vault.assets) || []]) for (const x of list) if (x.location && re(x.location) !== x.location) { x.location = re(x.location); x.updatedAt = nowIso(); n++; }
+    this.data.locations = [...new Set(this.data.locations.map(re))];
+    if (!this.data.locations.includes(b)) this.data.locations.push(b);
+    const pl = this.data.places || {}, out = {};
+    for (const [k, v] of Object.entries(pl)) { const nk = re(k); out[nk] = out[nk] ? Object.assign({}, out[nk], { files: [...(out[nk].files || []), ...(v.files || [])] }) : v; }
+    this.data.places = out;
+    this.save();
+    return n;
+  }
+  /** A folder for Documents or Data, made before anything is put in it ("Tax / 2026" is Tax, then 2026 inside it). */
+  addLibraryFolder(kind, path) {
+    if (!LIBRARY_KINDS.includes(kind)) throw new Error('Choose Documents or Data.');
+    const p = libFolderPath(path);
+    if (!p) throw new Error('Give the folder a name.');
+    const list = this.data.libFolderList = this.data.libFolderList || [];
+    if (!list.some(f => f.kind === kind && f.path.toLowerCase() === p.toLowerCase())) { list.push({ kind, path: p }); this.save(); }
+    return p;
+  }
+  /** Rename a folder (and everything inside it) for Documents or Data. */
+  renameLibraryFolder(kind, from, to) {
+    const a = libFolderPath(from), b = libFolderPath(to);
+    if (!a || !b) throw new Error('Give the folder a name.');
+    const re = (x) => (x === a ? b : x && x.startsWith(a + ' / ') ? b + x.slice(a.length) : x);
+    let n = 0;
+    for (const e of this._libAll()) if (e.kind === kind && e.folder && re(e.folder) !== e.folder) { e.folder = re(e.folder).slice(0, 120); e.updatedAt = nowIso(); n++; }
+    for (const f of this.data.libFolderList || []) if (f.kind === kind) f.path = re(f.path);
+    this.save();
+    return n;
+  }
+  /** Forget an empty folder (one with things in it stays until they're moved out). */
+  removeLibraryFolder(kind, path) {
+    const p = libFolderPath(path);
+    const used = this._libAll().some(e => e.kind === kind && e.folder && (e.folder === p || e.folder.startsWith(p + ' / ')));
+    if (used) throw new Error('Move what\'s in this folder out first.');
+    this.data.libFolderList = (this.data.libFolderList || []).filter(f => !(f.kind === kind && (f.path === p || f.path.startsWith(p + ' / '))));
+    this.save();
+  }
   moveLibrary(ids, to) {
     const list = (Array.isArray(ids) ? ids : [ids]).map(String);
     const kind = to && LIBRARY_KINDS.includes(to.kind) ? to.kind : null;

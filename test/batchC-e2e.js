@@ -43,9 +43,11 @@ app.on('browser-window-created', (_e, win) => {
       win.setSize(1320, 900); await wait(1500);
       // 1. locations: dashboard card and filter
       await js(`(b => { b.dataset.nav = 'places'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
-      R.dashLocations = await js(`[...document.querySelectorAll('[data-action=placeSel]')].map(e => e.dataset.place + ' ' + e.querySelector('.c').innerText)`);
+      await js(`[...document.querySelectorAll('.ftree .frow[aria-expanded=false]')].forEach(r => r.querySelector('.ftog').click())`); await wait(300);
+      await js(`[...document.querySelectorAll('.ftree .frow[aria-expanded=false]')].forEach(r => r.querySelector('.ftog').click())`); await wait(300);
+      R.dashLocations = await js(`[...document.querySelectorAll('.ftree .frow')].map(e => e.dataset.k + ' ' + ((e.querySelector('.fc') || {}).innerText || '0'))`);
       await shot('c1-places');
-      await js(`document.querySelector('[data-action=placeSel][data-place="Home / Garage"]').click()`); await wait(400);
+      await js(`(b => { b.dataset.action = 'goPlace'; b.dataset.place = 'Home / Garage'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       await js(`document.querySelector('[data-action=filterLoc]').click()`); await wait(500);
       R.garageFilter = await js(`[...document.querySelectorAll('[data-open] .name')].map(e => e.innerText).sort()`);
       R.locOptions = await js(`[...document.querySelectorAll('.menu [data-action=setF][data-f=location]')].map(o => o.textContent.trim())`);

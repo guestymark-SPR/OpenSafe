@@ -52,3 +52,40 @@
 .tiles > .card,.areas > .card{height:auto}
 .hubtabs button{padding:8px 11px;gap:6px}
 .hubtabs button.on{padding:9px 13px 8px}
+
+/* 2.31: Outlook-style folders (Things → Places, Paperwork → Folders) */
+.fbrowser{display:grid;grid-template-columns:minmax(220px,280px) minmax(0,1fr);gap:16px;align-items:start}
+.ftree{position:sticky;top:96px;max-height:calc(100vh - 190px);overflow:auto;padding:8px 6px}
+.frow{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:7px;cursor:pointer;user-select:none;color:var(--ink);white-space:nowrap}
+.frow:hover{background:var(--line2)}
+.frow.on{background:var(--page-soft,var(--line2));font-weight:650;box-shadow:inset 3px 0 0 var(--page)}
+.frow > svg{width:16px;height:16px;flex:none;color:var(--page)}
+.frow.none > svg{opacity:.55}
+.frow .fn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.frow .fc{font-size:12px;color:var(--muted);font-weight:500}
+.ftog{width:18px;height:18px;flex:none;display:grid;place-items:center;border-radius:4px;color:var(--muted)}
+.ftog svg{width:12px;height:12px;transition:transform .15s}
+.frow[aria-expanded="true"] > .ftog svg{transform:rotate(90deg)}
+.ftog:hover{background:var(--line)}
+.ftog.none{visibility:hidden}
+.fmain{min-width:0}
+.fhead{margin-bottom:14px}
+.fcrumbs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13px;color:var(--muted);margin-bottom:8px}
+.fcrumbs a{color:var(--accent-text)}
+.fcrumbs .sep{color:var(--faint)}
+.fhrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.fname{display:flex;align-items:center;gap:8px;font-size:20px;margin:0 0 2px}
+.fname svg{width:20px;height:20px;color:var(--page)}
+.fsec{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:18px 2px 10px}
+.fsec .switch{text-transform:none;letter-spacing:0;font-weight:500;font-size:13px}
+.ftiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.ftile{display:flex;align-items:center;gap:12px;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);font:inherit;cursor:pointer;transition:transform .12s,border-color .12s,box-shadow .12s}
+.ftile:hover{border-color:var(--page);transform:translateY(-1px);box-shadow:0 6px 16px -10px color-mix(in srgb,var(--page) 60%,transparent)}
+.fti{width:40px;height:40px;flex:none;border-radius:10px;display:grid;place-items:center;background:var(--page-soft,var(--line2));color:var(--page)}
+.fti svg{width:21px;height:21px}
+.ftn{display:flex;flex-direction:column;min-width:0}
+.ftn b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fempty{text-align:center}
+.fover{outline:2px dashed var(--page);outline-offset:-2px;background:var(--page-soft,var(--line2))!important}
+@media (max-width:980px){.fbrowser{grid-template-columns:1fr}.ftree{position:static;max-height:300px}}
+.frow .fmedia{display:inline-grid;color:var(--muted)}.frow .fmedia svg{width:13px;height:13px}
