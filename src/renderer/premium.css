@@ -235,3 +235,5 @@ mark{background:color-mix(in srgb,#f5c542 45%,transparent);color:inherit;border-
 .ladder li.next:before{border-color:var(--accent,#1d4d4f)}
 .ladder .ld{font-size:12.5px;margin:3px 0 5px}
 .ladder li .btn{margin-right:6px}
+.titem.call .tdot{border-color:#b7791f;color:#b7791f}
+.titem.call .tcard{border-left:3px solid #b7791f}

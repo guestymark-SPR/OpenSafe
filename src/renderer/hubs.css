@@ -103,3 +103,12 @@
 .sortrow input[name^=f]{width:230px;margin:0}
 .sortrow .nowrap{display:flex;align-items:center;gap:6px;color:var(--muted,#666)}
 .duprow.sortrow:has(input[name=pick]:not(:checked)){background:none;border-color:var(--line2)}
+/* Contacts */
+.contactgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.contactcard{display:flex;flex-direction:column;gap:8px;margin:0}
+.contactcard .ch{display:flex;align-items:baseline;gap:8px;justify-content:space-between}
+.contactcard .ch b{font-size:16px}
+.ckv{display:flex;flex-direction:column;gap:4px}
+.ckv>div{display:flex;gap:8px;align-items:flex-start}
+.ckv .ic{width:16px;height:16px;flex:none;margin-top:2px;opacity:.7}
+.contactcard .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto}

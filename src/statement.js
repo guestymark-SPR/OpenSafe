@@ -11,10 +11,18 @@ const { wp, packDocx, longDate } = require('./letter');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dateOf = (e) => e.docDate || e.textDate || (e.createdAt || '').slice(0, 10); // the date on it, else the one read from it, else the day it was added
 
+/** "I sent it by Royal Mail Signed For (tracking AB123456789GB) on …; it was delivered on … and signed for by …" */
+function postingText(p) {
+  const bits = [];
+  if (p.method) bits.push(`I sent it by ${p.method}${p.tracking ? ` (tracking number ${p.tracking})` : ''}${p.postedOn ? ` on ${longDate(p.postedOn)}` : ''}.`);
+  else if (p.postedOn) bits.push(`I sent it on ${longDate(p.postedOn)}${p.tracking ? ` (tracking number ${p.tracking})` : ''}.`);
+  if (p.deliveredOn) bits.push(`It was delivered on ${longDate(p.deliveredOn)}${p.signedBy ? ` and signed for by ${p.signedBy}` : ''}.`);
+  return bits.join(' ');
+}
 /** Entries in the order a bundle of the case puts them (oldest first; undated last), so "document 3" matches. */
 function order(entries) {
   return entries.slice().sort((a, b) => {
-    const ka = a.docDate || '', kb = b.docDate || '';
+    const ka = a.docDate || a.textDate || '', kb = b.docDate || b.textDate || ''; // the same order as the bundle
     if (ka && kb && ka !== kb) return ka.localeCompare(kb);
     if (!ka !== !kb) return ka ? -1 : 1;
     return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
@@ -38,8 +46,12 @@ function draft(caseName, entries, replies = {}, me = {}, opts = {}) {
     const doc = opts.bundleRefs === false ? '' : ` (document ${i + 1})`;
     const when = dateOf(e) ? `On ${longDate(dateOf(e))}` : 'On a date I have not recorded';
     const what = e.docType && e.docType !== 'Letter' && e.docType !== 'Other' ? e.docType.toLowerCase() : (e.kind === 'data' ? 'message' : 'letter');
-    let p = e.sent
-      ? `${when}, I wrote to ${e.from || '[who]'}${e.title ? ` ("${e.title}")` : ''}${doc}.`
+    const c = e.call;
+    const posted = e.posting ? postingText(e.posting) : '';
+    let p = c
+      ? `${when}${c.time ? ` at ${c.time}` : ''}, ${c.direction === 'in' ? `${e.from || '[who]'} phoned me` : `I phoned ${e.from || '[who]'}`}${c.phone ? ` on ${c.phone}` : ''}${c.person ? ` and spoke to ${c.person}` : ''}${c.minutes ? `. The call lasted ${c.minutes} minute${c.minutes === 1 ? '' : 's'}` : ''}${e.ref ? `. The call reference is ${e.ref}` : ''}${doc}.${c.promise ? ` They promised: ${c.promise.trim().replace(/([^.!?])$/, '$1.')}` : ''}`
+      : e.sent
+      ? `${when}, I wrote to ${e.from || '[who]'}${e.title ? ` ("${e.title}")` : ''}${doc}.${posted ? ' ' + posted : ''}`
       : `${when}, I received a ${what} from ${e.from || '[who]'}${e.title ? ` ("${e.title}")` : ''}${e.ref ? `, reference ${e.ref}` : ''}${doc}.`;
     const marks = (e.marks || []).slice().sort((a, b) => a.page - b.page || a.y0 - b.y0);
     for (const k of marks) {
@@ -53,9 +65,10 @@ function draft(caseName, entries, replies = {}, me = {}, opts = {}) {
       else if (!st.replied && e.expectBy && e.expectBy < today) p += ` I expected a reply by ${longDate(e.expectBy)}. As of ${longDate(today)}, I have not had one.`;
       else if (!st.replied) p += ` As of ${longDate(today)}, I have not had a reply.`;
     }
+    if (c && e.actBy) p += e.actDone ? ` That was done.` : e.actBy < today ? ` This was to be done by ${longDate(e.actBy)}. As of ${longDate(today)}, it has not been.` : ` This is to be done by ${longDate(e.actBy)}.`;
     paras.push(p);
   });
-  paras.push('[Add anything else that happened, such as phone calls, and what you are asking for.]');
+  paras.push(list.some(e => e.call) ? '[Add anything else that happened and what you are asking for.]' : '[Add anything else that happened, such as phone calls, and what you are asking for.]');
   return paras.map((p, i) => `${i + 1}. ${p}`).join('\n\n');
 }
 

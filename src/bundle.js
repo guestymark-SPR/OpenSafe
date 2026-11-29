@@ -20,6 +20,23 @@ const PAGE_CSS = `<style>*{box-sizing:border-box} body{font:10.5pt/1.45 "Segoe U
   img:not([src^="data:"]){display:none} .note{font-size:8.5pt;color:#777;margin-bottom:8pt} .sheet{font-size:8.5pt} .sheet td{border:1px solid #ddd;padding:2pt 4pt}</style>`;
 const page = (body, title) => `<!doctype html><html><head><meta charset="utf-8">${CSP}<title>${esc(title || '')}</title>${PAGE_CSS}</head><body>${body}</body></html>`;
 
+/** A page for a phone call (what you noted) or for how a letter you sent went (proof of posting). '' if neither. */
+function callOrPostingHtml(e) {
+  const c = e.call, p = e.posting;
+  const row = (k, v) => v ? `<tr><th style="text-align:left;padding:4pt 12pt 4pt 0;vertical-align:top;white-space:nowrap">${esc(k)}</th><td style="padding:4pt 0">${esc(v).replace(/\n/g, '<br>')}</td></tr>` : '';
+  if (c) {
+    return `<h1 style="font-size:16pt">Note of a phone call</h1><table style="border-collapse:collapse;font-size:11pt">
+      ${row('Date', ukDate(e.docDate || e.textDate))}${row('Time', c.time)}${row(c.direction === 'in' ? 'Call from' : 'Call to', e.from)}${row('Number', c.phone)}${row('Spoke to', c.person)}
+      ${row('Length', c.minutes ? `${c.minutes} minute${c.minutes === 1 ? '' : 's'}` : '')}${row('Call reference', e.ref)}${row('What was said', e.notes)}${row('What they promised', c.promise)}${row('To be done by', ukDate(e.actBy))}</table>
+      <p style="font-size:9pt;color:#666;margin-top:18pt">Written by me in OpenSafe${e.createdAt ? ` on ${ukDate(String(e.createdAt).slice(0, 10))}` : ''}.</p>`;
+  }
+  if (e.sent && p && (p.method || p.tracking || p.deliveredOn)) {
+    return `<h1 style="font-size:16pt">How this was sent</h1><table style="border-collapse:collapse;font-size:11pt">
+      ${row('Letter', e.title)}${row('To', e.from)}${row('Sent by', p.method)}${row('Tracking number', p.tracking)}${row('Posted on', ukDate(p.postedOn))}${row('Delivered on', ukDate(p.deliveredOn))}${row('Signed for by', p.signedBy)}</table>
+      <p style="font-size:9pt;color:#666;margin-top:18pt">Add the Post Office receipt or a screenshot of the tracking page to this letter in OpenSafe to include them as well.</p>`;
+  }
+  return '';
+}
 /** Order entries: by the date on them (no date last, then by when added). */
 function orderEntries(entries, order = 'oldest') {
   const key = (e) => e.docDate || e.textDate || ''; // the date on it, typed in or read from it
@@ -161,6 +178,15 @@ async function buildBundle({ entries, readFile, renderHtml, viewer, title = 'Bun
         skipped.push(`${e.title}: ${name} (${err.code === 'VAULT_LOCKED' ? 'in the locked vault' : err.message || 'couldn\'t be read'})`);
       }
     }
+    // a phone call, or proof of how a letter was sent: a page written from what you recorded
+    const notePage = callOrPostingHtml(e);
+    if (notePage) {
+      try {
+        const src = await PDFDocument.load(await renderHtml(page(notePage, e.title)));
+        const pages = await body.copyPages(src, src.getPageIndices());
+        pages.forEach(p => body.addPage(p)); row.pages += pages.length;
+      } catch (err) { skipped.push(`${e.title}: the ${e.call ? 'call note' : 'posting details'} (${err.message || 'couldn\'t be made'})`); }
+    }
     row.firstAt = row.start;
     rows.push(row);
   }
@@ -198,4 +224,4 @@ async function buildBundle({ entries, readFile, renderHtml, viewer, title = 'Bun
   return { bytes: await out.save(), pages: out.getPageCount(), documents: rows.length, front, found, rows: rows.map(r => Object.assign({}, r, { start: r.start + front })), skipped };
 }
 
-module.exports = { buildBundle, fileHtml, orderEntries, stampNumbers, winAnsi, contentsHtml };
+module.exports = { callOrPostingHtml, buildBundle, fileHtml, orderEntries, stampNumbers, winAnsi, contentsHtml };

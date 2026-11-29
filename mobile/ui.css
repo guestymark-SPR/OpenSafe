@@ -178,3 +178,14 @@ main{padding:8px 14px calc(var(--navh) + 40px + env(safe-area-inset-bottom))}
   body[data-sec=inv] main{max-width:1240px}
 }
 .invpane.hidden{display:none}
+
+/* calls and contacts */
+.prewrap{white-space:pre-wrap}
+.contact{display:flex;flex-direction:column;gap:6px;padding:12px 14px;margin-bottom:10px}
+.contact .row2 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none}
+.contact .ic{width:18px;height:18px}
+.callnudge{position:fixed;left:12px;right:12px;bottom:calc(var(--navh) + env(safe-area-inset-bottom) + 10px);z-index:17;display:flex;align-items:center;gap:8px;background:var(--card);color:var(--ink);border-radius:16px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:8px 8px 8px 14px}
+.callnudge span{flex:1;font-weight:700}
+.callnudge .btn{width:auto;margin:0;min-height:40px;padding:0 14px}
+.callnudge.hidden{display:none}
+@media (min-width:840px){.callnudge{left:auto;right:24px;width:440px}}

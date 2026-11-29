@@ -42,7 +42,9 @@ const DOC_EXT = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.gif', '.txt
 
 const MAX_STRING = 5000;
 const LIBRARY_KINDS = ['document', 'data'];
-const LIBRARY_DOC_TYPES = ['Letter', 'Bill', 'Bank statement', 'Benefits & pension', 'Medical', 'Legal', 'Tax', 'Insurance', 'Vehicle', 'Home', 'Work', 'Identity', 'Certificate', 'Other'];
+// how a letter was sent (proof of posting)
+const POST_METHODS = ['Royal Mail Signed For', 'Royal Mail Special Delivery', 'Royal Mail Tracked', 'First class', 'Second class', 'Email', 'Online form or portal', 'By hand', 'Courier', 'Fax'];
+const LIBRARY_DOC_TYPES = ['Letter', 'Phone call', 'Bill', 'Bank statement', 'Benefits & pension', 'Medical', 'Legal', 'Tax', 'Insurance', 'Vehicle', 'Home', 'Work', 'Identity', 'Certificate', 'Other'];
 // Never stored in Documents or Data: opening one of these could run a program.
 const BLOCKED_EXT = new Set(['.exe', '.com', '.bat', '.cmd', '.msi', '.msp', '.scr', '.pif', '.cpl', '.ps1', '.psm1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.wsh', '.hta', '.jar', '.lnk', '.reg', '.dll', '.sys', '.appx', '.msix', '.application', '.gadget', '.inf', '.url', '.scf']);
 const BIN_DAYS = 30;
@@ -161,6 +163,7 @@ function emptyData() {
     bin: [], // deleted items, kept for BIN_DAYS: [{ asset, deletedAt }]
     library: [], // Documents and Data entries (see _normaliseLibrary)
     libBin: [], // deleted Documents and Data entries, kept for BIN_DAYS: [{ entry, deletedAt }]
+    contacts: [], // organisations you deal with: [{ id, name, aliases, address, phone, phone2, email, website, myRef, person, hours, notes }]
     libFolderList: [], // folders made in Folders before anything is in them: [{ kind: 'document'|'data', path: 'Tax / 2026' }]
     categories: DEFAULT_CATEGORIES.slice(),
     locations: DEFAULT_LOCATIONS.slice(),
@@ -259,6 +262,7 @@ class Store {
     if (!out.textDatesRead) { for (const e of out.library) if (!e.textDate) this._textDate(e); out.textDatesRead = true; } // once, for things read before 2.35
     out.libBin = Array.isArray(out.libBin) ? out.libBin.filter(b => b && b.entry && b.entry.id) : [];
     out.libFolderList = Array.isArray(out.libFolderList) ? out.libFolderList.filter(f => f && LIBRARY_KINDS.includes(f.kind)).map(f => ({ kind: f.kind, path: libFolderPath(f.path) })).filter(f => f.path) : [];
+    out.contacts = Array.isArray(out.contacts) ? out.contacts.filter(c => c && c.id && c.name) : [];
     out.docText = out.docText && typeof out.docText === 'object' && !Array.isArray(out.docText) ? out.docText : {};
     out.version = DATA_VERSION;
     return out;
@@ -531,6 +535,20 @@ class Store {
     e.expectBy = e.sent ? cleanDate(get('expectBy')) : ''; // a reply is expected by
     e.replyDone = e.sent && yes(get('replyDone'));
     e.notes = cleanString(get('notes'), MAX_STRING);
+    // a phone call: kept like a letter (from = who with, docDate = the day, ref = their call reference, notes = what was said)
+    const call = get('call');
+    if (e.docType === 'Phone call') {
+      const c = call && typeof call === 'object' ? call : {};
+      e.call = { direction: c.direction === 'in' ? 'in' : 'out', time: /^([01]\d|2[0-3]):[0-5]\d$/.test(c.time || '') ? c.time : '', person: cleanString(c.person, 120),
+        minutes: Number.isFinite(Number(c.minutes)) && Number(c.minutes) > 0 ? Math.min(600, Math.round(Number(c.minutes))) : null, promise: cleanString(c.promise, 1000), phone: cleanString(c.phone, 40) };
+    }
+    // proof of posting, for something you sent
+    const post = get('posting');
+    if (e.sent && post && typeof post === 'object') {
+      const m = POST_METHODS.includes(post.method) ? post.method : '';
+      e.posting = { method: m, tracking: cleanString(post.tracking, 40).toUpperCase().replace(/\s+/g, ''), postedOn: cleanDate(post.postedOn), deliveredOn: cleanDate(post.deliveredOn), signedBy: cleanString(post.signedBy, 80) };
+      if (!m && !e.posting.tracking && !e.posting.postedOn && !e.posting.deliveredOn) delete e.posting;
+    }
     e.tags = cleanTags(get('tags'));
     e.assetIds = (Array.isArray(get('assetIds')) ? get('assetIds') : []).map(x => cleanString(x, 80)).filter(Boolean).slice(0, 200);
     if (existing && LIBRARY_DOC_TYPES.includes(existing.prevDocType)) e.prevDocType = existing.prevDocType;
@@ -893,7 +911,80 @@ class Store {
   /** Your name and address for letters, and the addresses of people you've written to. */
   letterBook() {
     const st = this.data.settings;
-    return { me: Object.assign({ name: '', address: '', phone: '', email: '' }, st.letterFrom || {}), addresses: Object.assign({}, this.data.addressBook || {}) };
+    // Contacts come first: their address and your reference with them fill in a letter to them
+    const addresses = Object.assign({}, this.data.addressBook || {}), refs = {};
+    for (const c of this.data.contacts || []) for (const n of [c.name, ...(c.aliases || [])]) {
+      const k = n.toLowerCase();
+      if (c.address) addresses[k] = c.address;
+      if (c.myRef) refs[k] = c.myRef;
+    }
+    return { me: Object.assign({ name: '', address: '', phone: '', email: '' }, st.letterFrom || {}), addresses, refs };
+  }
+
+  // ---------- contacts: the organisations you deal with ----------
+  _contactFor(name) {
+    const k = String(name || '').toLowerCase().trim();
+    return k ? (this.data.contacts || []).find(c => c.name.toLowerCase() === k || (c.aliases || []).some(a => a.toLowerCase() === k)) || null : null;
+  }
+  /** Your contacts with what's on file for each (letters, calls, cases, references used), and details found in letters for you to add. */
+  contactsView() {
+    const ci = require('./contactinfo');
+    const all = this._allLibrary();
+    const me = this.letterBook().me;
+    const found = ci.fromLetters(all, me);
+    const stats = new Map();
+    for (const e of all) {
+      if (!e.from) continue;
+      const k = e.from.toLowerCase().trim(), c = this._contactFor(e.from), key = c ? 'c:' + c.id : 's:' + k;
+      if (!stats.has(key)) stats.set(key, { names: new Set(), letters: 0, calls: 0, sent: 0, cases: new Set(), refs: new Map(), last: '' });
+      const st = stats.get(key);
+      st.names.add(e.from);
+      if (e.call) st.calls++; else if (e.sent) st.sent++; else st.letters++;
+      if (e.caseName) st.cases.add(e.caseName);
+      if (e.ref && !e.sent) st.refs.set(e.ref, (st.refs.get(e.ref) || 0) + 1);
+      const d = e.docDate || e.textDate || (e.createdAt || '').slice(0, 10);
+      if (d > st.last) st.last = d;
+    }
+    const pack = (st) => st ? { letters: st.letters, calls: st.calls, sent: st.sent, cases: [...st.cases], last: st.last, refs: [...st.refs.entries()].sort((a, b) => b[1] - a[1]).map(r => r[0]).slice(0, 3) } : { letters: 0, calls: 0, sent: 0, cases: [], last: '', refs: [] };
+    const contacts = (this.data.contacts || []).map(c => {
+      // details found in their letters that the contact doesn't have yet
+      const f = [c.name, ...(c.aliases || [])].map(n => found[n.toLowerCase()]).find(Boolean) || null;
+      const fill = f ? { phone: !c.phone && f.phones[0] ? f.phones[0].number : '', email: !c.email && f.emails[0] ? f.emails[0] : '', website: !c.website ? f.website : '', address: !c.address ? f.address : '' } : null;
+      return Object.assign({}, c, { stats: pack(stats.get('c:' + c.id)), fill: fill && Object.values(fill).some(Boolean) ? fill : null });
+    });
+    // senders you deal with who aren't contacts yet
+    const suggested = [];
+    for (const [key, st] of stats) {
+      if (!key.startsWith('s:')) continue;
+      const name = [...st.names][0], f = found[key.slice(2)] || {};
+      if (st.letters + st.calls + st.sent < 1) continue;
+      suggested.push({ name, stats: pack(st), phone: f.phones && f.phones[0] ? f.phones[0].number : '', phones: f.phones || [], email: (f.emails || [])[0] || '', website: f.website || '', address: f.address || '' });
+    }
+    suggested.sort((a, b) => (b.stats.letters + b.stats.calls + b.stats.sent) - (a.stats.letters + a.stats.calls + a.stats.sent) || a.name.localeCompare(b.name));
+    return { contacts: contacts.sort((a, b) => a.name.localeCompare(b.name)), suggested };
+  }
+  saveContact(input) {
+    const list = this.data.contacts = this.data.contacts || [];
+    const existing = input.id ? list.find(c => c.id === input.id) : null;
+    const name = cleanString(input.name, 200);
+    if (!name) throw new Error('Give the contact a name.');
+    const clash = this._contactFor(name);
+    if (clash && (!existing || clash.id !== existing.id)) throw new Error(`There's already a contact called ${clash.name}.`);
+    const c = existing || { id: uid(), createdAt: nowIso() };
+    Object.assign(c, {
+      name, aliases: (Array.isArray(input.aliases) ? input.aliases : String(input.aliases || '').split(',')).map(a => cleanString(a, 200)).filter(a => a && a.toLowerCase() !== name.toLowerCase()).slice(0, 10),
+      address: String(input.address || '').replace(/\r/g, '').split('\n').map(l => l.trim()).filter(Boolean).join('\n').slice(0, 600),
+      phone: cleanString(input.phone, 40), phone2: cleanString(input.phone2, 40), email: cleanString(input.email, 200), website: cleanString(input.website, 300),
+      myRef: cleanString(input.myRef, 120), person: cleanString(input.person, 120), hours: cleanString(input.hours, 200), notes: cleanString(input.notes, 5000), updatedAt: nowIso()
+    });
+    if (!existing) list.push(c);
+    this.save();
+    return c;
+  }
+  deleteContact(id) {
+    this.data.contacts = (this.data.contacts || []).filter(c => c.id !== String(id));
+    this.save();
+    return true;
   }
   rememberLetter(rep) {
     const st = this.data.settings;
@@ -977,8 +1068,9 @@ class Store {
   /** A later letter received in the same case counts as the reply to one you sent. */
   _replyTo(e, all) {
     if (!e.sent || !e.caseName) return null;
-    const key = (x) => (x.docDate || (x.createdAt || '').slice(0, 10)) + '|' + (x.createdAt || '');
-    return all.filter(x => x.id !== e.id && !x.sent && x.caseName === e.caseName && key(x) > key(e))
+    const key = (x) => (x.docDate || x.textDate || (x.createdAt || '').slice(0, 10)) + '|' + (x.createdAt || '');
+    // a later letter in the same case is their reply (a phone call isn't: it doesn't answer a letter in writing)
+    return all.filter(x => x.id !== e.id && !x.sent && !x.call && x.caseName === e.caseName && key(x) > key(e))
       .sort((a, b) => key(a).localeCompare(key(b)))[0] || null;
   }
   /** Reply status for sent letters: { id: { replyId, replyTitle } | waiting/overdue }. */
@@ -1002,7 +1094,7 @@ class Store {
       const c = map.get(k);
       c.ids.push(e.id);
       if (e.from) c.froms.add(e.from);
-      if (e.ref) c.refs.add(e.ref);
+      if (e.ref && !e.call) c.refs.add(e.ref); // a call's reference is only for that call
       const d = e.docDate || (e.createdAt || '').slice(0, 10);
       if (d && (!c.first || d < c.first)) c.first = d;
       if (d && d > c.last) c.last = d;
@@ -1633,7 +1725,7 @@ class Store {
     if (!obj || obj.format !== 'opensafe-export' || !Array.isArray(obj.items)) {
       throw new Error('This file isn\'t an OpenSafe export. Export it from OpenSafe Capture on your phone or tablet.');
     }
-    if (Number(obj.version) > 6) throw new Error('This file was made by a newer version of OpenSafe Capture. Update OpenSafe on this PC and try again.');
+    if (Number(obj.version) > 7) throw new Error('This file was made by a newer version of OpenSafe Capture. Update OpenSafe on this PC and try again.');
     const res = { added: 0, updated: 0, unchanged: 0, photos: 0, documents: 0, errors: [], names: [], changes: 0, changeLines: [], skippedChanges: [], services: 0, ticks: 0 };
     const touched = new Map(); // item id -> when it was last edited before this import (null for new items)
     for (const it of obj.items.slice(0, 10000)) {
@@ -1899,7 +1991,7 @@ class Store {
     for (const e of libAll) {
       if (!e.actBy || e.actDone) continue;
       const n = diff(e.actBy);
-      if (n <= days) out.push({ libraryId: e.id, libraryKind: e.kind, assetName: e.title + (e.from ? ` (${e.from})` : ''), kind: 'Reply or act by', date: e.actBy, daysLeft: n });
+      if (n <= days) out.push({ libraryId: e.id, libraryKind: e.kind, assetName: e.title + (e.from ? ` (${e.from})` : ''), kind: e.call ? (n < 0 ? 'Promised on a call, not done' : 'Promised on a call') : 'Reply or act by', date: e.actBy, daysLeft: n });
     }
     const cm = require('./complaints');
     for (const c of this.data.complaints || []) {
@@ -2197,6 +2289,26 @@ class Store {
     }
     b.phoneSpends = b.phoneSpends.slice(-5000);
     this.save();
+    return res;
+  }
+  /** Phone calls logged in OpenSafe Capture (export version 7): each becomes a Phone call document, in its case if one was chosen. */
+  importPhoneCalls(list) {
+    const res = { added: 0, skipped: 0, errors: [] };
+    const known = new Set(this._allLibrary().map(e => e.phoneId).filter(Boolean));
+    for (const x of (Array.isArray(list) ? list : []).slice(0, 2000)) {
+      try {
+        if (!x || typeof x !== 'object' || !/^[0-9a-f-]{36}$/i.test(String(x.id))) continue;
+        const id = String(x.id).toLowerCase();
+        if (known.has(id)) { res.skipped++; continue; }
+        const who = cleanString(x.from, 200);
+        const date = cleanDate(x.date) || todayIso();
+        const title = cleanString(x.title, 200) || `Call ${x.direction === 'in' ? 'from' : 'to'} ${who || 'someone'}`;
+        this.saveLibraryEntry({ kind: 'document', docType: 'Phone call', title, from: who, docDate: date, ref: cleanString(x.ref, 120), caseName: cleanString(x.caseName, 120), notes: cleanString(x.notes, 5000), actBy: cleanDate(x.promiseBy),
+          call: { direction: x.direction, time: x.time, person: x.person, minutes: x.minutes, promise: x.promise, phone: x.phone }, source: 'phone', phoneId: id });
+        known.add(id); res.added++;
+      } catch (e) { res.errors.push(String(e.message || e)); }
+    }
+    if (res.added) this.save();
     return res;
   }
   /** Link card receipts waiting for their payment: the same amount, 0–4 days after the receipt's date (or a day before), not already linked. */
@@ -2922,4 +3034,4 @@ class Store {
   }
 }
 
-module.exports = { LIBRARY_DOC_TYPES, VIDEO_EXT, GONE, NOT_MINE, Store, STATUSES, CONDITIONS, DOC_TYPES, POLICY_TYPES, DETAIL_FIELDS, cleanMoney, cleanDate, cleanLocation, inLocation, cleanUrl, estimateValue, valueNow, emptyData };
+module.exports = { POST_METHODS, LIBRARY_DOC_TYPES, VIDEO_EXT, GONE, NOT_MINE, Store, STATUSES, CONDITIONS, DOC_TYPES, POLICY_TYPES, DETAIL_FIELDS, cleanMoney, cleanDate, cleanLocation, inLocation, cleanUrl, estimateValue, valueNow, emptyData };

@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const QRCode = require('qrcode');
-const { Store, STATUSES, CONDITIONS, DOC_TYPES, POLICY_TYPES, LIBRARY_DOC_TYPES, valueNow } = require('./store');
+const { Store, STATUSES, CONDITIONS, DOC_TYPES, POLICY_TYPES, LIBRARY_DOC_TYPES, POST_METHODS, valueNow } = require('./store');
 const { PhoneServer } = require('./phoneServer');
 const { buildReportHtml } = require('./report');
 const { buildClaimPack } = require('./claim');
@@ -451,7 +451,8 @@ async function importFromPath(file) {
     res = store.importCapture(parsed);
     res.docs = await importPhoneDocuments(parsed);
     res.spend = Array.isArray(parsed.spending) && parsed.spending.length ? store.importPhoneSpending(parsed.spending) : { cash: 0, linked: 0, waiting: 0, skipped: 0, errors: [] };
-    if (res.spend.cash || res.spend.linked || res.spend.waiting) libChanged();
+    res.calls = Array.isArray(parsed.calls) && parsed.calls.length ? store.importPhoneCalls(parsed.calls) : { added: 0, skipped: 0, errors: [] };
+    if (res.spend.cash || res.spend.linked || res.spend.waiting || res.calls.added) libChanged();
     readSoon();
   } catch (e) {
     if (win) dialog.showMessageBox(win, { type: 'error', title: 'Import', message: 'Couldn\'t import that file', detail: e.message });
@@ -473,10 +474,12 @@ async function importFromPath(file) {
   if (sp.linked) lines.push(`${sp.linked} card receipt${sp.linked === 1 ? ' was' : 's were'} matched to ${sp.linked === 1 ? 'its payment' : 'their payments'} in Bills & budget.`);
   if (sp.waiting) lines.push(`${sp.waiting} card receipt${sp.waiting === 1 ? '' : 's'} will be matched to ${sp.waiting === 1 ? 'its payment' : 'their payments'} when you import a bank statement that has ${sp.waiting === 1 ? 'it' : 'them'}. The receipt pictures are in Data → Receipts.`);
   res.errors.push(...sp.errors);
+  if (res.calls.added) lines.push(`${res.calls.added} phone call${res.calls.added === 1 ? '' : 's'} added to Documents (and ${res.calls.added === 1 ? 'its case' : 'their cases'}).`);
+  res.errors.push(...res.calls.errors);
   if (!lines.length) lines.push('Nothing new in this file. It was already imported.');
   res.errors.push(...res.docs.errors);
   if (res.errors.length) lines.push('', 'Not imported:', ...res.errors.slice(0, 10));
-  if (win) dialog.showMessageBox(win, { type: res.errors.length ? 'warning' : 'info', title: 'Import', message: res.added ? 'Items imported from your phone' : res.docs.added ? 'Documents imported from your phone' : res.changes ? 'Changes imported from your phone' : (sp.cash || sp.linked || sp.waiting) ? 'Receipts imported from your phone' : 'Import finished', detail: lines.join('\n').replace(/^\n+/, '') });
+  if (win) dialog.showMessageBox(win, { type: res.errors.length ? 'warning' : 'info', title: 'Import', message: res.added ? 'Items imported from your phone' : res.docs.added ? 'Documents imported from your phone' : res.changes ? 'Changes imported from your phone' : (sp.cash || sp.linked || sp.waiting) ? 'Receipts imported from your phone' : res.calls.added ? 'Calls imported from your phone' : 'Import finished', detail: lines.join('\n').replace(/^\n+/, '') });
   return res;
 }
 
@@ -741,7 +744,7 @@ function snapshot() {
     zoom: readPrefs().zoom || 1,
     summary: store.summary(),
     reminders: store.reminders(),
-    lists: { statuses: STATUSES, conditions: CONDITIONS, docTypes: DOC_TYPES, policyTypes: POLICY_TYPES, libraryTypes: LIBRARY_DOC_TYPES, libraryFolders: store.libraryFolders() },
+    lists: { statuses: STATUSES, conditions: CONDITIONS, docTypes: DOC_TYPES, policyTypes: POLICY_TYPES, libraryTypes: LIBRARY_DOC_TYPES, postMethods: POST_METHODS, libraryFolders: store.libraryFolders() },
     dataDir: DATA_DIR,
     platform: process.platform,
     version: require('../package.json').version
@@ -1303,9 +1306,10 @@ function registerIpc() {
       const d = letter.draftReply(e, book.me);
       d.toAddress = book.addresses[(e.from || '').toLowerCase()] || '';
       d.replyTo = e.id;
-      return { letter: d, caseName: e.caseName || '', addresses: book.addresses };
+      if (!d.yourRef) d.yourRef = book.refs[(e.from || '').toLowerCase()] || '';
+      return { letter: d, caseName: e.caseName || '', addresses: book.addresses, refs: book.refs };
     }
-    return { letter: Object.assign(letter.draftReply({}, book.me), { subject: '', body: '' }), caseName: '', addresses: book.addresses };
+    return { letter: Object.assign(letter.draftReply({}, book.me), { subject: '', body: '' }), caseName: '', addresses: book.addresses, refs: book.refs };
   });
   h('letter:save', async (p) => {
     p = p || {};
@@ -1349,6 +1353,9 @@ function registerIpc() {
   h('lib:markUpdate', (id, markId, patch) => libNote(store.updateMark(String(id), String(markId), patch || {})));
   h('lib:markRemove', (id, markId) => libNote(store.removeMark(String(id), String(markId))));
   h('lib:renameCase', (from, to) => libNote(store.renameCase(String(from || ''), String(to || ''))));
+  h('contacts:view', () => store.contactsView());
+  h('contacts:save', (c) => { const r = store.saveContact(c || {}); notifyChanged(); return r; });
+  h('contacts:delete', (id) => { store.deleteContact(String(id)); notifyChanged(); return true; });
   h('lib:sortSuggest', () => store.sortSuggestions());
   h('lib:sortApply', (list) => libNote(store.applySort(list)));
   h('lib:sortUndo', (id) => libNote(store.undoAutoSort(String(id))));

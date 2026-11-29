@@ -12,6 +12,7 @@
   const FORMAT_VERSION_SHARED = 5;   // files shared to Capture from other apps (needs OpenSafe 2.15 or later)
   const FORMAT_VERSION_V6 = 6;       // vehicle details, services, spending receipts, packing ticks (needs OpenSafe 2.31 or later)
   const NEEDS_V6 = '2.31';
+  const FORMAT_VERSION_V7 = 7;       // phone calls (needs OpenSafe 2.36 or later)
   // Vehicle and boat details: the same boxes as on the PC (src/store.js DETAIL_FIELDS)
   const DET = { vehicle: ['reg', 'mileage', 'vin', 'engineNo', 'fuel', 'motDue', 'taxDue', 'serviceDue', 'colour'], boat: ['boatName', 'engineHours', 'hin', 'mmsi', 'callSign', 'mooring', 'serviceDue'] };
   const detName = (kind, k) => (kind === 'boat' ? 'b_' : 'd_') + k;
@@ -166,21 +167,29 @@
     await loadUpdates();
     docs = (await allDocs().catch(() => [])).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     spends = (await spendsAll()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    calls = (await callsAll()).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+    const pendC = calls.filter(x => !x.exportedAt);
     const pendTicks = await ticksPending();
     const pending = items.filter(i => !i.exportedAt);
     const pendU = updates.filter(u => !u.exportedAt);
     const pendD = docs.filter(d => !d.exportedAt);
     const pendS = spends.filter(x => !x.exportedAt);
-    $('pendingCount').textContent = whatText(pending.length, pendU.length, pendD.length, pendS.length, pendTicks.length, true);
-    const anyPending = pending.length || pendU.length || pendD.length || pendS.length || pendTicks.length;
-    $('pendingText').textContent = anyPending ? 'ready to send' : ((items.length || updates.length || docs.length || spends.length) ? 'everything has been sent' : 'nothing to send yet');
+    $('pendingCount').textContent = whatText(pending.length, pendU.length, pendD.length, pendS.length, pendTicks.length, true, pendC.length);
+    const anyPending = pending.length || pendU.length || pendD.length || pendS.length || pendTicks.length || pendC.length;
+    $('pendingText').textContent = anyPending ? 'ready to send' : ((items.length || updates.length || docs.length || spends.length || calls.length) ? 'everything has been sent' : 'nothing to send yet');
     $('exportBtn').disabled = !anyPending;
-    const waiting = pending.length + pendU.length + pendD.length + pendS.length + (pendTicks.length ? 1 : 0);
-    $('dashSend').textContent = waiting; $('dashSendSub').textContent = waiting ? (pendU.length || pendD.length || pendS.length || pendTicks.length ? $('pendingCount').textContent : 'Tap to send them') : 'Nothing waiting';
+    const waiting = pending.length + pendU.length + pendD.length + pendS.length + pendC.length + (pendTicks.length ? 1 : 0);
+    $('dashSend').textContent = waiting; $('dashSendSub').textContent = waiting ? (pendU.length || pendD.length || pendS.length || pendTicks.length || pendC.length ? $('pendingCount').textContent : 'Tap to send them') : 'Nothing waiting';
     $('sendBadge').textContent = waiting; $('sendBadge').classList.toggle('hidden', !waiting);
     kvGet('inventory').then(f => { $('dashInv').textContent = inv ? `${inv.count} items` : f ? 'Locked' : '—'; $('dashInvSub').textContent = inv ? `Copied ${new Date(inv.exportedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : f ? 'Enter the passphrase to open it' : 'Load it from your PC'; }).catch(() => {});
-    $('onPhoneHead').classList.toggle('hidden', !(items.length || updates.length || docs.length || spends.length));
-    $('empty').classList.toggle('hidden', items.length > 0 || updates.length > 0 || docs.length > 0 || spends.length > 0);
+    $('onPhoneHead').classList.toggle('hidden', !(items.length || updates.length || docs.length || spends.length || calls.length));
+    $('empty').classList.toggle('hidden', items.length > 0 || updates.length > 0 || docs.length > 0 || spends.length > 0 || calls.length > 0);
+    $('callBox').classList.toggle('hidden', !calls.length);
+    $('callList').replaceChildren(...calls.map(x => {
+      const el = document.createElement('div'); el.className = 'item'; el.dataset.call = x.id;
+      el.innerHTML = `<div class="ph">${window.icon ? icon('phone') : '☎'}</div><div class="t"><div class="n">${x.direction === 'in' ? 'Call from' : 'Call to'} ${esc(x.from || 'someone')}</div><div class="m">${esc([ukDate(x.date) + (x.time ? ' ' + x.time : ''), x.person, x.caseName].filter(Boolean).join(' · '))}</div>${x.promise ? `<div class="m">Promised: ${esc(x.promise)}</div>` : ''}</div>${x.exportedAt ? '<span class="pill done">Sent</span>' : '<span class="pill">New</span>'}`;
+      return el;
+    }));
     $('spendBox').classList.toggle('hidden', !spends.length);
     $('spendList').replaceChildren(...spends.map(x => {
       const el = document.createElement('div'); el.className = 'item'; el.dataset.spend = x.id;
@@ -315,9 +324,9 @@
 
   // Does this export need OpenSafe 2.31 or later on the PC?
   const needsV6 = (list, ups, slist, ticks) => slist.length > 0 || ticks.length > 0 || ups.some(u => u.kind === 'service') || list.some(i => i.details && i.details.kind);
-  async function buildExport(list, ups, dlist = [], slist = [], ticks = []) {
+  async function buildExport(list, ups, dlist = [], slist = [], ticks = [], clist = []) {
     const hasFiles = ups.some(u => (u.photos && u.photos.length) || (u.documents && u.documents.length));
-    const out = { format: FORMAT, version: needsV6(list, ups, slist, ticks) ? FORMAT_VERSION_V6 : dlist.some(d => d.files && d.files.length) ? FORMAT_VERSION_SHARED : dlist.length ? FORMAT_VERSION_DOCS : hasFiles ? FORMAT_VERSION_FILES : ups.length ? FORMAT_VERSION_CHANGES : FORMAT_VERSION, app: 'OpenSafe Capture', exportedAt: new Date().toISOString(), device: navigator.userAgent.slice(0, 200), items: [] };
+    const out = { format: FORMAT, version: clist.length ? FORMAT_VERSION_V7 : needsV6(list, ups, slist, ticks) ? FORMAT_VERSION_V6 : dlist.some(d => d.files && d.files.length) ? FORMAT_VERSION_SHARED : dlist.length ? FORMAT_VERSION_DOCS : hasFiles ? FORMAT_VERSION_FILES : ups.length ? FORMAT_VERSION_CHANGES : FORMAT_VERSION, app: 'OpenSafe Capture', exportedAt: new Date().toISOString(), device: navigator.userAgent.slice(0, 200), items: [] };
     if (slist.length) {
       out.spending = [];
       for (const x of slist) {
@@ -327,6 +336,7 @@
       }
     }
     if (ticks.length) out.tripTicks = ticks;
+    if (clist.length) out.calls = clist.map(c => ({ id: c.id, createdAt: c.createdAt, from: c.from, caseName: c.caseName, direction: c.direction, date: c.date, time: c.time, phone: c.phone, person: c.person, ref: c.ref, minutes: c.minutes, notes: c.notes, promise: c.promise, promiseBy: c.promiseBy, title: c.title }));
     if (dlist.length) {
       out.documents = [];
       for (const d of dlist) {
@@ -368,21 +378,22 @@
     const dlist = all ? docs : docs.filter(d => !d.exportedAt);
     const slist = all ? spends : spends.filter(x => !x.exportedAt);
     const ticks = all ? await ticksAll() : await ticksPending();
-    if (!list.length && !ups.length && !dlist.length && !slist.length && !ticks.length) { toast('Nothing to send'); return; }
+    const clist = all ? calls : calls.filter(x => !x.exportedAt);
+    if (!list.length && !ups.length && !dlist.length && !slist.length && !ticks.length && !clist.length) { toast('Nothing to send'); return; }
     const btn = $('exportBtn'); btn.disabled = true; btn.textContent = 'Preparing…';
     let data;
-    try { data = JSON.stringify(await buildExport(list, ups, dlist, slist, ticks)); }
+    try { data = JSON.stringify(await buildExport(list, ups, dlist, slist, ticks, clist)); }
     catch (ex) { toast('Export failed: ' + ex.message, 5000); btn.disabled = false; btn.textContent = 'Send to PC'; return; }
     btn.textContent = 'Send to PC'; btn.disabled = false;
     const base = `OpenSafe-${stamp()}`;
     const mb = data.length < 1048576 ? Math.max(1, Math.round(data.length / 1024)) + ' KB' : (data.length / 1048576).toFixed(1) + ' MB';
-    pendingExport = { list, ups, dlist, slist, ticks, data, base };
+    pendingExport = { list, ups, dlist, slist, ticks, clist, data, base };
     const canShareFile = (name, type) => { try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], name, { type })] })); } catch (_) { return false; } };
     shareName = canShareFile(base + '.opensafe', 'application/octet-stream') ? [base + '.opensafe', 'application/octet-stream']
       : canShareFile(base + '.opensafe.txt', 'text/plain') ? [base + '.opensafe.txt', 'text/plain'] : null;
-    const what = whatText(list.length, ups.length, dlist.length, slist.length, ticks.length);
+    const what = whatText(list.length, ups.length, dlist.length, slist.length, ticks.length, false, clist.length);
     sheet(`<h2>Send ${what} to your PC</h2>
-      <p class="muted">One file with everything, photos included (${mb}).</p>${needsV6(list, ups, slist, ticks) ? `<p class="muted small">Vehicle details, services, spending receipts and packing ticks need OpenSafe ${NEEDS_V6} or later on the PC.</p>` : ''}${dlist.length ? `<p class="muted small">${dlist.some(d => d.files && d.files.length) ? 'Files shared from other apps need OpenSafe 2.15 or later on the PC.' : 'Scanned documents need OpenSafe 2.6 or later on the PC.'}</p>` : ''}${ups.length ? `<p class="muted small">Changes from scanning labels need OpenSafe ${ups.some(u => (u.photos && u.photos.length) || (u.documents && u.documents.length)) ? '1.8' : '1.6'} or later on the PC.</p>` : ''}
+      <p class="muted">One file with everything, photos included (${mb}).</p>${needsV6(list, ups, slist, ticks) ? `<p class="muted small">Vehicle details, services, spending receipts and packing ticks need OpenSafe ${NEEDS_V6} or later on the PC.</p>` : ''}${clist.length ? '<p class="muted small">Phone calls need OpenSafe 2.36 or later on the PC.</p>' : ''}${dlist.length ? `<p class="muted small">${dlist.some(d => d.files && d.files.length) ? 'Files shared from other apps need OpenSafe 2.15 or later on the PC.' : 'Scanned documents need OpenSafe 2.6 or later on the PC.'}</p>` : ''}${ups.length ? `<p class="muted small">Changes from scanning labels need OpenSafe ${ups.some(u => (u.photos && u.photos.length) || (u.documents && u.documents.length)) ? '1.8' : '1.6'} or later on the PC.</p>` : ''}
       ${shareName ? '<button class="btn primary" data-act="share">Send to PC…</button><p class="muted" style="margin-top:-4px">Pick Quick Share, Bluetooth, email, Google Drive or OneDrive.</p>' : ''}
       <button class="btn ${shareName ? '' : 'primary'}" data-act="download">Save to Downloads</button>
       <p class="muted">Then on your PC, double-click the file, or in OpenSafe choose <b>Tools → Phone app → Import from phone…</b>.</p>
@@ -390,12 +401,13 @@
   }
   let pendingExport = null, shareName = null;
 
-  async function markExported(list, ups, dlist = [], slist = [], ticks = []) {
+  async function markExported(list, ups, dlist = [], slist = [], ticks = [], clist = []) {
     const now = new Date().toISOString();
     for (const it of list) { it.exportedAt = now; await putItem(it); }
     for (const d of dlist) { d.exportedAt = now; await putDoc(d); }
     if (slist.length) { const all = await spendsAll(); for (const x of all) if (slist.some(y => y.id === x.id)) x.exportedAt = now; await kvSet('spends', all); }
     if (ticks.length) await kvSet('ticksSentAt', now);
+    if (clist.length) { const all = await callsAll(); for (const x of all) if (clist.some(y => y.id === x.id)) x.exportedAt = now; await kvSet('calls', all); }
     if (ups.length) {
       await loadUpdates();
       const ids = new Set(ups.map(u => u.id));
@@ -404,8 +416,8 @@
     }
   }
   async function finishExport(how) {
-    const { list, ups, dlist, slist, ticks } = pendingExport;
-    await markExported(list, ups, dlist, slist, ticks);
+    const { list, ups, dlist, slist, ticks, clist } = pendingExport;
+    await markExported(list, ups, dlist, slist, ticks, clist);
     pendingExport = null;
     closeSheet();
     renderList();
@@ -498,6 +510,7 @@
     $('grabChip').classList.toggle('hidden', !inv.items.some(a => a.grab));
     $('tripsChip').classList.toggle('hidden', !(inv.trips && inv.trips.length));
     $('docsChip').classList.toggle('hidden', !(inv.docs && inv.docs.length));
+    $('contactsChip').classList.toggle('hidden', !(inv.contacts && inv.contacts.length));
     $('docsChip').innerHTML = `${window.icon ? icon('letter') : ''}Documents${inv.docs && inv.docs.length ? ` (${inv.docs.length})` : ''}`;
     const list = inv.items.filter(a => (!grabOnly || a.grab) && (!q || [a.name, a.brand, a.model, a.serial, a.category, a.location, a.barcode, (a.details || {}).reg, (a.tags || []).join(' ')].join(' ').toLowerCase().includes(q)));
     if (grabOnly) list.sort((x, y) => (x.location || '~').localeCompare(y.location || '~') || x.name.localeCompare(y.name));
@@ -883,6 +896,7 @@
     if (e.target.id === 'actForm') { e.preventDefault(); saveAction(e.target); }
     if (e.target.id === 'spendForm') { e.preventDefault(); spendSave(); }
     if (e.target.id === 'selMoveForm') { e.preventDefault(); selMoveSave(e.target); }
+    if (e.target.id === 'callForm') { e.preventDefault(); callSave(); }
     if (e.target.id === 'sellForm') e.preventDefault();
     if (e.target.id === 'stockForm') { e.preventDefault(); stock = { loc: e.target.loc.value, found: new Set(), unknown: new Set() }; runStockScan(); }
     if (e.target.id === 'quickUnlock') {
@@ -1750,9 +1764,9 @@
     return out;
   }
   async function ticksPending() { const sent = (await kvGet('ticksSentAt')) || ''; return (await ticksAll()).filter(t => t.at > sent); }
-  function whatText(nItems, nChanges, nDocs, nSpends, nTicks, alwaysItems) {
+  function whatText(nItems, nChanges, nDocs, nSpends, nTicks, alwaysItems, nCalls = 0) {
     const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-    return [(alwaysItems || nItems) && pl(nItems, 'item'), nChanges && pl(nChanges, 'change'), nDocs && pl(nDocs, 'document'), nSpends && pl(nSpends, 'receipt'), nTicks && pl(nTicks, 'packing tick')].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
+    return [(alwaysItems || nItems) && pl(nItems, 'item'), nChanges && pl(nChanges, 'change'), nDocs && pl(nDocs, 'document'), nSpends && pl(nSpends, 'receipt'), nCalls && pl(nCalls, 'call'), nTicks && pl(nTicks, 'packing tick')].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
   }
 
   // ---------- spending receipts for Bills & budget ----------
@@ -1874,6 +1888,87 @@
       <button class="btn" data-act="closeSheet">Close</button>`);
   }
 
+  // ---------- phone calls: log one for your cases ----------
+  let calls = [], callNow = null;
+  const callsAll = async () => (await kvGet('calls').catch(() => null)) || [];
+  const nowTime = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  function callForm(x, preset = {}) {
+    const isNew = !x;
+    callNow = x ? Object.assign({}, x) : Object.assign({ id: uid(), createdAt: new Date().toISOString(), exportedAt: null, from: '', caseName: '', direction: 'out', date: todayLocal(), time: nowTime(), phone: '', person: '', ref: '', minutes: '', notes: '', promise: '', promiseBy: '' }, preset);
+    const y = callNow;
+    if (y.exportedAt) {
+      sheet(`<h2>☎ ${y.direction === 'in' ? 'Call from' : 'Call to'} ${esc(y.from)}</h2><p class="muted">${esc([ukDate(y.date) + (y.time ? ' at ' + y.time : ''), y.person, y.ref && 'Ref ' + y.ref, y.caseName].filter(Boolean).join(' · '))}</p>${y.notes ? `<p class="prewrap">${esc(y.notes)}</p>` : ''}
+        <p class="muted small">Already sent to the PC: change it there, in Documents. You can delete the phone's copy.</p><button class="btn danger" data-act="callDelete">Delete from this phone</button><button class="btn" data-act="closeSheet">Close</button>`);
+      return;
+    }
+    const orgs = [...new Set([...((inv && inv.contacts) || []).map(c => c.name), ...((inv && inv.docs) || []).map(d => d.from).filter(Boolean), ...calls.map(c => c.from).filter(Boolean)])].sort((a, b) => a.localeCompare(b));
+    const cases = [...new Set([...((inv && inv.cases) || []), ...calls.map(c => c.caseName).filter(Boolean)])].sort((a, b) => a.localeCompare(b));
+    sheet(`<form id="callForm" autocomplete="off" novalidate><h2>☎ ${isNew ? 'Log a call' : 'Change the call'}</h2>
+      <div class="paidseg" role="group" aria-label="Who phoned"><button type="button" class="btn ${y.direction !== 'in' ? 'on' : ''}" data-act="callDir" data-v="out">I phoned them</button><button type="button" class="btn ${y.direction === 'in' ? 'on' : ''}" data-act="callDir" data-v="in">They phoned me</button></div>
+      <label>Who <span class="req">*</span><input name="from" list="callOrgs" maxlength="200" value="${esc(y.from)}" placeholder="e.g. Child Maintenance Service"></label>
+      <datalist id="callOrgs">${orgs.map(o => `<option value="${esc(o)}">`).join('')}</datalist>
+      <label>Case (optional)<input name="caseName" list="callCases" maxlength="120" value="${esc(y.caseName)}" placeholder="e.g. CMS recalculation"></label>
+      <datalist id="callCases">${cases.map(o => `<option value="${esc(o)}">`).join('')}</datalist>
+      <div class="row2"><label>Date<input name="date" type="date" value="${esc(y.date)}"></label><label>Time<input name="time" type="time" value="${esc(y.time)}"></label></div>
+      <div class="row2"><label>Spoke to<input name="person" maxlength="120" value="${esc(y.person)}" placeholder="Name or ID"></label><label>Their call reference<input name="ref" maxlength="120" value="${esc(y.ref)}"></label></div>
+      <div class="row2"><label>Number<input name="phone" inputmode="tel" maxlength="40" value="${esc(y.phone)}"></label><label>Length (minutes)<input name="minutes" inputmode="numeric" maxlength="4" value="${esc(y.minutes)}"></label></div>
+      <label>What was said<textarea name="notes" rows="5" maxlength="5000" placeholder="What you asked, what they told you">${esc(y.notes)}</textarea></label>
+      <label>What they promised (optional)<input name="promise" maxlength="1000" value="${esc(y.promise)}" placeholder="e.g. a decision letter within 10 working days"></label>
+      <label>To be done by (optional)<input name="promiseBy" type="date" value="${esc(y.promiseBy)}"></label>
+      <div class="chips"><button type="button" class="chip" data-act="callBy" data-d="7">In a week</button><button type="button" class="chip" data-act="callBy" data-d="14">2 weeks</button><button type="button" class="chip" data-act="callBy" data-d="28">28 days</button></div>
+      <p class="muted small">On the PC it goes in Documents as a phone call, in the case's timeline, and in statements and bundles. A promise with a date becomes a reminder.</p>
+      <div id="callErr" class="error hidden" role="alert"></div>
+      <button class="btn primary" type="submit">Save call</button>
+      ${isNew ? '' : '<button class="btn danger" type="button" data-act="callDelete">Delete</button>'}
+      <button class="btn" type="button" data-act="closeSheet">Cancel</button></form>`);
+  }
+  function callKeep() { const f = $('callForm'); if (!f) return; for (const k of ['from', 'caseName', 'date', 'time', 'person', 'ref', 'phone', 'minutes', 'notes', 'promise', 'promiseBy']) callNow[k] = f.elements[k].value.trim(); }
+  async function callSave() {
+    callKeep();
+    const y = Object.assign({}, callNow), err = (m) => { const e = $('callErr'); e.textContent = m; e.classList.remove('hidden'); };
+    if (!y.from) return err('Enter who the call was with.');
+    if (y.minutes && !/^\d{1,3}$/.test(y.minutes)) return err('Enter the length in whole minutes, like 25.');
+    if (y.promiseBy && y.date && y.promiseBy < y.date) return err('"To be done by" is before the call.');
+    y.minutes = y.minutes ? Number(y.minutes) : '';
+    const all = await callsAll(), i = all.findIndex(z => z.id === y.id);
+    y.updatedAt = new Date().toISOString();
+    if (i >= 0) all[i] = y; else all.push(y);
+    try { await kvSet('calls', all); } catch (ex) { return err('Couldn\'t save on this phone: ' + (ex.message || ex)); }
+    callNow = null; closeSheet(); renderList();
+    toast(`✓ Call ${y.direction === 'in' ? 'from' : 'to'} ${y.from} saved. It goes to the PC with your next Send.`, 4000);
+  }
+  // Contacts from the PC: tap a number to phone; when you come back, Capture offers to log the call with its length
+  function showContacts() {
+    const list = (inv && inv.contacts) || [];
+    sheet(`<h2>👥 Contacts</h2>${list.map((c, i) => `<div class="contact card">
+        <b>${esc(c.name)}</b>${c.myRef ? `<div class="muted small">Your reference: ${esc(c.myRef)}</div>` : ''}${c.hours ? `<div class="muted small">${esc(c.hours)}</div>` : ''}
+        <div class="row2">${[c.phone, c.phone2].filter(Boolean).map(p => `<a class="btn primary" href="tel:${esc(p.replace(/[^\d+]/g, ''))}" data-dial="${i}" data-num="${esc(p)}">${window.icon ? icon('phone') : ''}${esc(p)}</a>`).join('')}</div>
+        ${c.email ? `<a class="small" href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''}${c.address ? `<div class="muted small prewrap">${esc(c.address)}</div>` : ''}
+        <button class="btn" data-act="callNewFor" data-i="${i}">Log a call to them</button></div>`).join('') || '<p class="muted">No contacts in the inventory file. Add them on the PC (Paperwork → Contacts), then save a new inventory for the phone.</p>'}
+      <button class="btn" data-act="closeSheet">Close</button>`);
+  }
+  document.addEventListener('click', (e) => {
+    const d = e.target.closest('a[data-dial]'); if (!d) return;
+    const c = ((inv && inv.contacts) || [])[Number(d.dataset.dial)];
+    if (c) { try { localStorage.setItem('dialled', JSON.stringify({ name: c.name, phone: d.dataset.num, at: Date.now() })); } catch (_) {} }
+  }, true);
+  function callNudge() {
+    let x = null; try { x = JSON.parse(localStorage.getItem('dialled') || 'null'); } catch (_) { x = null; }
+    if (!x || Date.now() - x.at < 20000 || Date.now() - x.at > 6 * 3600000) { $('callNudge').classList.add('hidden'); return; }
+    $('callNudgeText').textContent = `Log your call to ${x.name}?`;
+    $('callNudge').classList.remove('hidden');
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(callNudge, 300); });
+  function callFromNudge() {
+    let x = null; try { x = JSON.parse(localStorage.getItem('dialled') || 'null'); } catch (_) { x = null; }
+    try { localStorage.removeItem('dialled'); } catch (_) {}
+    $('callNudge').classList.add('hidden');
+    if (!x) return;
+    const start = new Date(x.at), mins = Math.max(1, Math.round((Date.now() - x.at) / 60000));
+    callForm(null, { from: x.name, phone: x.phone, time: String(start.getHours()).padStart(2, '0') + ':' + String(start.getMinutes()).padStart(2, '0'), minutes: String(mins) });
+    toast('The length is from when you tapped the number until now: change it if you were waiting longer or shorter.', 5000);
+  }
+
   // ---------- lock with fingerprint (or the phone's screen lock) ----------
   // Uses the phone's own screen lock through WebAuthn: the app shows nothing until Android confirms it's you.
   // It's a lock screen for the app, not extra encryption: what's stored on the phone isn't encrypted by it.
@@ -1951,6 +2046,8 @@
     if (card) { const it = items.find(i => i.id === card.dataset.id); if (it) showForm(it); return; }
     const dcard = e.target.closest('[data-doc]');
     if (dcard) { docOpen(dcard.dataset.doc); return; }
+    const ccard = e.target.closest('[data-call]');
+    if (ccard) { const x = calls.find(z => z.id === ccard.dataset.call); if (x) callForm(x); return; }
     const scard = e.target.closest('[data-spend]');
     if (scard) { const x = spends.find(z => z.id === scard.dataset.spend); if (x) spendForm(x); return; }
     if (e.target.id === 'sheet') { closeSheet(); return; }
@@ -1963,6 +2060,14 @@
       case 'new': showForm(null); break;
       case 'copyLast': copyLastItem(); break;
       case 'torch': toggleTorch(); break;
+      case 'callNew': calls = await callsAll(); callForm(null); break;
+      case 'callNewFor': { const c = ((inv && inv.contacts) || [])[Number(a.dataset.i)]; calls = await callsAll(); callForm(null, c ? { from: c.name, phone: c.phone || '' } : {}); break; }
+      case 'callDir': callKeep(); callNow.direction = a.dataset.v; for (const b of document.querySelectorAll('#callForm [data-act=callDir]')) b.classList.toggle('on', b.dataset.v === a.dataset.v); break;
+      case 'callBy': { const f = $('callForm'); if (f) { const d = new Date((f.elements.date.value || todayLocal()) + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + Number(a.dataset.d)); f.elements.promiseBy.value = d.toISOString().slice(0, 10); } break; }
+      case 'callDelete': if (callNow && confirm('Delete this call from the phone?')) { await kvSet('calls', (await callsAll()).filter(z => z.id !== callNow.id)); callNow = null; closeSheet(); renderList(); toast('Deleted'); } break;
+      case 'contacts': showContacts(); break;
+      case 'callFromNudge': calls = await callsAll(); callFromNudge(); break;
+      case 'callNudgeNo': try { localStorage.removeItem('dialled'); } catch (_) {} $('callNudge').classList.add('hidden'); break;
       case 'photos': showPhotos(a.dataset.id, Number(a.dataset.i || 0)); break;
       case 'sell': sellSheet(a.dataset.id); break;
       case 'sellCopy': { const f = $('sellForm'); if (f) copyText(a.dataset.what === 'title' ? f.elements.title.value.trim() : sellText(f), a.dataset.what === 'title' ? 'Title' : 'Description'); break; }
@@ -2050,12 +2155,14 @@
         await loadUpdates();
         const doneU = updates.filter(u => u.exportedAt);
         const doneS = (await spendsAll()).filter(x => x.exportedAt);
-        if (!done.length && !doneU.length && !doneS.length) { toast('Nothing sent to remove'); break; }
-        const what = [done.length && `${done.length} sent item${done.length === 1 ? '' : 's'}`, doneU.length && `${doneU.length} sent change${doneU.length === 1 ? '' : 's'}`, doneS.length && `${doneS.length} sent receipt${doneS.length === 1 ? '' : 's'}`].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
+        const doneC = (await callsAll()).filter(x => x.exportedAt);
+        if (!done.length && !doneU.length && !doneS.length && !doneC.length) { toast('Nothing sent to remove'); break; }
+        const what = [done.length && `${done.length} sent item${done.length === 1 ? '' : 's'}`, doneU.length && `${doneU.length} sent change${doneU.length === 1 ? '' : 's'}`, doneS.length && `${doneS.length} sent receipt${doneS.length === 1 ? '' : 's'}`, doneC.length && `${doneC.length} sent call${doneC.length === 1 ? '' : 's'}`].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
         if (confirm(`Remove ${what} from this device? Only do this once they're safely imported on your PC.`)) {
           for (const it of done) await delItem(it.id);
           if (doneU.length) await kvSet('updates', updates.filter(u => !u.exportedAt));
           if (doneS.length) await kvSet('spends', (await spendsAll()).filter(x => !x.exportedAt));
+          if (doneC.length) await kvSet('calls', (await callsAll()).filter(x => !x.exportedAt));
           toast('Removed'); renderList();
         }
         break;

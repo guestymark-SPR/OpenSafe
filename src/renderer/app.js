@@ -665,6 +665,7 @@
     const head = `<div class="head"><h1>${L.title}</h1><span class="sub">${all.length} ${all.length === 1 ? L.one : L.many}</span><span class="spacer"></span>
       ${binN ? `<button class="btn" data-action="libBin" data-kind="${kind}">${icon('trash')}Deleted (${binN})</button>` : ''}
       <button class="btn" data-action="libAddFolder" data-kind="${kind}" title="Add every file in a folder (and the folders inside it), each as its own ${kind === 'data' ? 'entry' : 'document'}">${icon('folder')}Add a folder…</button>
+      ${kind === 'document' ? `<button class="btn" data-action="libCallNew">${icon('phone')}Log a phone call…</button>` : ''}
       <button class="btn primary" data-action="libAdd" data-kind="${kind}">${icon('plus')}${L.add}</button></div>`;
     const intro = kind === 'document'
       ? `<p class="lead">Keep an electronic copy of important letters and papers: bills, bank and pension letters, medical and legal letters, certificates. OpenSafe reads the words in them so you can search, and you can set a "reply by" date to get a reminder.</p>`
@@ -740,7 +741,11 @@
       <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">${icon('check')}${entryId ? 'Save changes' : 'Save letter'}</button></div></form>`);
     const f = $('#letterForm'), el = f.elements;
     el.greeting.oninput = () => { $('#ltClose').textContent = /sir|madam|to whom/i.test(el.greeting.value) ? 'Yours faithfully' : 'Yours sincerely'; };
-    el.toName.onchange = () => { const a = (d.addresses || {})[el.toName.value.trim().toLowerCase()]; if (a && !el.toAddress.value.trim()) el.toAddress.value = a; };
+    el.toName.onchange = () => {
+      const k = el.toName.value.trim().toLowerCase(), a = (d.addresses || {})[k], r = (d.refs || {})[k];
+      if (a && !el.toAddress.value.trim()) el.toAddress.value = a;
+      if (r && !el.yourRef.value.trim()) el.yourRef.value = r; // your reference with them, from Contacts
+    };
     f.onsubmit = async (ev) => {
       ev.preventDefault();
       const letter = { replyTo: L.replyTo || '' };
@@ -1730,17 +1735,17 @@
     let lastYear = '';
     return `<div class="head"><a href="#" data-nav="docs" class="back">${icon('back')}Documents</a><h1>${esc(name)}</h1><span class="sub">${list.length} letter${list.length === 1 ? '' : 's'}${c && c.refs.length ? ' · Ref ' + esc(c.refs.join(', ')) : ''}</span><span class="spacer"></span>
         <button class="btn" data-action="libBundle" data-ids="${esc(ids)}">${icon('printer')}Bundle PDF of the case…</button>
-        ${dd('More', [{ label: 'Start a complaint…', action: 'libComplaintNew', icon: 'alert' }, { label: 'Subject access request…', action: 'libSarNew', icon: 'mail' }, { label: 'Draft a statement…', action: 'libStatementNew', icon: 'file' }, { label: 'Write a letter in this case…', action: 'libLetterNew', icon: 'edit' }, { label: 'Add documents to this case…', action: 'libCaseAdd', icon: 'plus' }, '-', { label: 'Rename case…', action: 'libCaseRename', icon: 'edit' }])}</div>
+        ${dd('More', [{ label: 'Start a complaint…', action: 'libComplaintNew', icon: 'alert' }, { label: 'Subject access request…', action: 'libSarNew', icon: 'mail' }, { label: 'Draft a statement…', action: 'libStatementNew', icon: 'file' }, { label: 'Write a letter in this case…', action: 'libLetterNew', icon: 'edit' }, { label: 'Log a phone call…', action: 'libCallNew', icon: 'phone' }, { label: 'Add documents to this case…', action: 'libCaseAdd', icon: 'plus' }, '-', { label: 'Rename case…', action: 'libCaseRename', icon: 'edit' }])}</div>
       ${complaintsHtml(name)}
       ${caseMoneyHtml(name)}
       ${!list.length ? '<div class="card empty">No letters in this case yet.</div>' : `<div class="timeline">${list.map(e => {
         const d = onDate(e), y = d.slice(0, 4);
         const yr = y !== lastYear ? `<div class="tyear">${esc(y)}</div>` : ''; lastYear = y;
-        return `${yr}<div class="titem ${e.sent ? 'sent' : 'recv'}" data-action="libOpen" data-lib="${esc(e.id)}">
-          <div class="tdot">${icon(e.sent ? 'upload' : 'download')}</div>
-          <div class="tcard card"><div class="tmeta">${dateHtml(e)} · ${e.sent ? `<b>Sent</b>${e.from ? ' to ' + esc(e.from) : ''}` : `<b>Received</b>${e.from ? ' from ' + esc(e.from) : ''}`}</div>
-            <div><b>${esc(e.title)}</b> ${replyPill(e)} ${e.actBy && !e.actDone ? `<span class="pill ${e.actBy < new Date().toISOString().slice(0, 10) ? 'bad' : 'warn'}">${icon('calendar')}Reply by ${ukDate(e.actBy)}</span>` : ''}</div>
-            ${e.ref ? `<div class="meta">Ref ${esc(e.ref)}</div>` : ''}${e.notes ? `<div class="meta snippet">${esc(e.notes)}</div>` : ''}</div></div>`;
+        return `${yr}<div class="titem ${e.call ? 'call' : e.sent ? 'sent' : 'recv'}" data-action="libOpen" data-lib="${esc(e.id)}">
+          <div class="tdot">${icon(e.call ? 'phone' : e.sent ? 'upload' : 'download')}</div>
+          <div class="tcard card"><div class="tmeta">${dateHtml(e)}${e.call && e.call.time ? ' ' + esc(e.call.time) : ''} · ${e.call ? `<b>Phone call</b>${e.call.direction === 'in' ? ' from ' : ' to '}${esc(e.from || '')}${e.call.person ? ` (${esc(e.call.person)})` : ''}${e.call.minutes ? ` · ${e.call.minutes} min` : ''}` : e.sent ? `<b>Sent</b>${e.from ? ' to ' + esc(e.from) : ''}${e.posting && e.posting.method ? ` · ${esc(e.posting.method)}` : ''}${e.posting && e.posting.deliveredOn ? ` · delivered ${ukDate(e.posting.deliveredOn)}` : ''}` : `<b>Received</b>${e.from ? ' from ' + esc(e.from) : ''}`}</div>
+            <div><b>${esc(e.title)}</b> ${replyPill(e)} ${e.actBy && !e.actDone ? `<span class="pill ${e.actBy < new Date().toISOString().slice(0, 10) ? 'bad' : 'warn'}">${icon('calendar')}${e.call ? 'Promised by' : 'Reply by'} ${ukDate(e.actBy)}</span>` : ''}</div>
+            ${e.ref ? `<div class="meta">${e.call ? 'Call ref' : 'Ref'} ${esc(e.ref)}</div>` : ''}${e.call && e.call.promise ? `<div class="meta">Promised: ${esc(e.call.promise)}</div>` : ''}${e.notes ? `<div class="meta snippet">${esc(e.notes)}</div>` : ''}</div></div>`;
       }).join('')}</div>`}`;
   }
   function libListHtml(kind) {
@@ -1838,6 +1843,7 @@
             <button data-action="libFileRemove" data-file="${esc(x.id)}" class="danger">${icon('trash')}Remove this file</button></div></span></div>`; }).join('')}</div>` : '<p class="muted">No files.</p>'}
         <div class="drop" id="libDrop2">Drag more files anywhere on this page, or <a href="#" data-action="libAddMore">choose files…</a>${e.kind === 'document' ? ' (for example the other pages of the letter)' : ''}</div></div>
       ${(e.marks || []).length ? `<div class="card"><h2>${icon('edit')}Your highlights and notes <span class="count">(${e.marks.length})</span></h2><div class="rows">${e.marks.slice().sort((a, b) => a.fileId.localeCompare(b.fileId) || a.page - b.page || a.y0 - b.y0).map(k => `<div class="rowi" data-action="libMarkOpen" data-mark="${esc(k.id)}"><span class="sw ${k.color}" style="width:12px;height:12px;border-radius:3px;flex:none"></span><span style="flex:1">${k.note ? `<b>${esc(k.note)}</b>` : ''}${k.text ? `<div class="meta">“${esc(k.text.slice(0, 160))}${k.text.length > 160 ? '…' : ''}”</div>` : ''}</span><span class="meta nowrap">${esc((e.files.find(f => f.id === k.fileId) || { name: '' }).name)} · p.${k.page}</span></div>`).join('')}</div></div>` : ''}
+      ${callCard(e, row)}${postingCard(e, row)}
       <div class="card"><h2>Details</h2>
         ${row(e.kind === 'document' ? 'Type' : 'Folder', esc(e.kind === 'document' ? e.docType : e.folder))}${row(e.sent ? 'To' : 'From', esc(e.from))}${row('Case', e.caseName ? `<a href="#" data-action="libCaseOpen" data-case="${esc(e.caseName)}">${esc(e.caseName)}</a>` : '')}${e.sent ? row('Reply expected by', e.expectBy ? ukDate(e.expectBy) : '') : ''}${row(e.kind === 'document' ? 'Date on it' : 'Date', e.docDate ? ukDate(e.docDate) : '')}${row('Reference', esc(e.ref))}
         ${row('Tags', e.tags.map(t => `<span class="pill">${esc(t)}</span>`).join(' '))}
@@ -1848,6 +1854,82 @@
     </div><div class="libright">
       ${big ? `<div class="card libpreview">${big}<p class="faint small" style="margin:8px 0 0"><b>${esc(first.name)}</b>${first.name.toLowerCase().endsWith('.pdf') ? ' · first page' : ''}. ${e.files.length > 1 ? 'Click a file to preview it here; double-click to open it.' : 'Click to read it, or double-click the file.'}</p></div>` : ''}
     </div></div>`;
+  }
+  // ---------- Contacts: the organisations you deal with ----------
+  function viewContacts() {
+    const cv = state.cv;
+    if (!cv || Date.now() - state.cvAt > 4000) { keep.contactsView().then(r => { state.cv = r; state.cvAt = Date.now(); if (state.view === 'contacts') render(); }).catch(() => {}); }
+    if (!cv) return `<div class="head"><h1>Contacts</h1></div><div class="card empty">Loading…</div>`;
+    const q = (state.cq || '').toLowerCase();
+    const match = (c) => !q || [c.name, ...(c.aliases || []), c.phone, c.email, c.myRef, c.address].join(' ').toLowerCase().includes(q);
+    const counts = (st) => [st.letters && `${st.letters} letter${st.letters === 1 ? '' : 's'}`, st.sent && `${st.sent} sent`, st.calls && `${st.calls} call${st.calls === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+    const card = (c, i) => `<div class="card contactcard">
+        <div class="ch"><b>${esc(c.name)}</b>${c.stats.last ? `<span class="meta">last ${ukDate(c.stats.last)}</span>` : ''}</div>
+        ${c.aliases && c.aliases.length ? `<div class="meta">Also: ${esc(c.aliases.join(', '))}</div>` : ''}
+        <div class="ckv">${c.phone ? `<div>${icon('phone')}<span>${esc(c.phone)}</span></div>` : ''}${c.phone2 ? `<div>${icon('phone')}<span>${esc(c.phone2)}</span></div>` : ''}${c.email ? `<div>${icon('mail')}<a href="#" data-action="libOpenUrl" data-url="mailto:${esc(c.email)}">${esc(c.email)}</a></div>` : ''}
+          ${c.website ? `<div>${icon('search')}<a href="#" data-action="libOpenUrl" data-url="${esc(/^https?:/i.test(c.website) ? c.website : 'https://' + c.website)}">${esc(c.website.replace(/^https?:\/\//, ''))}</a></div>` : ''}
+          ${c.address ? `<div>${icon('pin')}<span style="white-space:pre-line">${esc(c.address)}</span></div>` : ''}${c.myRef ? `<div>${icon('tag')}<span>Your reference: <b>${esc(c.myRef)}</b></span></div>` : ''}
+          ${c.person ? `<div>${icon('users')}<span>${esc(c.person)}</span></div>` : ''}${c.hours ? `<div>${icon('calendar')}<span>${esc(c.hours)}</span></div>` : ''}</div>
+        ${c.notes ? `<div class="meta" style="white-space:pre-wrap">${esc(c.notes)}</div>` : ''}
+        <div class="meta">${counts(c.stats) || 'Nothing on file from them yet'}${c.stats.cases.length ? ' · ' + c.stats.cases.map(n => `<a href="#" data-action="libCaseOpen" data-case="${esc(n)}">${esc(n)}</a>`).join(', ') : ''}</div>
+        ${c.fill ? `<div class="sugbar small">${icon('search')}<span>Found in their letters: ${esc([c.fill.phone, c.fill.email, c.fill.website, c.fill.address && c.fill.address.split('\n').join(', ')].filter(Boolean).join(' · '))}</span><span class="spacer"></span><button class="btn small primary" data-action="ctFill" data-i="${i}">Add these</button></div>` : ''}
+        <div class="acts"><button class="btn small" data-action="ctEdit" data-i="${i}">${icon('edit')}Edit</button><button class="btn small" data-action="ctLetter" data-name="${esc(c.name)}">${icon('edit')}Write a letter</button><button class="btn small" data-action="libCallNew" data-from="${esc(c.name)}">${icon('phone')}Log a call</button></div></div>`;
+    const list = cv.contacts.filter(match), sug = cv.suggested.filter(c => !q || c.name.toLowerCase().includes(q));
+    return `<div class="head"><h1>Contacts</h1><span class="sub">${cv.contacts.length} contact${cv.contacts.length === 1 ? '' : 's'}</span><span class="spacer"></span>
+        <input type="search" id="ctQ" placeholder="Search contacts" value="${esc(state.cq || '')}" style="width:220px">
+        <button class="btn primary" data-action="ctNew">${icon('plus')}New contact…</button></div>
+      <p class="muted" style="margin-top:0">The organisations you deal with: their phone numbers, email, address and your reference with them. Writing a letter to one fills in their address and your reference. They go to the phone in the inventory file, to phone them and log the call.</p>
+      ${list.length ? `<div class="contactgrid">${list.map(c => card(c, cv.contacts.indexOf(c))).join('')}</div>` : cv.contacts.length ? '<div class="card empty">No contacts match.</div>' : ''}
+      ${sug.length ? `<h2 class="fsec" style="margin-top:18px">In your paperwork, not in Contacts yet</h2><p class="muted small" style="margin-top:0">Details found in their letters are suggestions: check them before saving. Your own address and phone number are left out.</p>
+        <div class="card" style="padding:0"><table class="list"><tbody>${sug.map((c, i) => `<tr><td><b>${esc(c.name)}</b><div class="meta">${counts(c.stats)}${c.stats.cases.length ? ' · ' + esc(c.stats.cases.join(', ')) : ''}</div></td>
+          <td class="meta">${esc([c.phone, c.email, c.address && c.address.split('\n').slice(-1)[0]].filter(Boolean).join(' · ')) || '<span class="faint">no details found</span>'}</td>
+          <td class="r"><button class="btn small primary" data-action="ctAdd" data-i="${i}">${icon('plus')}Add as a contact</button></td></tr>`).join('')}</tbody></table></div>` : ''}`;
+  }
+  function contactForm(c) {
+    const refs = (c.stats && c.stats.refs) || [];
+    openModal(`<form class="dialog" id="ctForm"><div class="dh"><h2>${c.id ? 'Edit contact' : 'New contact'}</h2></div><div class="db">
+      <label class="f s2">Name<input name="name" maxlength="200" required value="${esc(c.name || '')}" placeholder="e.g. Child Maintenance Service"></label>
+      <label class="f">Other names they go by<input name="aliases" maxlength="400" value="${esc((c.aliases || []).join(', '))}" placeholder="e.g. CMS, Child Maintenance"><span class="faint small">Separate with commas. Letters from any of these names count as theirs.</span></label>
+      <label class="f">Phone<input name="phone" maxlength="40" value="${esc(c.phone || '')}"></label>
+      <label class="f">Another phone<input name="phone2" maxlength="40" value="${esc(c.phone2 || '')}" placeholder="e.g. textphone or a direct line"></label>
+      <label class="f">Email<input name="email" type="email" maxlength="200" value="${esc(c.email || '')}"></label>
+      <label class="f">Website<input name="website" maxlength="300" value="${esc(c.website || '')}"></label>
+      <label class="f">Your reference with them<input name="myRef" maxlength="120" list="ctRefs" value="${esc(c.myRef || refs[0] || '')}"><datalist id="ctRefs">${refs.map(r => `<option value="${esc(r)}">`).join('')}</datalist><span class="faint small">Filled in as "Your ref" when you write to them</span></label>
+      <label class="f">Who deals with you<input name="person" maxlength="120" value="${esc(c.person || '')}" placeholder="e.g. case worker's name"></label>
+      <label class="f s3">Address<textarea name="address" rows="4" maxlength="600">${esc(c.address || '')}</textarea></label>
+      <label class="f">Opening hours<input name="hours" maxlength="200" value="${esc(c.hours || '')}" placeholder="e.g. Mon–Fri 8am–6pm"></label>
+      <label class="f s3">Notes<textarea name="notes" rows="3" maxlength="5000">${esc(c.notes || '')}</textarea></label></div>
+      <div class="df">${c.id ? '<button type="button" class="btn danger" data-action="ctDelete">Delete</button><span class="spacer"></span>' : ''}<button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
+    state.ctEditing = c;
+    $('#ctForm').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const v = Object.fromEntries(new FormData(ev.target).entries()); v.id = c.id;
+      const ok = await run(() => keep.contactSave(v), '✓ Contact saved');
+      if (ok) { closeModal(); state.cv = null; await refresh(); }
+    };
+  }
+  // ---------- phone calls and proof of posting ----------
+  // Royal Mail's own link for a tracking number (their published format for linking to results; other numbers go to their tracking page)
+  function trackUrl(n) {
+    const t = String(n || '').toUpperCase().replace(/\s+/g, '');
+    return /^[A-Z]{2}\d{9}GB$/.test(t) && !/^(EA|EB|EC|ED|EE|CP)/.test(t) ? `https://www.royalmail.com/portal/rm/track?trackNumber=${t}` : 'https://www.royalmail.com/trackyouritem';
+  }
+  function callCard(e, row) {
+    const c = e.call; if (!c) return '';
+    return `<div class="card"><h2>${icon('phone')}Phone call</h2>
+      ${row('Call', esc(c.direction === 'in' ? `${e.from || 'They'} phoned you` : `You phoned ${e.from || ''}`))}${row('When', esc(ukDate(e.docDate || e.textDate) + (c.time ? ' at ' + c.time : '')))}${row('Number', esc(c.phone))}${row('Spoke to', esc(c.person))}
+      ${row('Length', c.minutes ? `${c.minutes} minute${c.minutes === 1 ? '' : 's'}` : '')}${row('Call reference', esc(e.ref))}${row('They promised', esc(c.promise))}
+      ${row('To be done by', e.actBy ? esc(ukDate(e.actBy)) + (e.actDone ? ' · done' : e.actBy < new Date().toISOString().slice(0, 10) ? ' <span class="pill bad">not done</span>' : '') : '')}</div>`;
+  }
+  function postingCard(e, row) {
+    if (!e.sent || e.call) return '';
+    const p = e.posting;
+    if (!p) return `<div class="card"><h2>${icon('mail')}How it was sent</h2><p class="muted" style="margin:0">Not recorded. <a href="#" data-action="libEdit">Edit details</a> to add how you sent it (Signed For, Special Delivery, email…), the tracking number and when it was delivered: proof that they got it.</p></div>`;
+    const rm = /royal mail/i.test(p.method || '') || /^[A-Z]{2}\d{9}GB$/.test(p.tracking || '');
+    return `<div class="card"><h2>${icon('mail')}How it was sent</h2>
+      ${row('Sent by', esc(p.method))}${row('Tracking number', p.tracking ? esc(p.tracking) + (rm ? ` <a href="#" data-action="libOpenUrl" data-url="${esc(trackUrl(p.tracking))}">Track on Royal Mail</a>` : '') : '')}
+      ${row('Posted on', esc(ukDate(p.postedOn)))}${row('Delivered on', p.deliveredOn ? esc(ukDate(p.deliveredOn)) : (p.tracking ? '<span class="faint">not recorded yet: check the tracking, then Edit details</span>' : ''))}${row('Signed for by', esc(p.signedBy))}
+      <p class="faint small" style="margin:8px 0 0">Add the Post Office receipt or a screenshot of the tracking page to this letter as files: they go in bundles with it.</p></div>`;
   }
   function libTextState(e, x) {
     if (!(e.textByFile && x.id in e.textByFile)) return 'reading the words…';
@@ -1871,28 +1953,58 @@
     const doc = e.kind === 'document';
     const types = state.snap.lists.libraryTypes || [];
     const folders = state.snap.lists.libraryFolders || [];
-    openModal(`<form class="dialog" id="libForm"><div class="dh"><h2>${isNew ? (doc ? 'New document' : 'New entry') : 'Edit details'}</h2></div><div class="db">
-      ${isNew ? `<p class="muted s3" style="margin-top:0">Fill in what you know; everything except the title is optional. You can change it later.</p>` : ''}
+    const c = e.call || { direction: 'out' }, pst = e.posting || {};
+    const isCall = e.docType === 'Phone call';
+    openModal(`<form class="dialog" id="libForm"><div class="dh"><h2>${isNew && isCall ? 'Log a phone call' : isNew ? (doc ? 'New document' : 'New entry') : 'Edit details'}</h2></div><div class="db">
+      ${isNew && !isCall ? `<p class="muted s3" style="margin-top:0">Fill in what you know; everything except the title is optional. You can change it later.</p>` : ''}
+      <div class="s3 lfCall" style="display:flex;gap:16px;flex-wrap:wrap"><label class="switch"><input type="radio" name="callDir" value="out" ${c.direction !== 'in' ? 'checked' : ''}> I phoned them</label><label class="switch"><input type="radio" name="callDir" value="in" ${c.direction === 'in' ? 'checked' : ''}> They phoned me</label></div>
       <label class="f s2">Title<input name="title" maxlength="200" required value="${esc(e.title)}"></label>
       ${doc ? `<label class="f">Type<select name="docType">${types.map(t => opt(t, t, e.docType)).join('')}</select></label>` : `<label class="f">Folder<input name="folder" list="libFolders" maxlength="120" value="${esc(e.folder)}" placeholder="e.g. Emails, Tax, Holiday"><datalist id="libFolders">${folders.map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>`}
-      <label class="f s3" style="flex-direction:row;align-items:center;gap:10px"><span class="switch"><input type="checkbox" name="sent" id="lfSent" ${e.sent ? 'checked' : ''}> I sent this</span><span class="faint small">a letter or email from you, so you can keep track of the reply</span></label>
+      <label class="f s3 lfNotCall" style="flex-direction:row;align-items:center;gap:10px"><span class="switch"><input type="checkbox" name="sent" id="lfSent" ${e.sent ? 'checked' : ''}> I sent this</span><span class="faint small">a letter or email from you, so you can keep track of the reply</span></label>
       <label class="f"><span id="lfFromLbl">${e.sent ? 'To' : 'From'}</span><input name="from" maxlength="200" value="${esc(e.from)}" placeholder="${doc ? 'e.g. Veterans UK, HMRC, the council' : ''}"></label>
       <label class="f">Case<input name="caseName" list="libCases" maxlength="120" value="${esc(e.caseName || '')}" placeholder="e.g. CMS recalculation"><datalist id="libCases">${(state.snap.data.libCases || []).map(c => `<option value="${esc(c.name)}">`).join('')}</datalist></label>
-      <label class="f">${doc ? 'Date on it' : 'Date'}<input type="date" name="docDate" value="${esc(e.docDate)}"></label>
-      <label class="f">Reference<input name="ref" maxlength="120" value="${esc(e.ref)}" placeholder="Account, case or claim number"></label>
-      <label class="f lfRecv">Reply or act by<input type="date" name="actBy" value="${esc(e.actBy)}"><span class="faint small">Shows in Reminders until marked done</span></label>
+      <label class="f"><span id="lfDateLbl">${doc ? 'Date on it' : 'Date'}</span><input type="date" name="docDate" value="${esc(e.docDate)}"></label>
+      <label class="f lfCall">Time<input type="time" name="callTime" value="${esc(c.time || '')}"></label>
+      <label class="f lfCall">Spoke to<input name="callPerson" maxlength="120" value="${esc(c.person || '')}" placeholder="Their name or ID"></label>
+      <label class="f lfCall">Number<input name="callPhone" maxlength="40" value="${esc(c.phone || '')}" list="lfPhones"><datalist id="lfPhones">${(state.snap.data.contacts || []).flatMap(x => [x.phone, x.phone2]).filter(Boolean).map(n => `<option value="${esc(n)}">`).join('')}</datalist></label>
+      <label class="f lfCall">Length (minutes)<input name="callMinutes" inputmode="numeric" maxlength="4" value="${esc(c.minutes || '')}"></label>
+      <label class="f"><span id="lfRefLbl">Reference</span><input name="ref" maxlength="120" value="${esc(e.ref)}" placeholder="Account, case or claim number"></label>
+      <label class="f s3 lfCall">What they promised<input name="callPromise" maxlength="1000" value="${esc(c.promise || '')}" placeholder="e.g. a decision letter within 10 working days"></label>
+      <label class="f lfRecv"><span id="lfActLbl">Reply or act by</span><input type="date" name="actBy" value="${esc(e.actBy)}"><span class="faint small">Shows in Reminders until marked done</span></label>
       <label class="f lfRecv" style="align-self:center"><span class="switch"><input type="checkbox" name="actDone" ${e.actDone ? 'checked' : ''}> Done</span></label>
-      <label class="f lfSent">Expect a reply by<input type="date" name="expectBy" value="${esc(e.expectBy || '')}"><span class="faint small">${[14, 28, 56].map(d => `<a href="#" data-days="${d}">${d} days</a>`).join(' · ')} after the date on it</span></label>
+      <label class="f lfSent">How it was sent<select name="postMethod"><option value="">—</option>${(state.snap.lists.postMethods || []).map(m => opt(m, m, pst.method)).join('')}</select></label>
+      <label class="f lfSent">Tracking number<input name="postTracking" maxlength="40" value="${esc(pst.tracking || '')}" placeholder="e.g. AB123456789GB" style="text-transform:uppercase"></label>
+      <label class="f lfSent">Posted or sent on<input type="date" name="postedOn" value="${esc(pst.postedOn || '')}"></label>
+      <label class="f lfSent">Delivered on<input type="date" name="deliveredOn" value="${esc(pst.deliveredOn || '')}"><span class="faint small">From the tracking: the day they received it</span></label>
+      <label class="f lfSent">Signed for by<input name="signedBy" maxlength="80" value="${esc(pst.signedBy || '')}" placeholder="The name on the tracking"></label>
+      <label class="f lfSent">Expect a reply by<input type="date" name="expectBy" value="${esc(e.expectBy || '')}"><span class="faint small">${[14, 20, 28, 56].map(d => `<a href="#" data-days="${d}">${d} days</a>`).join(' · ')} after <span id="lfDaysFrom">the date on it</span></span></label>
       <label class="f lfSent" style="align-self:center"><span class="switch"><input type="checkbox" name="replyDone" ${e.replyDone ? 'checked' : ''}> Reply received</span><span class="faint small">or add their reply to the same case</span></label>
       <label class="f s3">Tags<input name="tags" maxlength="400" value="${esc(e.tags.join(', '))}" placeholder="Separate with commas"></label>
-      <label class="f s3">Notes<textarea name="notes" rows="4" maxlength="5000">${esc(e.notes)}</textarea></label></div>
-      <div class="df"><button type="button" class="btn" data-action="close">${isNew ? 'Later' : 'Cancel'}</button><button class="btn primary" type="submit">Save</button></div></form>`);
+      <label class="f s3"><span id="lfNotesLbl">Notes</span><textarea name="notes" rows="4" maxlength="5000">${esc(e.notes)}</textarea></label></div>
+      <div class="df"><button type="button" class="btn" data-action="close">${isNew && !isCall ? 'Later' : 'Cancel'}</button><button class="btn primary" type="submit">Save</button></div></form>`);
     const lf = $('#libForm');
-    const showSent = () => { const on = lf.elements.sent.checked; lf.querySelectorAll('.lfSent').forEach(x => x.style.display = on ? '' : 'none'); lf.querySelectorAll('.lfRecv').forEach(x => x.style.display = on ? 'none' : ''); $('#lfFromLbl').textContent = on ? 'To' : 'From'; };
-    lf.elements.sent.onchange = showSent; showSent();
+    const call = () => !!(lf.elements.docType && lf.elements.docType.value === 'Phone call');
+    const showSent = () => {
+      const cl = call(), on = !cl && lf.elements.sent.checked;
+      if (cl) lf.elements.sent.checked = false;
+      lf.querySelectorAll('.lfCall').forEach(x => x.style.display = cl ? '' : 'none');
+      lf.querySelectorAll('.lfNotCall').forEach(x => x.style.display = cl ? 'none' : '');
+      lf.querySelectorAll('.lfSent').forEach(x => x.style.display = on ? '' : 'none'); lf.querySelectorAll('.lfRecv').forEach(x => x.style.display = on ? 'none' : '');
+      $('#lfFromLbl').textContent = cl ? 'Who with' : on ? 'To' : 'From';
+      $('#lfRefLbl').textContent = cl ? 'Their call reference' : 'Reference';
+      $('#lfActLbl').textContent = cl ? 'To be done by' : 'Reply or act by';
+      if (doc) $('#lfDateLbl').textContent = cl ? 'Date of the call' : 'Date on it';
+      $('#lfNotesLbl').textContent = cl ? 'What was said' : 'Notes';
+      lf.elements.title.placeholder = cl ? 'Leave blank for "Call to …"' : '';
+      const base = lf.elements.deliveredOn.value ? 'the day it was delivered' : lf.elements.postedOn.value ? 'the day you sent it (add the delivered date for the exact day)' : 'the date on it';
+      $('#lfDaysFrom').textContent = base;
+    };
+    lf.elements.sent.onchange = showSent; if (lf.elements.docType) lf.elements.docType.onchange = showSent;
+    lf.elements.deliveredOn.onchange = showSent; lf.elements.postedOn.onchange = showSent; showSent();
+    if (isCall && !lf.elements.title.value) lf.elements.title.required = false;
     lf.querySelectorAll('[data-days]').forEach(a => a.onclick = (ev) => {
       ev.preventDefault();
-      const base = lf.elements.docDate.value || new Date().toISOString().slice(0, 10);
+      const base = lf.elements.deliveredOn.value || lf.elements.postedOn.value || lf.elements.docDate.value || new Date().toISOString().slice(0, 10);
       const d = new Date(base + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + Number(a.dataset.days));
       lf.elements.expectBy.value = d.toISOString().slice(0, 10);
     });
@@ -1901,7 +2013,14 @@
       const fd = new FormData(ev.target), v = Object.fromEntries(fd.entries());
       v.id = e.id; v.actDone = fd.get('actDone') === 'on'; v.tags = String(v.tags || '').split(',');
       v.sent = fd.get('sent') === 'on'; v.replyDone = fd.get('replyDone') === 'on';
-      const ok = await run(() => keep.libSave(v), '✓ Saved');
+      if (v.docType === 'Phone call') {
+        v.sent = false;
+        v.call = { direction: fd.get('callDir') === 'in' ? 'in' : 'out', time: v.callTime, person: v.callPerson, phone: v.callPhone, minutes: v.callMinutes, promise: v.callPromise };
+        if (!String(v.title || '').trim()) v.title = `Call ${v.call.direction === 'in' ? 'from' : 'to'} ${String(v.from || '').trim() || 'someone'}`;
+      }
+      if (v.sent) v.posting = { method: v.postMethod, tracking: v.postTracking, postedOn: v.postedOn, deliveredOn: v.deliveredOn, signedBy: v.signedBy };
+      for (const k of ['callDir', 'callTime', 'callPerson', 'callPhone', 'callMinutes', 'callPromise', 'postMethod', 'postTracking', 'postedOn', 'deliveredOn', 'signedBy']) delete v[k];
+      const ok = await run(() => keep.libSave(v), isNew && v.call ? '✓ Call saved' : '✓ Saved');
       if (ok) { closeModal(); await refresh(); }
     };
   }
@@ -1967,6 +2086,8 @@
       case 'libComplaintStart': complaintStep(act.dataset.id, Number(act.dataset.i), 'start'); return true;
       case 'libComplaintClose': complaintStep(act.dataset.id, -1, 'close'); return true;
       case 'libComplaintSource': await run(() => keep.openLink(act.dataset.url)); return true;
+      case 'libOpenUrl': await run(() => keep.openLink(act.dataset.url)); return true;
+      case 'libCallNew': libForm({ kind: 'document', docType: 'Phone call', title: '', from: act.dataset.from || '', caseName: act.dataset.case || (state.view === 'case' ? state.caseName : ''), docDate: new Date().toISOString().slice(0, 10), ref: '', actBy: '', tags: [], notes: '', call: { direction: 'out', time: '' } }, true); return true;
       case 'libSarNew': { const org = await promptText('Subject access request', 'Which organisation? (e.g. Child Maintenance Service)', '', Object.keys((await keep.sarDraft('')).addresses || {})); if (org && org.trim()) { const d = await run(() => keep.sarDraft(org.trim())); if (d) { d.addresses = d.addresses || {}; d.letter.toAddress = d.addresses[org.trim().toLowerCase()] || ''; d.caseName = state.view === 'case' ? state.caseName : ''; d.sar = true; letterForm(d, null); } } return true; }
       case 'libOrderItems': { const o = await run(() => keep.orderRead(e.id)); if (o) orderForm(e, o); return true; }
       case 'libStatementNew': { const d = await run(() => keep.statementDraft(state.caseName)); if (d) statementForm({ title: d.title, text: d.text, caseName: state.caseName, count: d.count }, null); return true; }
@@ -2205,6 +2326,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.36.0', 'Phone calls, proof of posting and Contacts', ['<b>Log a phone call</b> (Documents, a case\'s More menu, or a contact): who you spoke to, their call reference, what was said and what they promised, with a reminder for the promise. Calls show on case timelines, in statements and in bundles. On the phone: <b>Scan → Log a call</b>, or tap a contact\'s number and Capture offers to log the call when you come back.', '<b>How it was sent</b> on letters you send: Signed For, Special Delivery, email and so on, the tracking number, posted and delivered dates and who signed. Reply reminders count from the day it was delivered, and statements and bundles include it.', '<b>Paperwork → Contacts</b>: the organisations you deal with, with phone numbers, email and address read from their letters, and your reference with them. Writing to a contact fills in their address and reference. Contacts go to the phone too.']],
     ['2.35.0', 'Sort into folders, and dates read from letters', ['<b>Paperwork → Folders → Sort into folders…</b> reads what\'s in your documents and files (on this PC) and suggests a folder for each one that isn\'t in a folder: your own folders first (a folder called "Harley" gets things that mention Harley), then senders you\'ve filed before, then everyday topics such as Tax, Benefits, Child maintenance, Bank &amp; money, Vehicles, Health and Travel. Check and change them, then move the ticked ones.', 'Tick <b>Sort new documents and files automatically</b> to file new things once they\'ve been read, when it\'s sure. Anything it files says so, with <b>Undo</b>. Things already in a folder are never moved. <b>A folder for each year</b> puts them in Tax / 2026 and so on.', 'Timelines, lists and bundles now go by the <b>date written on</b> a letter or file, read from its words, when you haven\'t entered one, marked <b>(read from it)</b>. The date it was added is only used when there\'s no date on it.']],
     ['2.34.0', 'Phone app: photos, selling, moving and tablets', ['<b>Include bigger photos</b> (Phone app → Save inventory for phone): every photo at a size you can zoom into on the phone, to check a serial number or damage.', '<b>Sell it</b> on the phone: the same advert as the PC, ready to copy or share with the photos to Marketplace, eBay or WhatsApp, then <b>It\'s sold</b> to record it.', '<b>Select</b> in the phone\'s Items: tick several things and <b>Move to…</b> a room, shelf or box in one go.', 'A <b>torch</b> button while the phone\'s camera is scanning.', 'On a tablet in landscape, the item opens <b>beside the list</b>.']],
     ['2.33.0', 'Find duplicates', ['<b>Paperwork → Folders → Find duplicates…</b> finds the same file kept twice (it compares the files themselves, not just their names) and the same letter kept twice, for example scanned and emailed (same title, date and sender). Keep the ticked one: files it doesn\'t have are copied in, missing details filled in, and the rest go to Deleted.', 'It also finds folders and cases with the same name written differently ("Tax" and "tax"), and puts them together.', '<b>Things → Places → Find duplicates…</b> finds places like "Living room" and "living-room", or "Garage" and "Home / Garage", and puts everything into the one you tick. <b>Not the same</b> stops one being shown again.']],
@@ -2646,6 +2768,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     act('Add a folder of documents', 'folder import', () => { go('docs'); fire('libAddFolder', { kind: 'document' }); });
     act('Import a bank statement', 'csv pdf bank statement transactions', () => { go('budget'); fire('bImport'); }, 'upload');
     act('Write a letter', 'letter reply', () => fire('libLetterNew'), 'edit');
+    act('Log a phone call', 'call phoned rang spoke', () => fire('libCallNew'), 'phone');
     act('Add a savings goal', 'save goal', () => { state.btab = 'goals'; go('budget'); goalForm(null); }, 'pound');
     act('Find duplicate documents, files and folders', 'duplicates same copies twice', () => dupesDialog('paper'), 'duplicate');
     act('Find places with the same name', 'duplicates places rooms merge', () => dupesDialog('places'), 'duplicate');
@@ -2721,7 +2844,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   const HUBS = [
     { id: 'home', label: 'Home', icon: 'home', c: 1, pages: [['dashboard', 'Overview', 'home', 1], ['reminders', 'Reminders', 'bell', 7]] },
     { id: 'things', label: 'Things', icon: 'box', c: 2, pages: [['places', 'Places', 'pin', 6], ['items', 'All items', 'box', 2], ['trips', 'Packing lists', 'bag', 4]] },
-    { id: 'paperwork', label: 'Paperwork', icon: 'letter', c: 5, pages: [['folders', 'Folders', 'folder', 5], ['docs', 'Documents', 'letter', 7], ['files', 'Data', 'sheet', 8], ['policies', 'Insurance', 'shield', 1], ['vault', 'Vault', 'lock', 5]] },
+    { id: 'paperwork', label: 'Paperwork', icon: 'letter', c: 5, pages: [['folders', 'Folders', 'folder', 5], ['docs', 'Documents', 'letter', 7], ['files', 'Data', 'sheet', 8], ['contacts', 'Contacts', 'users', 4], ['policies', 'Insurance', 'shield', 1], ['vault', 'Vault', 'lock', 5]] },
     { id: 'money', label: 'Money', icon: 'pound', c: 3, pages: [['budget:overview', 'This month', 'pound', 1], ['budget:tx', 'Transactions', 'sheet', 3], ['budget:regular', 'Bills & income', 'calendar', 2], ['budget:calendar', 'Coming up', 'bell', 4], ['budget:goals', 'Savings goals', 'check', 5], ['budget:save', 'Ways to save', 'pound', 6], ['budget:plan', 'Plan', 'chart', 7, 'adv'], ['budget:worth', 'Net worth', 'chart', 8, 'adv']] },
     { id: 'tools', label: 'Tools', icon: 'printer', c: 8, pages: [['reports', 'Reports & printing', 'printer', 8], ['phone', 'Phone app', 'phone', 2], ['data', 'Import & backup', 'database', 6], ['help', 'Help & what\'s new', 'help', 3]] }
   ];
@@ -2769,7 +2892,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const pageKey = [state.view, state.itemId, state.libId, state.view === 'budget' ? state.btab : '', state.view === 'item' ? state.tab : ''].join('|');
     if (pageKey !== state.lastPageKey) { state.lastPageKey = pageKey; v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
     else v.classList.remove('enter');
-    const views = { dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, folders: viewFolders, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, budget: viewBudget };
+    const views = { dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, folders: viewFolders, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, budget: viewBudget, contacts: viewContacts };
     v.innerHTML = (hub ? hubBar(hub, cur) : '') + (views[state.view] || viewDashboard)();
     const h1 = $('.head h1', v);
     if (h1 && PAGE_HELP[state.view]) h1.insertAdjacentHTML('beforeend', `<button type="button" class="helpq" data-action="pageHelp" title="What's this page for?" aria-label="What's this page for?">?</button>`);
@@ -4332,6 +4455,12 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'findDupes': duplicatesView(); break;
         case 'findDupes2': dupesDialog(act.dataset.scope); break;
         case 'sortDlg': sortDialog(); break;
+        case 'ctNew': contactForm({}); break;
+        case 'ctEdit': contactForm(state.cv.contacts[Number(act.dataset.i)]); break;
+        case 'ctAdd': { const x = state.cv.suggested.filter(c => !(state.cq || '') || c.name.toLowerCase().includes((state.cq || '').toLowerCase()))[Number(act.dataset.i)]; if (x) contactForm({ name: x.name, phone: x.phone, phone2: x.phones[1] ? x.phones[1].number : '', email: x.email, website: x.website, address: x.address, stats: x.stats }); break; }
+        case 'ctFill': { const c = state.cv.contacts[Number(act.dataset.i)]; if (!c || !c.fill) break; const v = Object.assign({}, c); for (const [k, val] of Object.entries(c.fill)) if (val && !v[k]) v[k] = val; delete v.fill; delete v.stats; const ok = await run(() => keep.contactSave(v), '✓ Added to the contact'); if (ok) { state.cv = null; await refresh(); } break; }
+        case 'ctDelete': if (state.ctEditing && state.ctEditing.id && confirm(`Delete the contact ${state.ctEditing.name}? Their letters stay in Paperwork.`)) { const ok = await run(() => keep.contactDelete(state.ctEditing.id), 'Contact deleted'); if (ok) { closeModal(); state.cv = null; await refresh(); } } break;
+        case 'ctLetter': { const d = await run(() => keep.letterDraft('')); if (d) { const k = act.dataset.name.toLowerCase(); d.letter.toName = act.dataset.name; d.letter.toAddress = (d.addresses || {})[k] || ''; d.letter.yourRef = (d.refs || {})[k] || ''; letterForm(d, null); } break; }
         case 'dupOpen': e.preventDefault(); closeModal(); go('libitem', { libId: act.dataset.lib }); break;
         case 'dupLibMerge': {
           const g = state.dupes.lib[Number(act.dataset.g)], k = ($(`input[name="dk-l${act.dataset.g}"]:checked`) || {}).value;
@@ -4389,6 +4518,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     catch (ex) { e.target.checked = !e.target.checked; toast('⚠ ' + ex.message, 5000); }
   });
   document.addEventListener('input', (e) => {
+    if (e.target.id === 'ctQ') { state.cq = e.target.value; const pos = e.target.selectionStart; render(); const b = document.getElementById('ctQ'); if (b) { b.focus(); b.setSelectionRange(pos, pos); } return; }
     if (e.target.dataset && e.target.dataset.check) { const n = lsGet('checkNotes', {}); n[e.target.dataset.check] = e.target.value.slice(0, 500); lsSet('checkNotes', n); return; }
     if (e.target.id === 'q') {
       state.f.q = e.target.value;

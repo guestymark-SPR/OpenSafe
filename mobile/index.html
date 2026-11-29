@@ -56,6 +56,7 @@
       <button class="scantile k5" data-act="docScan"><span class="si" data-icon="letter"></span><b>Scan a document</b><span>Each page straightened and cleaned up, into a searchable PDF on your PC</span></button>
       <button class="scantile k6" data-act="roomScan"><span class="si" data-icon="search"></span><b>Scan a room</b><span>Recognises TVs, laptops, sofas, bikes and more, and makes draft items</span></button>
       <button class="scantile k7" data-act="spend"><span class="si" data-icon="pound"></span><b>Spending receipt</b><span>Reads the shop, date and total, for Bills &amp; budget on your PC</span></button>
+      <button class="scantile k3" data-act="callNew"><span class="si" data-icon="phone"></span><b>Log a call</b><span>Who you spoke to, their reference and what they promised, for your cases</span></button>
       <button class="scantile k8" data-act="servicePick"><span class="si" data-icon="wrench"></span><b>Log a service</b><span>MOT, service, tyres or a repair, with the mileage and invoice</span></button>
     </div>
   </section>
@@ -91,7 +92,7 @@
     </form>
     <div id="invOpen" class="hidden">
       <div class="invbar"><input type="search" id="invQ" placeholder="Search your things…"><button class="btn" data-act="scanLabel"><span data-icon="qr"></span>Scan</button></div>
-      <div class="chips"><button class="chip" id="grabChip" data-act="grabFilter"><span data-icon="fire"></span>Grab list</button><button class="chip hidden" id="tripsChip" data-act="trips"><span data-icon="bag"></span>Packing lists</button><button class="chip hidden" id="docsChip" data-act="docs">📄 Documents</button><button class="chip" id="selChip" data-act="selMode"><span data-icon="check"></span>Select</button></div>
+      <div class="chips"><button class="chip" id="grabChip" data-act="grabFilter"><span data-icon="fire"></span>Grab list</button><button class="chip hidden" id="tripsChip" data-act="trips"><span data-icon="bag"></span>Packing lists</button><button class="chip hidden" id="docsChip" data-act="docs">📄 Documents</button><button class="chip hidden" id="contactsChip" data-act="contacts"><span data-icon="users"></span>Contacts</button><button class="chip" id="selChip" data-act="selMode"><span data-icon="check"></span>Select</button></div>
       <div class="muted small" id="invMeta"></div>
       <div class="invpanes"><div id="invList" class="list"></div><aside id="invPane" class="invpane card hidden" aria-label="Item details"></aside></div>
       <div id="selBar" class="selbar hidden"><span id="selCount">0 chosen</span><button class="btn" data-act="selAll">All shown</button><button class="btn primary" data-act="selMove"><span data-icon="pin"></span>Move to…</button><button class="btn" data-act="selMode">Cancel</button></div>
@@ -107,6 +108,7 @@
     </div>
     <div class="sectionh" id="onPhoneHead">On this phone</div>
     <div id="docsBox" class="hidden"><h3 class="sectionh">Scanned documents</h3><div id="docList" class="list"></div></div>
+    <div id="callBox" class="hidden"><h3 class="sectionh">Phone calls</h3><div id="callList" class="list"></div></div>
     <div id="spendBox" class="hidden"><h3 class="sectionh">Spending receipts</h3><div id="spendList" class="list"></div></div>
     <div id="changes" class="hidden"><h3 class="sectionh">Changes from scanning labels</h3><div id="changeList" class="list"></div><h3 class="sectionh" id="itemsHead">New items</h3></div>
     <div id="list" class="list"></div>
@@ -212,6 +214,7 @@
   <div class="adjbox" id="docAdjBox"><canvas id="docAdjCanvas"></canvas><span class="hnd" id="docH0"></span><span class="hnd" id="docH1"></span><span class="hnd" id="docH2"></span><span class="hnd" id="docH3"></span></div>
   <div class="adjbar"><div class="seg2"><button class="btn" data-act="docMode" data-mode="clean">Black &amp; white</button><button class="btn" data-act="docMode" data-mode="colour">Colour</button><button class="btn" data-act="docRotate" aria-label="Rotate">⟳</button></div>
   <div class="row2"><button class="btn" data-act="docRetake">Retake</button><button class="btn primary" data-act="docUse">Use this page</button></div></div></div>
+<div id="callNudge" class="callnudge hidden" role="status"><span id="callNudgeText"></span><button class="btn primary" data-act="callFromNudge">Log it</button><button class="btn" data-act="callNudgeNo" aria-label="No thanks">✕</button></div>
 <div id="lockScreen" class="lockscreen hidden" role="dialog" aria-modal="true" aria-label="OpenSafe Capture is locked"><img src="icons/icon-192.png" alt="" class="lockicon"><h2>OpenSafe Capture is locked</h2><p class="muted">Use your fingerprint or your phone's screen lock to open it.</p><button class="btn primary big" data-act="unlockApp" id="unlockBtn"><span data-icon="lock"></span>Unlock</button><div id="lockErr" class="error hidden" role="alert"></div></div>
 <datalist id="fuels"><option value="Petrol"><option value="Diesel"><option value="Electric"><option value="Hybrid"></datalist>
 <datalist id="svcTypes"><option value="Service"><option value="MOT"><option value="Tyres"><option value="Oil change"><option value="Chain and sprockets"><option value="Brakes"><option value="Battery"><option value="Repair"><option value="Inspection"><option value="Clean"><option value="Upgrade"><option value="Road tax"><option value="Antifouling"><option value="Engine service"></datalist>

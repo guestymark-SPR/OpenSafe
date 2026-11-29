@@ -79,7 +79,11 @@ function buildView(store, { includeVault = false, makeThumb, makePhoto = null, d
   // Spending categories, for receipts photographed on the phone
   let budgetCats = [];
   try { budgetCats = store.budget().categories.filter(c => c.kind === 'spend').map(c => c.name); } catch (_) { budgetCats = []; }
-  const out = { exportedAt: new Date().toISOString(), count: items.length, items, trips, coming, budgetCats };
+  // contacts (to phone them from the phone) and case names (for logging a call on the phone)
+  const contacts = (store.data.contacts || []).map(c => ({ name: c.name, phone: c.phone, phone2: c.phone2, email: c.email, website: c.website, address: c.address, myRef: c.myRef, hours: c.hours, person: c.person }));
+  let cases = [];
+  try { cases = store.libraryCases().filter(c => !c.vault || includeVault).map(c => c.name); } catch (_) { cases = []; }
+  const out = { exportedAt: new Date().toISOString(), count: items.length, items, trips, coming, budgetCats, contacts, cases };
   if (makePhoto) { out.bigPhotos = true; out.photosLeftOut = photosLeftOut; }
   if (docs && docs.length) out.docs = docs.map(d => Object.assign({}, d, { assetIds: (d.assetIds || []).filter(id => ids.has(id)) }));
   return out;
