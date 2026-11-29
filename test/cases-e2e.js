@@ -74,10 +74,10 @@ app.on('browser-window-created', (_e, win) => {
       R.replied = await js(`[...document.querySelectorAll('.titem.sent .pill')].map(p => p.innerText)`);
       // Documents: the Cases view
       await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
-      await js(`document.querySelector('[data-action=libMode][data-v=cases]').click()`); await wait(500);
+      await js(`(b => { b.dataset.nav = 'cases'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       R.cases = await js(`[...document.querySelectorAll('.casecard')].map(c => c.innerText.replace(/\\s+/g, ' '))`);
       await shot('c3-cases');
-      await js(`document.querySelector('[data-action=libMode][data-v=list]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       await shot('c4-list');
       // reminders: a sent letter with no reply after the date
       await openRow('Award letter');

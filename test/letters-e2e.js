@@ -40,7 +40,7 @@ app.on('browser-window-created', (_e, win) => {
   win.webContents.once('did-finish-load', async () => {
     const js = (code) => win.webContents.executeJavaScript(code).catch(e => { throw new Error('Step failed: ' + code.slice(0, 160) + ' :: ' + e.message); });
     const shot = async (name) => { await wait(600); fs.writeFileSync(path.join(OUT, name + '.png'), (await win.webContents.capturePage()).toPNG()); };
-    const more = async (action) => { await js(`document.querySelector('#view .head [data-action=moreMenu], .libhead [data-action=moreMenu]').click()`); await wait(300); await js(`[...document.querySelectorAll('[data-action=${action}]')].find(b => b.offsetParent).click()`); await wait(700); };
+    const more = async (action) => { await js(`(document.querySelector('.viewer:not(.hidden) .libhead [data-action=moreMenu]') || document.querySelector('#view .head [data-action=moreMenu]')).click()`); await wait(300); await js(`[...document.querySelectorAll('[data-action=${action}]')].find(b => b.offsetParent).click()`); await wait(700); };
     const filesOf = async (id) => { const e = await js(`window.keep.libGet(${JSON.stringify(id)})`); return e.files.map(f => ({ name: f.name, path: path.join(dir, 'attachments', id, f.file) })); };
     const R = {};
     try {

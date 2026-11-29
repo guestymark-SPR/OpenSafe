@@ -53,7 +53,7 @@ app.on('browser-window-created', (_e, win) => {
       await js(`document.getElementById('casesNewBtn').click()`); await wait(400);
       await js(`(() => { const f = document.getElementById('caseForm').elements; f.name.value = 'Council tax appeal'; f.aim.value = 'Band reduced'; document.getElementById('caseForm').requestSubmit(); })()`); await wait(1500);
       R.afterNew = await view();
-      R.backLink = await js(`(document.querySelector('#view .head .back') || {}).innerText`);
+      R.backLink = await js(`(document.querySelector('#view .backline [data-nav]') || {}).innerText`);
       R.subOnCase = await js(`document.querySelector('#nav .subnav .on').innerText.trim()`);
       // New → Case… in the sidebar menu
       R.newMenu = await js(`[...document.querySelectorAll('.newmenu button')].map(b => b.innerText.trim().split('\\n')[0])`);
@@ -62,7 +62,7 @@ app.on('browser-window-created', (_e, win) => {
       await js(`document.querySelector('#modal [data-action=close]') && document.querySelector('#modal [data-action=close]').click()`); await wait(300);
       await key('Escape'); await wait(200);
       // back to Cases with the case card
-      await js(`document.querySelector('#view .head .back').click()`); await wait(600);
+      await js(`document.querySelector('#view .backline [data-nav]').click()`); await wait(600);
       R.cards = await js(`[...document.querySelectorAll('.casecard[data-case]')].map(c => c.dataset.case)`);
       await shot('n3-cases');
       // open an item and a document, then go back and forward

@@ -52,7 +52,7 @@ app.on('browser-window-created', (_e, win) => {
       win.setSize(1320, 900); await wait(1500);
       // ---- 61: statement from the case
       await js(`window.location.hash = ''; (b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
-      await js(`document.querySelector('[data-action=libMode][data-v=cases]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'cases'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       await js(`document.querySelector('.casecard[data-case]').click()`); await wait(700);
       await js(`document.querySelector('#view .head [data-action=moreMenu]').click()`); await wait(300);
       await js(`document.querySelector('#view .head .menu [data-action=libStatementNew]').click()`); await wait(900);
@@ -70,7 +70,7 @@ app.on('browser-window-created', (_e, win) => {
       R.redraft = await js(`window.keep.statementDraft('CMS recalculation').then(d => d.count)`);
       // ---- 62: fill in a form
       await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
-      await js(`document.querySelector('[data-action=libMode][data-v=list]') && document.querySelector('[data-action=libMode][data-v=list]').click()`); await wait(400);
+      await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       await js(`[...document.querySelectorAll('#libList tbody tr')].find(r => r.innerText.includes('Appeal form')).click()`); await wait(800);
       await js(`document.querySelector('#libFiles .menuwrap [data-action=moreMenu]').click()`); await wait(300);
       await js(`document.querySelector('#libFiles [data-action=libFormFill]').click()`); await wait(1200);

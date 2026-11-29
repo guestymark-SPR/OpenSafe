@@ -179,7 +179,7 @@
           ${over ? ` <span class="pill bad">Over the cover limit by ${money0(total - p.coverLimit)}</span>` : ''}
           ${covered.length ? `<div class="meta" style="margin-top:4px">${covered.slice(0, 12).map(a => esc(a.name)).join(' · ')}${covered.length > 12 ? ' …' : ''}</div>` : ''}</div></div>`;
     };
-    return `<div class="head"><h1>Insurance</h1><span class="sub">${pols.length} polic${pols.length === 1 ? 'y' : 'ies'}</span><span class="spacer"></span><button class="btn primary" data-action="polNew">+ Add policy</button></div>
+    return `<div class="head"><h1>Insurance</h1><span class="sub">${pols.length} polic${pols.length === 1 ? 'y' : 'ies'}</span><span class="spacer"></span><button class="btn primary" data-action="polNew">${icon('plus')}Add policy</button></div>
       ${pols.length ? pols.slice().sort((x, y) => (x.renewalDate || '9').localeCompare(y.renewalDate || '9')).map(card).join('')
         : '<div class="card empty">No policies yet. Add your home contents, car, bike or boat insurance here. OpenSafe will remind you before each one renews, and you can link the items each policy covers.</div>'}
       ${unlinked.length ? `<div class="card"><h2>Not covered by a policy</h2><div class="meta">${unlinked.slice(0, 30).map(a => `<a href="#" data-open="${a.id}">${esc(a.name)}</a>`).join(' · ')}${unlinked.length > 30 ? ' …' : ''}</div></div>` : ''}`;
@@ -665,10 +665,9 @@
     const binN = (state.snap.data.libBin || []).filter(b => b.kind === kind).length;
     const vaultLocked = state.snap.security.vault.exists && !state.snap.security.vault.unlocked;
     const head = `<div class="head"><h1>${L.title}</h1><span class="sub">${all.length} ${all.length === 1 ? L.one : L.many}</span><span class="spacer"></span>
-      ${binN ? `<button class="btn" data-action="libBin" data-kind="${kind}">${icon('trash')}Deleted (${binN})</button>` : ''}
-      <button class="btn" data-action="libAddFolder" data-kind="${kind}" title="Add every file in a folder (and the folders inside it), each as its own ${kind === 'data' ? 'entry' : 'document'}">${icon('folder')}Add a folder…</button>
-      <button class="btn" data-action="libAsk" title="Find what your letters and notes say about something">${icon('search')}Ask your paperwork…</button>
-      ${kind === 'document' ? `<button class="btn" data-action="libCaseNew">${icon('folder')}New case…</button><button class="btn" data-action="libCallNew">${icon('phone')}Log a phone call…</button>` : ''}
+      <button class="btn askbtn" data-action="libAsk" title="Find what your letters and notes say about something">${icon('search')}Ask your paperwork…</button>
+      ${dd('More', [kind === 'document' && { label: 'New case…', action: 'libCaseNew', icon: 'clipboard' }, kind === 'document' && { label: 'Log a phone call…', action: 'libCallNew', icon: 'phone' }, kind === 'document' && '-',
+        { label: `Add a folder of ${kind === 'data' ? 'files' : 'documents'} from the PC…`, action: 'libAddFolder', data: { kind }, icon: 'folder' }, binN && '-', binN && { label: `Deleted (${binN})`, action: 'libBin', data: { kind }, icon: 'trash' }])}
       <button class="btn primary" data-action="libAdd" data-kind="${kind}">${icon('plus')}${L.add}</button></div>`;
     const intro = kind === 'document'
       ? `<p class="lead">Keep an electronic copy of important letters and papers: bills, bank and pension letters, medical and legal letters, certificates. OpenSafe reads the words in them so you can search, and you can set a "reply by" date to get a reminder.</p>`
@@ -687,11 +686,10 @@
           : chip('Folder', 'folder', f.folder || '', [['', 'All folders'], ...folders.map(x => [x, x]), ...(all.some(e => !e.folder) ? [['(none)', 'No folder']] : [])], '', false, 'setLF')}
         ${libExtraChips(all, f)}
         ${chip('Sort', 'sort', f.sort || 'added', [['added', 'Newest added'], ['date', kind === 'document' ? 'Date on the letter' : 'Date'], ['title', 'Title A–Z']], 'added', true, 'setLF')}</div>
-        ${kind === 'document' && (state.snap.data.libCases || []).length ? `<div class="seg" role="tablist"><button class="${state.libMode !== 'cases' ? 'on' : ''}" data-action="libMode" data-v="list">${icon('file')}All</button><button class="${state.libMode === 'cases' ? 'on' : ''}" data-action="libMode" data-v="cases">${icon('folder')}Cases</button></div>` : ''}
       </div>
       ${reading ? `<p class="faint small" style="margin:-6px 0 10px">${icon('search')}Reading the words in ${reading} file${reading === 1 ? '' : 's'}… They can be searched once this finishes.</p>` : ''}
       ${vaultLocked ? `<p class="faint small" style="margin:-6px 0 10px">${icon('lock')}Anything in the vault is hidden. <a href="#" data-nav="vault">Unlock the vault</a> to see and search it.</p>` : ''}
-      <div id="libList" class="droplib">${kind === 'document' && state.libMode === 'cases' && (state.snap.data.libCases || []).length ? casesHtml() : libListHtml(kind)}</div>`;
+      <div id="libList" class="droplib">${libListHtml(kind)}</div>`;
   }
   /** Filter chips that only appear when there's something to choose between. */
   function libExtraChips(all, f) {
@@ -715,7 +713,7 @@
   function viewCases() {
     const cs = state.snap.data.libCases || [];
     return `<div class="head"><h1>Cases</h1><span class="sub">${cs.length ? `${cs.length} case${cs.length === 1 ? '' : 's'}` : 'None yet'}</span><span class="spacer"></span>
-      <button class="btn" data-action="libAsk" title="Find what your letters and notes say about something">${icon('search')}Ask your paperwork…</button>
+      <button class="btn askbtn" data-action="libAsk" title="Find what your letters and notes say about something">${icon('search')}Ask your paperwork…</button>
       <button class="btn" data-action="libCallNew">${icon('phone')}Log a phone call…</button>
       <button class="btn primary" data-action="libCaseNew" id="casesNewBtn">${icon('plus')}New case…</button></div>
       ${cs.length ? '' : `<p class="lead">A case keeps everything about one matter together: a complaint, a claim, a dispute, a benefit application. Start one now and say what you want from it; letters, calls and files can be added to it later (open a document and choose its case, or drag it onto the case in Folders).</p>`}
@@ -1812,10 +1810,9 @@
     const c = (state.snap.data.libCases || []).find(x => x.name.toLowerCase() === name.toLowerCase());
     const ids = JSON.stringify(list.map(e => e.id));
     let lastYear = '';
-    return `<div class="head"><a href="#" data-nav="cases" class="back">${icon('back')}Cases</a><h1>${esc(name)}</h1><span class="sub">${(n => `${n} letter${n === 1 ? '' : 's'}`)(list.filter(x => !x.call).length)}${list.some(x => x.call) ? ` · ${list.filter(x => x.call).length} call${list.filter(x => x.call).length === 1 ? '' : 's'}` : ''}${c && c.refs.length ? ' · Ref ' + esc(c.refs.join(', ')) : ''}</span><span class="spacer"></span>
-        <button class="btn" data-action="libBundle" data-ids="${esc(ids)}">${icon('printer')}Bundle PDF of the case…</button>
-        <button class="btn" data-action="libAsk" data-case="${esc(name)}">${icon('search')}Ask about this case…</button>
-        <button class="btn" data-action="libCasePdf">${icon('printer')}Summary & chronology PDF…</button>
+    return `<div class="backline"><button class="btn ghost" data-nav="cases">${icon('back')}Cases</button></div><div class="head"><h1>${esc(name)}</h1><span class="sub">${(n => `${n} letter${n === 1 ? '' : 's'}`)(list.filter(x => !x.call).length)}${list.some(x => x.call) ? ` · ${list.filter(x => x.call).length} call${list.filter(x => x.call).length === 1 ? '' : 's'}` : ''}${c && c.refs.length ? ' · Ref ' + esc(c.refs.join(', ')) : ''}</span><span class="spacer"></span>
+        <button class="btn askbtn" data-action="libAsk" data-case="${esc(name)}">${icon('search')}Ask about this case…</button>
+        ${dd('Print or PDF', [{ label: 'Bundle PDF of the case…', action: 'libBundle', data: { ids }, icon: 'printer' }, { label: 'Summary & chronology PDF…', action: 'libCasePdf', icon: 'file' }], { iconName: 'printer' })}
         ${dd('More', [{ label: 'Edit case: name, aim and notes…', action: 'libCaseEdit', icon: 'edit' }, '-', { label: 'Start a complaint…', action: 'libComplaintNew', icon: 'alert' }, { label: 'Subject access request…', action: 'libSarNew', icon: 'mail' }, { label: 'Draft a statement…', action: 'libStatementNew', icon: 'file' }, { label: 'Write a letter in this case…', action: 'libLetterNew', icon: 'edit' }, { label: 'Log a phone call…', action: 'libCallNew', icon: 'phone' }, { label: 'Add documents to this case…', action: 'libCaseAdd', icon: 'plus' }, '-', { label: 'Rename case…', action: 'libCaseEdit', icon: 'edit' }, { label: 'Delete case…', action: 'libCaseDelete', icon: 'trash', danger: true }])}</div>
       ${caseSummaryHtml(name)}
       <div class="seg casetabs" role="tablist"><button class="${state.caseTab !== 'chron' ? 'on' : ''}" data-action="caseTab" data-v="time">${icon('calendar')}Timeline</button><button class="${state.caseTab === 'chron' ? 'on' : ''}" data-action="caseTab" data-v="chron">${icon('sheet')}Chronology</button></div>
@@ -2146,7 +2143,7 @@
       case 'libSugNo': if (e) { await run(() => keep.libSuggestion(e.id, false)); await refresh(); } return true;
       case 'libSelClear': state.libPick.clear(); refreshLibList(); return true;
       case 'libOnPhone': { const ids = JSON.parse(act.dataset.ids), on = !!act.dataset.on; const ok = await run(() => keep.libOnPhone(ids, on), on ? `✓ ${ids.length === 1 ? 'It goes' : 'They go'} on your phone next time you use Phone app → Save inventory for phone` : 'Taken off the phone copy (next time you save it)'); if (ok !== undefined) await refresh(); return true; }
-      case 'libMode': state.libMode = act.dataset.v; render(); return true;
+      case 'libMode': go(act.dataset.v === 'cases' ? 'cases' : 'docs'); return true;
       case 'libCaseOpen': go('case', { caseName: act.dataset.case }); return true;
       case 'libSortUndo': if (e) { const ok = await run(() => keep.libSortUndo(e.id), 'Taken out of the folder. It won\'t be sorted automatically again.'); if (ok !== undefined) await refresh(); } return true;
       case 'libTxReceipt': if (libEntry(act.dataset.id)) openLibEntry(act.dataset.id); else toast('That receipt is no longer in Data.'); return true;
@@ -2415,6 +2412,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.39.0', 'A tidier OpenSafe', ['Each page now has at most three buttons along the top: the main one, Ask, and <b>More ▾</b> for the rest. Nothing has gone: <b>Sort into folders</b>, <b>Find duplicates</b>, <b>Add a folder from the PC</b>, <b>New case</b>, <b>Log a phone call</b> and <b>Deleted</b> are under More; on a case, the bundle and the summary PDF are under <b>Print or PDF</b>.', 'The tabs along the top of each page are gone, because the same pages are listed in the sidebar. To have the tabs back, untick the sidebar list in Settings → Look & layout → Sections and pages.', 'The <b>All / Cases</b> switch in Documents has gone: cases have their own page, <b>Paperwork → Cases</b>.', 'Home: smaller quick buttons on one line, and the items missing a receipt, photo, serial number or insurer are one line in Needs you, not four.', 'A long case name no longer pushes its buttons onto a second line, and on a narrow window the Ask buttons shrink to the magnifying glass.']],
     ['2.38.1', 'Fix: Add documents to this case', ['The list in <b>More → Add documents to this case…</b> was squashed: each tick box filled the row and the titles were crushed into a narrow column on the right. Each document is one line again, with its sender and date.']],
     ['2.38.0', 'New case, and easier to get about', ['<b>Paperwork → Cases</b> is its own page now, with a big <b>New case…</b> button. New case is also in <b>+ New</b> at the bottom of the sidebar, on Home and in Ctrl+K.', 'The pages of the section you\'re in are listed under it in the sidebar, so any page is one click away. (Settings → Look & layout → Sections and pages turns this off.)', '<b>Back and forward</b>: the arrows at the top of the sidebar, Alt+← and Alt+→, or your mouse\'s side buttons.', '<b>Ctrl+1 to Ctrl+5</b> open Home, Things, Paperwork, Money and Tools.', 'Home has quick buttons for what you do most, and <b>Recently opened</b> items, documents and cases. They\'re in Ctrl+K too.', '<b>+ New → Phone call…</b> logs a call from anywhere.']],
     ['2.37.0', 'Case summaries, chronologies and Ask your paperwork', ['<b>New case…</b> in Documents: start a case before any letters arrive, and say what you want from it.', 'Each case now opens with a <b>Summary</b>: who, references, how long it\'s been going, how long they take to reply, their missed deadlines and late replies, your own deadlines, and what\'s next. All worked out from what\'s recorded: nothing guessed.', '<b>Chronology</b>: the case as a table with a flag on every row (replied late, no reply and how overdue, promise broken). <b>Summary &amp; chronology PDF…</b> saves it, and case bundles can put it after the contents page with document numbers.', '<b>Ask your paperwork…</b>: type a question and it quotes the passages in your letters, call notes and highlights that answer it, with where each came from. Offline, and it never writes an answer of its own.']],
@@ -3038,6 +3036,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     rememberPage(); trackHere();
     const cur = pageOf(state.view), hub = hubOf(state.view);
     placeSubnav(); navButtons();
+    document.body.classList.toggle('sidepages', lsGet('subnav', true) !== false);
     $$('.side [data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === cur));
     $$('.side [data-hub]').forEach(b => b.classList.toggle('on', !!hub && b.dataset.hub === hub.id));
     if (hub) { const L = lsGet('hubLast', {}) || {}; if (L[hub.id] !== cur) { L[hub.id] = cur; lsSet('hubLast', L); } }
@@ -3069,16 +3068,16 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (state.view === 'settings' && !state.bg) keep.bgGet().then(b => { state.bg = b; if (state.view === 'settings' && $('#bgOn')) { $('#bgOn').checked = b.enabled; $('#weeklyOn').checked = b.weekly !== false; } }).catch(() => {});
     if (state.view === 'settings' && $('#simpleOn')) $('#simpleOn').onchange = (ev) => setSimple(ev.target.checked);
     if (state.view === 'settings' && $('#resumeOn')) $('#resumeOn').onchange = (ev) => { lsSet('resume', ev.target.checked); toast(ev.target.checked ? '✓ OpenSafe will open where you left off' : 'OpenSafe will open on Home', 2500); };
-    if (state.view === 'settings' && $('#subnavOn')) $('#subnavOn').onchange = (ev) => { lsSet('subnav', ev.target.checked); placeSubnav(); };
+    if (state.view === 'settings' && $('#subnavOn')) $('#subnavOn').onchange = (ev) => { lsSet('subnav', ev.target.checked); render(); };
     if (state.view === 'settings') $$('[data-navshow]').forEach(c => { c.onchange = () => setNavHidden(c.dataset.navshow, !c.checked); });
     if (state.view === 'settings' && $('#weeklyOn')) $('#weeklyOn').onchange = async (ev) => { const on = ev.target.checked; await run(() => keep.summarySet(on), on ? '✓ Monday summary on' : 'Monday summary off'); if (state.bg) state.bg.weekly = on; };
   }
 
   /** Home: the things you do most, one click each, and what you had open lately. */
   function quickHtml() {
-    const q = [['new', 'box', 'Add an item', ''], ['libAdd', 'letter', 'Add a document', 'data-kind="document"'], ['libCaseNew', 'clipboard', 'New case', ''], ['libCallNew', 'phone', 'Log a phone call', ''], ['bImportGo', 'upload', 'Import a bank statement', ''], ['libAsk', 'search', 'Ask your paperwork', '']];
+    const q = [['new', 'box', 'Add item', ''], ['libAdd', 'letter', 'Add document', 'data-kind="document"'], ['libCaseNew', 'clipboard', 'New case', ''], ['libCallNew', 'phone', 'Log a call', ''], ['bImportGo', 'upload', 'Import statement', ''], ['libAsk', 'search', 'Ask your paperwork', '']];
     const R = recentOpen().slice(0, 6);
-    return `<div class="quickbar" role="group" aria-label="Quick actions">${q.map(([a, ic, l, x]) => `<button type="button" class="btn quick" data-action="${a}" ${x}>${icon(ic)}${l}</button>`).join('')}</div>
+    return `<div class="quickbar" role="group" aria-label="Quick actions">${q.map(([a, ic, l, x]) => `<button type="button" class="btn small quick" data-action="${a}" ${x}>${icon(ic)}${l}</button>`).join('')}</div>
       ${R.length ? `<div class="recentbar"><span class="meta">Recently opened</span>${R.map((r, i) => `<button type="button" class="chipbtn" data-action="openRecent" data-i="${i}" title="${esc(r.label)}">${icon(r.icon)}<span>${esc(r.label.length > 34 ? r.label.slice(0, 33) + '…' : r.label)}</span></button>`).join('')}</div>` : ''}`;
   }
   function viewDashboard() {
@@ -3089,7 +3088,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       <div class="card" style="max-width:640px;margin-bottom:16px">
         <h2>Start your inventory</h2>
         <p class="muted">Record what you own, with photos, receipts, serial numbers, warranties and service history. It all stays on this PC.</p>
-        <p><button class="btn primary" data-action="new">+ Add your first item</button>
+        <p><button class="btn primary" data-action="new">${icon('plus')}Add your first item</button>
         <button class="btn" data-nav="phone">Add items from your phone</button></p>
       </div>${gettingStartedHtml()}`;
     }
@@ -3124,7 +3123,10 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (m && m.uncategorised) need.push(['warn', 'tag', `${m.uncategorised} payment${m.uncategorised === 1 ? '' : 's'} this month with no category`, 'data-action="bTab" data-t="tx"']);
     if ((bc.found || []).length) need.push(['acc', 'calendar', `${bc.found.length} regular payment${bc.found.length === 1 ? '' : 's'} found in your statements`, 'data-action="bTab" data-t="regular"']);
     if (!((d.settings || {}).autoBackup || {}).enabled) need.push(['warn', 'download', 'Automatic backups are off', 'data-nav="data"']);
-    for (const [k, l] of [['receipt', 'with no receipt'], ['photo', 'with no photo'], ['serial', 'with no serial number'], ['insurer', 'with no insurer']]) if (gapsN[k]) need.push(['', 'box', `${gapsN[k]} item${gapsN[k] === 1 ? '' : 's'} ${l}`, `data-action="gap" data-gap="${k}"`]);
+    { // items with details missing: one row, the biggest gap first (click it to see those items)
+      const gaps = [['receipt', 'receipt'], ['photo', 'photo'], ['serial', 'serial number'], ['insurer', 'insurer']].filter(([k]) => gapsN[k]).sort((x, y) => gapsN[y[0]] - gapsN[x[0]]);
+      if (gaps.length) need.push(['', 'box', `Items missing details: ${gaps.map(([k, l]) => `${gapsN[k]} with no ${l}`).join(', ')}`, `data-action="gap" data-gap="${gaps[0][0]}"`]);
+    }
     const hr = new Date().getHours(), hello = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
     return `<div class="head"><h1>${hello}</h1><span class="sub">${esc(new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))}</span></div>
     ${newsBanner()}
@@ -3398,7 +3400,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       </tbody></table>` : '<div class="empty">No documents yet.</div>'}`;
     } else if (t === 'service') {
       const cost = a.service.reduce((x, s) => x + (s.cost || 0), 0);
-      body = `<div class="toolbar"><button class="btn primary" data-action="newService">+ Add entry</button><span class="muted">${a.service.length ? `Total spent: ${money(cost)}` : ''}</span></div>
+      body = `<div class="toolbar"><button class="btn primary" data-action="newService">${icon('plus')}Add entry</button><span class="muted">${a.service.length ? `Total spent: ${money(cost)}` : ''}</span></div>
       ${a.service.length ? `<table class="list"><thead><tr><th>Date</th><th>Type</th><th>Details</th><th>By</th><th>Mileage</th><th class="r">Cost</th><th>Next due</th><th></th></tr></thead><tbody>
         ${a.service.map(s => `<tr data-action="editService" data-sid="${s.id}"><td class="nowrap">${ukDate(s.date)}</td><td>${esc(s.type)}</td><td>${esc(s.description)}</td><td>${esc(s.by)}</td><td>${esc(s.mileage)}</td>
         <td class="r nowrap">${s.cost !== null ? money(s.cost) : '—'}</td><td class="nowrap">${s.nextDueDate ? ukDate(s.nextDueDate) : '—'}</td>
@@ -3545,13 +3547,13 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   function viewTrips() {
     const trips = (state.snap.data.trips || []).slice().sort((x, y) => (y.startDate || y.createdAt).localeCompare(x.startDate || x.createdAt));
     const cur = trips.find(t => t.id === state.tripId) || trips[0];
-    if (!cur) return `<div class="head"><h1>Packing lists</h1><span class="spacer"></span><button class="btn primary" data-action="tripNew">+ New packing list</button></div>
+    if (!cur) return `<div class="head"><h1>Packing lists</h1><span class="spacer"></span><button class="btn primary" data-action="tripNew">${icon('plus')}New packing list</button></div>
       <div class="card empty">Make a list for a trip (a bike tour, a camping weekend, a sailing trip) from the things in OpenSafe, plus anything else to take. Tick things off as you pack and again when you get home, here or on your phone, so nothing gets left behind.</div>`;
     state.tripId = cur.id;
     const rows = [...cur.items.map(i => ({ key: i.assetId, a: asset(i.assetId), packed: i.packed, back: i.back })).filter(r => r.a).sort((x, y) => (x.a.location || '').localeCompare(y.a.location || '') || x.a.name.localeCompare(y.a.name)), ...cur.extras.map(x => ({ key: x.id, text: x.text, packed: x.packed, back: x.back, extra: true }))];
     const packed = rows.filter(r => r.packed).length, back = rows.filter(r => r.back).length;
     const value = cur.items.reduce((t, i) => { const a = asset(i.assetId); return t + (a ? valueOf(a) : 0); }, 0);
-    return `<div class="head"><h1>Packing lists</h1><select id="tripSel" style="margin-left:12px;width:auto;max-width:360px">${trips.map(t => opt(t.id, t.name + (t.startDate ? ` · ${ukDate(t.startDate)}` : ''), cur.id)).join('')}</select><span class="spacer"></span><button class="btn" data-action="tripNew">+ New packing list</button></div>
+    return `<div class="head"><h1>Packing lists</h1><select id="tripSel" style="margin-left:12px;width:auto;max-width:360px">${trips.map(t => opt(t.id, t.name + (t.startDate ? ` · ${ukDate(t.startDate)}` : ''), cur.id)).join('')}</select><span class="spacer"></span><button class="btn" data-action="tripNew">${icon('plus')}New packing list</button></div>
       <div class="card"><h2 style="display:flex;align-items:center;gap:8px">${esc(cur.name)}<span class="meta" style="font-weight:400">${cur.startDate ? ukDate(cur.startDate) : ''}${cur.endDate ? ' – ' + ukDate(cur.endDate) : ''}</span><span class="spacer"></span>
         <button class="btn small" data-action="tripPick">Choose items…</button><button class="btn small" data-action="tripEdit">Rename / dates…</button><button class="btn small" data-action="tripReset">Untick all</button><button class="btn small danger" data-action="tripDel">Delete</button></h2>
         <p class="muted" style="margin-top:0">${rows.length} thing${rows.length === 1 ? '' : 's'} · <b>${packed}</b> packed · <b>${back}</b> back home${value ? ` · items worth ${money0(value)}` : ''}. On the phone, load a new inventory file to take this list with you; ticks made on the phone stay on the phone.</p>
@@ -3849,8 +3851,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const d = cur && cur !== NOLOC ? by[cur] || { count: 0, value: 0 } : { count: live.length, value: state.snap.summary.currentTotal };
     const inside = kids.length ? live.filter(a => cur ? inLoc(a.location, cur) && a.location !== cur : !!a.location).length : 0;
     return `<div class="head"><h1>Places</h1><span class="sub">${paths.length} place${paths.length === 1 ? '' : 's'}</span><span class="spacer"></span>
-        <button class="btn" data-action="findDupes2" data-scope="places">${icon('duplicate')}Find duplicates…</button>
-        <button class="btn" data-action="placeLabelsMany">${icon('printer')}Print place labels…</button>
+        ${dd('More', [{ label: 'Print place labels…', action: 'placeLabelsMany', icon: 'printer' }, { label: 'Find duplicates…', action: 'findDupes2', data: { scope: 'places' }, icon: 'duplicate' }])}
         <button class="btn primary" data-action="placeNew" data-place="${esc(cur === NOLOC ? '' : cur)}">${icon('plus')}New place${cur && cur !== NOLOC ? ' here' : ''}…</button></div>
       <div class="fbrowser">
         <div class="card ftree" role="tree" aria-label="Places">${tree}</div>
@@ -3940,11 +3941,9 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const vaultLocked = state.snap.security.vault.exists && !state.snap.security.vault.unlocked;
     const upKey = F ? P + ':' + (P === 'c' || !F.includes(' / ') ? '' : F.split(' / ').slice(0, -1).join(' / ')) : '';
     return `<div class="head"><h1>Folders</h1><span class="sub">${docs.length} document${docs.length === 1 ? '' : 's'} · ${data.length} in Data</span><span class="spacer"></span>
-        <button class="btn" data-action="libAsk" title="Find what your letters and notes say about something">${icon('search')}Ask your paperwork…</button>
-        <button class="btn" data-action="sortDlg" title="Read what's in your documents and files and put them in folders">${icon('folder')}Sort into folders…</button>
-        <button class="btn" data-action="findDupes2" data-scope="paper">${icon('duplicate')}Find duplicates…</button>
-        ${kind ? `<button class="btn" data-action="libAddFolder" data-kind="${kind}" title="Add every file in a folder on your PC">${icon('folder')}Add a folder from the PC…</button>
-        <button class="btn primary" data-action="fNew" data-k="${esc(cur)}">${icon('plus')}New folder${F ? ' here' : ''}…</button>` : ''}</div>
+        <button class="btn askbtn" data-action="libAsk" title="Find what your letters and notes say about something">${icon('search')}Ask your paperwork…</button>
+        ${dd('More', [{ label: 'Sort into folders…', action: 'sortDlg', icon: 'folder' }, { label: 'Find duplicates…', action: 'findDupes2', data: { scope: 'paper' }, icon: 'duplicate' }, kind && '-', kind && { label: 'Add a folder from the PC…', action: 'libAddFolder', data: { kind }, icon: 'folder' }])}
+        ${kind ? `<button class="btn primary" data-action="fNew" data-k="${esc(cur)}">${icon('plus')}New folder${F ? ' here' : ''}…</button>` : ''}</div>
       <div class="fbrowser">
         <div class="card ftree" role="tree" aria-label="Folders">${treeHtml(roots, cur, 'fSel')}</div>
         <div class="fmain">
@@ -4885,7 +4884,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     return `<div class="card tile" id="sidebarCard"><h2>${icon('more')}Sections and pages</h2>
       <p class="muted">Untick what you don't use. To change the order of the sections, hold one in the sidebar for a moment, then drag it (or Alt+↑ and Alt+↓).</p>
       <div class="secgrid">${HUBS.map(h => `<div class="secbox"><div class="sechead">${box('u:' + h.id, h.label, h.id === 'home')}</div>${h.pages.map(p => box(pageKeyOf(p[0]), p[1], p[0] === 'dashboard')).join('')}</div>`).join('')}</div>
-      <label class="switch" style="margin-top:10px"><input type="checkbox" id="subnavOn" ${lsGet('subnav', true) === false ? '' : 'checked'}> List the pages of the section you're in under it in the sidebar</label>
+      <label class="switch" style="margin-top:10px"><input type="checkbox" id="subnavOn" ${lsGet('subnav', true) === false ? '' : 'checked'}> List the pages of the section you're in under it in the sidebar (instead of tabs along the top of the page)</label>
       <div class="acts" style="margin-top:10px"><button class="btn" data-action="navReset">${icon('back')}Standard order, show everything</button></div></div>`;
   }
 
