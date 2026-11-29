@@ -30,10 +30,12 @@ const STRING_FIELDS = ['name', 'category', 'location', 'brand', 'model', 'serial
 const DATE_FIELDS = new Set(['purchaseDate', 'warrantyExpiry', 'lentDate', 'dueBack', 'soldDate', 'fxDate', 'returnBy']);
 const MONEY_FIELDS = ['purchasePrice', 'currentValue', 'insuredValue', 'soldPrice', 'foreignPrice'];
 // Extra details for vehicles (car, van, motorbike) and boats
-const DETAIL_KINDS = ['', 'vehicle', 'boat'];
+const DETAIL_KINDS = ['', 'vehicle', 'boat', 'pet', 'meter'];
 const DETAIL_FIELDS = {
   vehicle: { reg: 20, vin: 40, engineNo: 40, mileage: 20, fuel: 30, colour: 30, motDue: 'date', taxDue: 'date', serviceDue: 'date' },
-  boat: { boatName: 80, hin: 40, sso: 40, mmsi: 20, callSign: 20, lengthM: 10, engine: 80, engineHours: 20, mooring: 120, serviceDue: 'date' }
+  boat: { boatName: 80, hin: 40, sso: 40, mmsi: 20, callSign: 20, lengthM: 10, engine: 80, engineHours: 20, mooring: 120, serviceDue: 'date' },
+  pet: { species: 40, breed: 80, born: 'date', microchip: 40, vet: 120, vetPhone: 40, food: 200 },
+  meter: { meterType: 30, supplier: 120, meterNo: 60, unit: 20, account: 60 }
 };
 const POLICY_TYPES = ['Home contents', 'Vehicle', 'Motorbike', 'Boat', 'Gadget', 'Travel', 'Other'];
 const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
@@ -97,6 +99,7 @@ function cleanMoney(v) {
 }
 const refNorm = (r) => String(r || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const refOk = (n) => n.length >= 5 && /\d/.test(n);
+function addMonthsIso(d, n) { const [y, m, dd] = d.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 + n, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); t.setUTCDate(Math.min(dd, last)); return t.toISOString().slice(0, 10); }
 function todayIso() { const d = new Date(); return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())).toISOString().slice(0, 10); }
 function addDaysIso(s, n) { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 function cleanDate(v) {
@@ -315,6 +318,10 @@ class Store {
       photos: (existing && Array.isArray(existing.photos)) ? existing.photos : [],
       documents: (existing && Array.isArray(existing.documents)) ? existing.documents : [],
       service: (existing && Array.isArray(existing.service)) ? existing.service : [],
+      jobs: (existing && Array.isArray(existing.jobs)) ? existing.jobs : [],         // jobs that come round again (every year, every 3,000 miles)
+      fuel: (existing && Array.isArray(existing.fuel)) ? existing.fuel : [],         // fill-ups, for a vehicle
+      readings: (existing && Array.isArray(existing.readings)) ? existing.readings : [], // meter readings
+      spares: (existing && Array.isArray(existing.spares)) ? existing.spares : [],   // spare parts kept for it
       valueHistory: (existing && Array.isArray(existing.valueHistory)) ? existing.valueHistory.filter(v => v && cleanDate(v.date) && Number.isFinite(v.value)).slice(-500) : [],
       source: (existing && existing.source) || cleanString(input.source, 20) || 'pc'
     };
@@ -1567,6 +1574,7 @@ class Store {
         o[kind] = [];
       }
       keep.service = keep.service.concat(o.service || []);
+      for (const k of ['jobs', 'fuel', 'readings', 'spares']) keep[k] = (keep[k] || []).concat(o[k] || []);
       keep.valueHistory = (keep.valueHistory || []).concat(o.valueHistory || []).sort((x, y) => x.date.localeCompare(y.date));
       for (const f of [...STRING_FIELDS, ...MONEY_FIELDS]) {
         if (f === 'notes' || f === 'name') continue;
@@ -1988,6 +1996,76 @@ class Store {
     if (this.data.appliedUpdates.length > 20000) this.data.appliedUpdates = this.data.appliedUpdates.slice(-20000);
   }
 
+  // ---------- upkeep: jobs that come round again, fill-ups, meter readings, spares ----------
+  _upkeepClean(list, x, old) {
+    const num = (v) => { const n = Number(String(v ?? '').replace(/[^\d.]/g, '')); return String(v ?? '').trim() !== '' && Number.isFinite(n) ? n : null; };
+    const id = (old && old.id) || uid();
+    if (list === 'jobs') {
+      const unit = ['day', 'week', 'month', 'year'].includes(x.unit) ? x.unit : 'month';
+      const every = num(x.every), miles = num(x.miles);
+      const j = { id, name: cleanString(x.name, 80), every: every ? Math.min(Math.round(every), 1000) : null, unit, miles: miles ? Math.round(miles) : null,
+        next: cleanDate(x.next), nextMiles: num(x.nextMiles) !== null ? Math.round(num(x.nextMiles)) : null, notes: cleanString(x.notes, 1000), lastDone: cleanDate(x.lastDone ?? (old && old.lastDone)) };
+      if (!j.name) throw new Error('Give the job a name, for example "Service" or "Flea treatment".');
+      if (!j.every && !j.miles) throw new Error('Say how often: every so many days, weeks, months or years, or every so many miles.');
+      return j;
+    }
+    if (list === 'fuel') {
+      const f = { id, date: cleanDate(x.date) || todayIso(), litres: num(x.litres), cost: cleanMoney(x.cost), mileage: num(x.mileage), full: x.full === undefined ? true : x.full === true || x.full === 'on' || x.full === 'true', where: cleanString(x.where, 80) };
+      if (!f.litres && f.cost === null) throw new Error('Enter the litres or the cost.');
+      return f;
+    }
+    if (list === 'readings') {
+      const r = { id, date: cleanDate(x.date) || todayIso(), value: num(x.value), note: cleanString(x.note, 200) };
+      if (r.value === null) throw new Error('Enter the reading.');
+      return r;
+    }
+    if (list === 'spares') {
+      const sp = { id, name: cleanString(x.name, 120), partNo: cleanString(x.partNo, 80), qty: num(x.qty) !== null ? Math.round(num(x.qty)) : 1, where: cleanString(x.where, 120), notes: cleanString(x.notes, 500) };
+      if (!sp.name) throw new Error('What is the part?');
+      return sp;
+    }
+    throw new Error('Unknown list');
+  }
+  /** Add or change an entry in an item's jobs, fuel, readings or spares. */
+  saveUpkeep(assetId, list, entry) {
+    const a = this.getAsset(assetId); if (!a) throw new Error('Item not found');
+    a[list] = Array.isArray(a[list]) ? a[list] : [];
+    const old = entry && entry.id ? a[list].find(x => x.id === entry.id) : null;
+    const rec = this._upkeepClean(list, entry || {}, old);
+    if (old) a[list][a[list].indexOf(old)] = rec; else a[list].push(rec);
+    if (list === 'fuel' || list === 'readings') a[list].sort((p, q) => (p.date + (p.mileage || 0)).localeCompare(q.date + (q.mileage || 0)));
+    if (list === 'fuel' && rec.mileage) this._bumpMileage(a, rec.mileage);
+    a.updatedAt = nowIso();
+    this.save();
+    return rec;
+  }
+  deleteUpkeep(assetId, list, id) {
+    const a = this.getAsset(assetId); if (!a) throw new Error('Item not found');
+    a[list] = (a[list] || []).filter(x => x.id !== id); a.updatedAt = nowIso(); this.save(); return true;
+  }
+  _bumpMileage(a, miles) {
+    const det = a.details || {}; if (det.kind !== 'vehicle' && det.kind !== 'boat') return;
+    const k = det.kind === 'boat' ? 'engineHours' : 'mileage', now = Number(String(det[k] || '').replace(/[^\d.]/g, '')) || 0;
+    if (miles > now) { det[k] = String(Math.round(miles)); a.details = cleanDetails(det); }
+  }
+  /** A job done: it goes in the service log, and the next one is worked out from today (and the mileage). */
+  doneJob(assetId, jobId, done = {}) {
+    const a = this.getAsset(assetId); if (!a) throw new Error('Item not found');
+    const j = (a.jobs || []).find(x => x.id === jobId); if (!j) throw new Error('Job not found');
+    const date = cleanDate(done.date) || todayIso();
+    const miles = Number(String(done.mileage ?? '').replace(/[^\d.]/g, '')) || null;
+    const step = { day: (d, n) => addDaysIso(d, n), week: (d, n) => addDaysIso(d, n * 7), month: (d, n) => addMonthsIso(d, n), year: (d, n) => addMonthsIso(d, n * 12) };
+    j.lastDone = date;
+    j.next = j.every ? step[j.unit](date, j.every) : '';
+    if (j.miles && miles) j.nextMiles = Math.round(miles + j.miles);
+    if (miles) this._bumpMileage(a, miles);
+    a.service.push({ id: uid(), date, type: j.name, description: cleanString(done.notes, 2000), cost: cleanMoney(done.cost), by: cleanString(done.by, 120), mileage: miles ? String(Math.round(miles)) : '', nextDueDate: j.next });
+    a.service.sort((p, q) => q.date.localeCompare(p.date));
+    a.updatedAt = nowIso();
+    this.save();
+    return j;
+  }
+
   // ---------- service log ----------
   saveService(assetId, entry) {
     const asset = this.getAsset(assetId);
@@ -2078,6 +2156,12 @@ class Store {
       if (a.status === 'Lent out' && a.dueBack) {
         const n = diff(a.dueBack);
         if (n <= days) out.push({ assetId: a.id, assetName: a.name, kind: 'Due back' + (a.lentTo ? ` from ${a.lentTo}` : ''), date: a.dueBack, daysLeft: n, source: 'item' });
+      }
+      // jobs that come round again: by date, and by mileage (within 500 miles, shown as due today)
+      const odo = Number(String(det.mileage || det.engineHours || '').replace(/[^\d.]/g, '')) || 0;
+      for (const j of a.jobs || []) {
+        if (j.next) { const n = diff(j.next); if (n <= days) out.push({ assetId: a.id, assetName: a.name, kind: j.name, date: j.next, daysLeft: n, source: 'job', jobId: j.id }); }
+        if (j.nextMiles && odo && j.nextMiles - odo <= (det.kind === 'boat' ? 10 : 500)) out.push({ assetId: a.id, assetName: a.name, kind: `${j.name} at ${j.nextMiles.toLocaleString('en-GB')} ${det.kind === 'boat' ? 'hours' : 'miles'} (now ${odo.toLocaleString('en-GB')})`, date: new Date(t0).toISOString().slice(0, 10), daysLeft: 0, source: 'job', jobId: j.id });
       }
       // only the latest entry's next-due counts per service type
       const latestByType = new Map();

@@ -674,7 +674,8 @@
     const head = `<div class="head"><h1>${L.title}</h1><span class="sub">${all.length} ${all.length === 1 ? L.one : L.many}</span><span class="spacer"></span>
       <button class="btn askbtn" data-action="libAsk" title="Find what your letters and notes say about something">${icon('search')}Ask your paperwork…</button>
       ${dd('More', [kind === 'document' && { label: 'New case…', action: 'libCaseNew', icon: 'clipboard' }, kind === 'document' && { label: 'Log a phone call…', action: 'libCallNew', icon: 'phone' }, kind === 'document' && '-',
-        { label: `Add a folder of ${kind === 'data' ? 'files' : 'documents'} from the PC…`, action: 'libAddFolder', data: { kind }, icon: 'folder' }, binN && '-', binN && { label: `Deleted (${binN})`, action: 'libBin', data: { kind }, icon: 'trash' }])}
+        { label: `Add a folder of ${kind === 'data' ? 'files' : 'documents'} from the PC…`, action: 'libAddFolder', data: { kind }, icon: 'folder' },
+        { label: 'Import emails from a mailbox file (.mbox)…', action: 'mboxImport', data: { kind }, icon: 'mail' }, binN && '-', binN && { label: `Deleted (${binN})`, action: 'libBin', data: { kind }, icon: 'trash' }])}
       <button class="btn primary" data-action="libAdd" data-kind="${kind}">${icon('plus')}${L.add}</button></div>`;
     const intro = kind === 'document'
       ? `<p class="lead">Keep an electronic copy of important letters and papers: bills, bank and pension letters, medical and legal letters, certificates. OpenSafe reads the words in them so you can search, and you can set a "reply by" date to get a reminder.</p>`
@@ -725,6 +726,44 @@
       <button class="btn primary" data-action="libCaseNew" id="casesNewBtn">${icon('plus')}New case…</button></div>
       ${cs.length ? '' : `<p class="lead">A case keeps everything about one matter together: a complaint, a claim, a dispute, a benefit application. Start one now and say what you want from it; letters, calls and files can be added to it later (open a document and choose its case, or drag it onto the case in Folders).</p>`}
       ${casesHtml()}`;
+  }
+  /** Emails from a mailbox file: pick which to keep (by sender, subject, label or date), then add them. */
+  async function mboxDialog(kind) {
+    toast('Reading the mailbox…', 2500);
+    const r = await run(() => keep.mboxPick()); if (!r) return;
+    const heads = r.heads;
+    const show = () => {
+      const q = ($('#mbQ').value || '').toLowerCase(), from = $('#mbFrom').value;
+      const hits = heads.filter(h => (!from || h.date >= from) && (!q || (h.subject + ' ' + h.from + ' ' + h.labels).toLowerCase().includes(q)));
+      $('#mbList').innerHTML = hits.slice(0, 400).map(h => `<label class="rowi cprow"><input type="checkbox" value="${h.i}" ${state.mbPick.has(h.i) ? 'checked' : ''}><span><b>${esc(h.subject || '(no subject)')}</b> <span class="meta">${esc([h.from, h.date ? ukDate(h.date) : '', h.labels].filter(Boolean).join(' · '))}</span></span></label>`).join('') + (hits.length > 400 ? `<p class="faint small">…and ${hits.length - 400} more. Narrow it down with the box above.</p>` : '') || '<p class="muted">Nothing matches.</p>';
+      $('#mbCount').textContent = `${hits.length} of ${heads.length} shown · ${state.mbPick.size} ticked`;
+      state.mbShown = hits;
+    };
+    state.mbPick = new Set();
+    openModal(`<form class="dialog wide" id="mbForm"><div class="dh"><h2>Emails in ${esc(r.name)}</h2></div><div class="db" style="display:block">
+      <p class="muted" style="margin-top:0">${heads.length} email${heads.length === 1 ? '' : 's'}. Tick the ones to keep: each becomes its own entry in ${kind === 'document' ? 'Documents' : 'Data (in the Emails folder)'}, with its attachments, and its words can be searched. Emails already in OpenSafe are skipped.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><label class="f" style="flex:1;min-width:220px">Sender, subject or label<input id="mbQ" placeholder="e.g. Veterans UK, CMS, AFCS"></label><label class="f">From date<input type="date" id="mbFrom"></label>
+        <button type="button" class="btn" id="mbAll">Tick all shown</button><button type="button" class="btn ghost" id="mbNone">Untick all</button></div>
+      <div class="faint small" id="mbCount" style="margin:8px 0"></div>
+      <div class="rows" id="mbList" style="max-height:48vh;overflow:auto"></div></div>
+      <div class="df"><label class="f" style="margin-right:auto;flex-direction:row;align-items:center;gap:8px">Add to<select id="mbKind" style="width:auto">${opt('data', 'Data (Emails folder)', kind)}${opt('document', 'Documents', kind)}</select></label>
+        <button type="button" class="btn" data-action="close">Cancel</button><button type="submit" class="btn primary">${icon('download')}Add the ticked emails</button></div></form>`);
+    $('#mbQ').oninput = show; $('#mbFrom').onchange = show;
+    $('#mbList').onchange = (ev) => { const c = ev.target; if (c.type !== 'checkbox') return; const i = Number(c.value); if (c.checked) state.mbPick.add(i); else state.mbPick.delete(i); $('#mbCount').textContent = `${state.mbShown.length} of ${heads.length} shown · ${state.mbPick.size} ticked`; };
+    $('#mbAll').onclick = () => { for (const h of state.mbShown) state.mbPick.add(h.i); show(); };
+    $('#mbNone').onclick = () => { state.mbPick.clear(); show(); };
+    show();
+    $('#mbForm').onsubmit = async (ev) => {
+      ev.preventDefault();
+      if (!state.mbPick.size) { toast('Tick the emails to add first.'); return; }
+      const k = $('#mbKind').value, n = state.mbPick.size;
+      busy($('#mbForm'), true, `Adding ${n} email${n === 1 ? '' : 's'}…`);
+      const res = await run(() => keep.mboxImport([...state.mbPick], k));
+      busy($('#mbForm'), false);
+      if (!res) return;
+      closeModal(); await refresh();
+      toast(`✓ ${res.added} email${res.added === 1 ? '' : 's'} added${res.skipped.length ? `, ${res.skipped.length} already in OpenSafe skipped` : ''}${res.errors.length ? `, ${res.errors.length} couldn't be added` : ''}.${res.added ? ' Their words are being read so you can search them.' : ''}`, 6000);
+    };
   }
   /** Space used: totals by kind and the biggest files. */
   async function storageDialog() {
@@ -2454,6 +2493,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.42.0', 'Upkeep, fuel, meters, pets, emails and faulty goods', ['A new <b>Upkeep</b> tab on every item: jobs that come round again (a service every year or 10,000 miles, flea treatment every month, a boiler service), with reminders. <b>Done…</b> notes it in the service log and sets the next one. Quick-add buttons suggest the usual ones.', '<b>Spares and parts</b> on Upkeep: what you keep for it, the part number and where.', 'Vehicles and boats get a <b>Fuel</b> tab: fill-ups, miles per gallon, cost per mile and what you spent in the last year.', 'New kinds of item: <b>a pet</b> (microchip, vet, food; a vet and care log) and <b>a meter</b> (gas, electricity, water) with a <b>Readings</b> tab showing use per day.', '<b>More → It\'s faulty: letter to the seller…</b> on an item writes a letter under the Consumer Rights Act 2015, worded for how long you\'ve had it (30 days, six months, after that).', '<b>Import emails from a mailbox file (.mbox)</b>: Gmail\'s download from Google Takeout, or Thunderbird. Pick which emails to keep by sender, subject, label or date.']],
     ['2.41.0', 'Expiry dates, receipts for items, paying twice and space used', ['<b>Runs out on</b> for documents and Data (passport, licence, MOT certificate, card): a reminder 60 days before. OpenSafe reads it from the words too ("Date of expiry", "Valid until", the passport style "12 MAR /MARS 30") and asks you to tick it.', 'A receipt, order or invoice that mentions something you own (serial number, barcode, model or its name) offers <b>Link it to …</b> that item, so it\'s there for a claim.', '<b>Covered twice?</b> on Insurance: two policies of the same kind running at once.', '<b>Paying twice?</b> on Ways to save: two payments to the same place, the same subscription from two accounts, or two services doing the same job.', '<b>Space used</b> in Import &amp; backup: what takes up room, and the biggest files.']],
     ['2.40.0', 'Reply-by dates and cases read from letters', ['When OpenSafe reads a letter, it now looks for the date you\'re asked to reply or act by ("please send … within 28 days of the date of this letter", "return the form by 12 December 2026") and shows the sentence it came from. Tick it to get a reminder.', 'It also suggests the case a letter belongs to when its reference is the same as letters already in a case.', 'Everything it suggests is ticked on the letter\'s page: untick what\'s wrong and click <b>Use ticked</b>. Waiting ones show as dashed pills in Documents and in Home → Needs you.', 'Letters already in OpenSafe are looked at too, the next time it opens.', 'On a narrow window, a page\'s main button stays on the right.', 'Fixed: the Settings tabs (and so <b>Updates</b> on Look & layout) had gone missing in 2.39.0. <b>Check for updates</b> is in Ctrl+K too.']],
     ['2.39.0', 'A tidier OpenSafe', ['Each page now has at most three buttons along the top: the main one, Ask, and <b>More ▾</b> for the rest. Nothing has gone: <b>Sort into folders</b>, <b>Find duplicates</b>, <b>Add a folder from the PC</b>, <b>New case</b>, <b>Log a phone call</b> and <b>Deleted</b> are under More; on a case, the bundle and the summary PDF are under <b>Print or PDF</b>.', 'The tabs along the top of each page are gone, because the same pages are listed in the sidebar. To have the tabs back, untick the sidebar list in Settings → Look & layout → Sections and pages.', 'The <b>All / Cases</b> switch in Documents has gone: cases have their own page, <b>Paperwork → Cases</b>.', 'Home: smaller quick buttons on one line, and the items missing a receipt, photo, serial number or insurer are one line in Needs you, not four.', 'A long case name no longer pushes its buttons onto a second line, and on a narrow window the Ask buttons shrink to the magnifying glass.']],
@@ -3397,7 +3437,10 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (!a) { state.view = 'items'; return viewItems(); }
     const t = state.tab;
     const kv = (k, v) => `<div><div class="k">${k}</div><div class="v">${v || '<span class="faint">—</span>'}</div></div>`;
-    const tabs = [['overview', 'Details'], ['photos', `Photos (${a.photos.length})`], ['docs', `Documents (${a.documents.length})`], ['service', `Service log (${a.service.length})`]];
+    const kindOf = (a.details || {}).kind || '';
+    const tabs = [['overview', 'Details'], ['photos', `Photos (${a.photos.length})`], ['docs', `Documents (${a.documents.length})`], ['service', `${kindOf === 'pet' ? 'Vet and care log' : 'Service log'} (${a.service.length})`], ['upkeep', `Upkeep (${(a.jobs || []).length + (a.spares || []).length})`]];
+    if (kindOf === 'vehicle' || kindOf === 'boat') tabs.push(['fuel', `Fuel (${(a.fuel || []).length})`]);
+    if (kindOf === 'meter') tabs.push(['readings', `Readings (${(a.readings || []).length})`]);
     let body = '';
     if (t === 'overview') {
       // Only filled-in details are shown, in sections; the important missing ones are listed once.
@@ -3420,7 +3463,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       const missing = [[!a.serial, 'serial number'], [!a.purchaseDate, 'date bought'], [a.purchasePrice === null, 'price paid'], [!a.photos.length, 'photo'], [!a.documents.some(d => d.type === 'Receipt'), 'receipt'], [!a.policyId && !a.insurer, 'insurer']].filter(x => x[0]).map(x => x[1]);
       const hint = (() => { if (a.purchaseDate || (state.snap.data.dismissedHints || []).includes(a.id)) return ''; const d = a.photos.map(p => p.takenAt).filter(Boolean).sort()[0]; return d ? `<div class="card hintcard">${icon('camera')}<span style="flex:1">The first photo was taken on <b>${ukDate(d)}</b>. Use that as the date bought? It's only a guess.</span><button class="btn small primary" data-action="useDateHint" data-date="${d}">Use ${ukDate(d)}</button><button class="btn small ghost" data-action="dismissDateHint">No thanks</button></div>` : ''; })();
       body = `${hint}<div class="itemgrid"><div>
-        <div class="card dcard">${section(a.status === 'Owned' ? 'Item' : esc(a.status), statusRows) + section('Item', item) + section('Purchase and value', purchase) + section('Insurance', insurance) + section(a.details && a.details.kind === 'boat' ? 'Boat' : 'Vehicle', veh)}
+        <div class="card dcard">${section(a.status === 'Owned' ? 'Item' : esc(a.status), statusRows) + section('Item', item) + section('Purchase and value', purchase) + section('Insurance', insurance) + section(({ boat: 'Boat', pet: 'Pet', meter: 'Meter' })[(a.details || {}).kind] || 'Vehicle', veh)}
           ${a.notes ? `<div class="dsec"><div class="dsec-h">Notes</div><div class="notes" style="margin:0;padding:0;border:0">${esc(a.notes)}</div></div>` : ''}
           ${missing.length ? `<div class="missing">Missing: ${missing.join(', ')} · <a href="#" data-action="${missing.includes('photo') && missing.length === 1 ? 'pick' : 'edit'}" ${missing.includes('photo') && missing.length === 1 ? 'data-kind="photo"' : ''}>Add details</a></div>` : ''}</div>
         ${[setCard(a), valueCard(a)].filter(x => !x.includes('sidecard')).join('')}</div>
@@ -3447,6 +3490,12 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         : `<tr><td data-action="openDoc" data-file="${esc(d.file)}" data-name="${esc(d.name)}"><b>${esc(d.name)}</b> ${d.vaultFile ? `<span class="pill vault">${icon('lock')}Vault</span>` : ''}</td><td><span class="pill ${d.type === 'Receipt' ? 'good' : ''}">${esc(d.type)}</span></td>
         <td>${ukDate(d.addedAt.slice(0, 10))}</td><td class="r nowrap"><button class="btn small" data-action="openDoc" data-file="${esc(d.file)}" data-name="${esc(d.name)}">Open</button> ${/\.(jpe?g|png|webp|gif)$/i.test(d.file) ? `<button class="btn small" data-action="ocr" data-file="${esc(d.file)}">Read receipt</button> <button class="btn small" data-action="ocrLabel" data-file="${esc(d.file)}">Read label</button> ` : ''}${fileVaultBtn(a, d, true)}<button class="btn small danger" data-action="rmAtt" data-att="${d.id}">Delete</button></td></tr>`).join('')}
       </tbody></table>` : '<div class="empty">No documents yet.</div>'}`;
+    } else if (t === 'upkeep') {
+      body = upkeepHtml(a);
+    } else if (t === 'fuel') {
+      body = fuelHtml(a);
+    } else if (t === 'readings') {
+      body = readingsHtml(a);
     } else if (t === 'service') {
       const cost = a.service.reduce((x, s) => x + (s.cost || 0), 0);
       body = `<div class="toolbar"><button class="btn primary" data-action="newService">${icon('plus')}Add entry</button><span class="muted">${a.service.length ? `Total spent: ${money(cost)}` : ''}</span></div>
@@ -3464,6 +3513,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
           <button data-action="dup">${icon('duplicate')}Duplicate</button>
           <button data-action="labelOne">${icon('qr')}Print QR label…</button>
           <button data-action="claimOne">${icon('clipboard')}Insurance claim pack…</button>
+          <button data-action="faultyLetter">${icon('edit')}It's faulty: letter to the seller…</button>
           ${INACTIVE.includes(a.status) || a.status === 'Borrowed' ? '' : `<button data-action="sell">${icon('sell')}Sell…</button>`}
           ${vaultItem}<hr><button class="danger" data-action="del">${icon('trash')}Delete</button></div></span>
       <button class="btn primary" data-action="edit">${icon('edit')}Edit</button></div>
@@ -3802,6 +3852,9 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       <div class="card tile"><h2>${icon('sheet')}From a spreadsheet</h2>
         <p class="muted">A list you keep in Excel, Google Sheets or Numbers. Save it as CSV first (Excel: <b>File → Save As → CSV UTF-8</b>). You choose which column is which before anything is added.</p>
         <div class="acts"><button class="btn primary" data-action="csvPick">${icon('upload')}Choose CSV file…</button></div></div>
+      <div class="card tile"><h2>${icon('mail')}Emails from Gmail or Thunderbird</h2>
+        <p class="muted">A mailbox file (<b>.mbox</b>). For Gmail, download one from <b>takeout.google.com</b> (choose only Mail; it can take a while to be ready), unzip it, and choose the .mbox file. You pick which emails to keep. From Outlook, drag emails onto Documents or Data instead.</p>
+        <div class="acts"><button class="btn" data-action="mboxImport" data-kind="data">${icon('download')}Choose a mailbox file…</button></div></div>
       <div class="card tile"><h2>${icon('phone')}From your phone</h2>
         <p class="muted">Items exported from OpenSafe Capture (an <b>.opensafe</b> file).</p>
         <div class="acts"><button class="btn primary" data-action="importPick">${icon('download')}Import from phone…</button><button class="btn" data-nav="phone">Phone app help</button></div></div>
@@ -4193,9 +4246,19 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
 
   const DETAIL_UI = {
     vehicle: [['reg', 'Registration'], ['vin', 'VIN / frame number'], ['engineNo', 'Engine number'], ['mileage', 'Mileage'], ['fuel', 'Fuel'], ['colour', 'Colour'], ['motDue', 'MOT due', 'date'], ['taxDue', 'Road tax due', 'date'], ['serviceDue', 'Next service due', 'date']],
-    boat: [['boatName', 'Boat name'], ['hin', 'Hull ID (HIN / CIN)'], ['sso', 'Registration (SSR / Part 1)'], ['mmsi', 'MMSI'], ['callSign', 'Call sign'], ['lengthM', 'Length (m)'], ['engine', 'Engine'], ['engineHours', 'Engine hours'], ['mooring', 'Mooring / marina'], ['serviceDue', 'Next service due', 'date']]
+    boat: [['boatName', 'Boat name'], ['hin', 'Hull ID (HIN / CIN)'], ['sso', 'Registration (SSR / Part 1)'], ['mmsi', 'MMSI'], ['callSign', 'Call sign'], ['lengthM', 'Length (m)'], ['engine', 'Engine'], ['engineHours', 'Engine hours'], ['mooring', 'Mooring / marina'], ['serviceDue', 'Next service due', 'date']],
+    pet: [['species', 'Animal (dog, cat…)'], ['breed', 'Breed'], ['born', 'Born', 'date'], ['microchip', 'Microchip number'], ['vet', 'Vet'], ['vetPhone', 'Vet\'s phone'], ['food', 'Food and how much']],
+    meter: [['meterType', 'Gas, electricity or water'], ['supplier', 'Supplier'], ['meterNo', 'Meter number (MPAN / MPRN)'], ['unit', 'Unit (kWh, m³…)'], ['account', 'Account number']]
   };
-  const guessKind = (cat) => /vehicle|car|van|motorbike|motorcycle|bike/i.test(cat || '') && !/gear|clothing/i.test(cat || '') ? 'vehicle' : (/marine|boat|yacht/i.test(cat || '') ? 'boat' : '');
+  // ready-made jobs that come round again, by kind of item
+  const JOB_PRESETS = {
+    vehicle: [['Service', 12, 'month', 10000], ['Check tyre pressures', 1, 'month', null], ['Check oil and coolant', 1, 'month', null], ['Chain clean and lube (motorbike)', null, 'month', 500]],
+    boat: [['Engine service', 12, 'month', null], ['Antifouling', 12, 'month', null], ['Service lifejackets', 12, 'month', null], ['Gas check', 12, 'month', null]],
+    pet: [['Booster vaccination', 12, 'month', null], ['Flea treatment', 1, 'month', null], ['Worming', 3, 'month', null], ['Vet check-up', 12, 'month', null]],
+    meter: [['Read the meter', 1, 'month', null]],
+    '': [['Service', 12, 'month', null], ['Clean or descale', 3, 'month', null], ['Test it', 1, 'month', null]]
+  };
+  const guessKind = (cat) => /vehicle|car|van|motorbike|motorcycle|bike/i.test(cat || '') && !/gear|clothing/i.test(cat || '') ? 'vehicle' : (/marine|boat|yacht/i.test(cat || '') ? 'boat' : /\bpets?\b|\bdogs?\b|\bcats?\b/i.test(cat || '') ? 'pet' : /\bmeters?\b/i.test(cat || '') ? 'meter' : '');
 
   function itemForm(a) {
     const d = state.snap.data, L = state.snap.lists;
@@ -4230,8 +4293,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
           <div class="faint" id="fxInfo" style="grid-column:1/-1">${a.foreignCurrency && a.fxRate ? fxText(a) : 'Uses the reference rate on the date bought. Your card or bank may have charged a different rate: if you have the £ amount from your statement, type that in Price paid instead.'}</div></div>
         ${inp('currentValue', 'Value now (£)', 'inputmode="decimal"')}${inp('warrantyExpiry', 'Warranty until', 'type="date"')}${inp('barcode', 'Barcode', 'inputmode="numeric"')}${inp('webLink', 'Web page (link)', 'type="url" placeholder="https://… product page, manual or shop"', 's2')}
         <label class="switch s3" style="font-weight:500"><input type="checkbox" name="grab" ${a.grab ? 'checked' : ''}> On the grab list: one of the first things to save in a fire or flood</label>
-        <h3>Vehicle or boat</h3>
-        <label class="f">Extra details for<select name="det_kind" id="fKind">${opt('', 'Nothing (general item)', det.kind)}${opt('vehicle', 'A vehicle (car, van, motorbike)', det.kind)}${opt('boat', 'A boat', det.kind)}</select></label>
+        <h3>Vehicle, boat, pet or meter</h3>
+        <label class="f">Extra details for<select name="det_kind" id="fKind">${opt('', 'Nothing (general item)', det.kind)}${opt('vehicle', 'A vehicle (car, van, motorbike)', det.kind)}${opt('boat', 'A boat', det.kind)}${opt('pet', 'A pet', det.kind)}${opt('meter', 'A meter (gas, electricity, water)', det.kind)}</select></label>
         <div class="s2 muted" style="align-self:end;font-size:12.5px" id="kindHint">${det.kind ? '' : 'Choose this for cars, motorbikes and boats to record registration, VIN, MOT and more.'}</div>
         <div id="detBox" class="s3 subgrid">${det.kind ? DETAIL_UI[det.kind].map(detInp).join('') : ''}</div>
         <h3>Insurance</h3>
@@ -4286,6 +4349,94 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     };
   }
 
+  // ---------- upkeep: jobs that come round again, spares, fill-ups, meter readings ----------
+  const everyText = (j) => [j.every ? `every ${j.every === 1 ? '' : j.every + ' '}${j.unit}${j.every === 1 ? '' : 's'}` : '', j.miles ? `every ${j.miles.toLocaleString('en-GB')} miles` : ''].filter(Boolean).join(' or ');
+  function upkeepHtml(a) {
+    const kind = (a.details || {}).kind || '', jobs = (a.jobs || []).slice().sort((x, y) => (x.next || '9').localeCompare(y.next || '9'));
+    const have = new Set(jobs.map(j => j.name.toLowerCase()));
+    const presets = (JOB_PRESETS[kind] || JOB_PRESETS['']).filter(p => !have.has(p[0].toLowerCase()));
+    const odo = Number(String((a.details || {}).mileage || '').replace(/[^\d.]/g, '')) || 0;
+    return `<div class="toolbar"><button class="btn primary" data-action="jobNew">${icon('plus')}Add a job that comes round again</button>
+        ${presets.length ? `<span class="muted">Quick add:</span>${presets.map(p => `<button class="btn small" data-action="jobNew" data-preset="${esc(JSON.stringify({ name: p[0], every: p[1], unit: p[2], miles: p[3] }))}">${esc(p[0])}</button>`).join('')}` : ''}</div>
+      ${jobs.length ? `<table class="list"><thead><tr><th>Job</th><th>How often</th><th>Last done</th><th>Next due</th><th></th></tr></thead><tbody>${jobs.map(j => `<tr data-action="jobEdit" data-id="${esc(j.id)}" style="cursor:pointer">
+          <td><b>${esc(j.name)}</b>${j.notes ? `<div class="meta">${esc(j.notes)}</div>` : ''}</td><td>${esc(everyText(j))}</td><td class="nowrap">${j.lastDone ? ukDate(j.lastDone) : '—'}</td>
+          <td class="nowrap">${j.next ? ukDate(j.next) + dueSoon(j.next) : ''}${j.nextMiles ? `${j.next ? '<br>' : ''}at ${j.nextMiles.toLocaleString('en-GB')} miles${odo ? ` <span class="faint">(now ${odo.toLocaleString('en-GB')})</span>` : ''}` : ''}${!j.next && !j.nextMiles ? '—' : ''}</td>
+          <td class="r nowrap"><button class="btn small primary" data-action="jobDone" data-id="${esc(j.id)}">${icon('check')}Done…</button> <button class="btn small danger" data-action="upDel" data-list="jobs" data-id="${esc(j.id)}">Delete</button></td></tr>`).join('')}</tbody></table>`
+        : `<div class="empty">Jobs that come round again: a service every year or 10,000 miles, flea treatment every month, a boiler service, a smoke alarm test. You get a reminder when each is due; <b>Done…</b> notes it in the ${kind === 'pet' ? 'vet and care log' : 'service log'} and works out the next one.</div>`}
+      <h3 style="margin-top:22px">Spares and parts</h3>
+      <div class="toolbar"><button class="btn" data-action="upNew" data-list="spares">${icon('plus')}Add a spare or part</button><span class="muted">Bulbs, filters, fuses, brake pads, a spare key: what you have, its part number and where it's kept.</span></div>
+      ${(a.spares || []).length ? `<table class="list"><thead><tr><th>Part</th><th>Part number</th><th class="r">How many</th><th>Kept</th><th></th></tr></thead><tbody>${a.spares.map(p => `<tr data-action="upEdit" data-list="spares" data-id="${esc(p.id)}" style="cursor:pointer"><td><b>${esc(p.name)}</b>${p.notes ? `<div class="meta">${esc(p.notes)}</div>` : ''}</td><td class="mono">${esc(p.partNo)}</td><td class="r">${p.qty ?? ''}</td><td>${esc(p.where)}</td><td class="r"><button class="btn small danger" data-action="upDel" data-list="spares" data-id="${esc(p.id)}">Delete</button></td></tr>`).join('')}</tbody></table>` : ''}`;
+  }
+  function fuelHtml(a) {
+    const st = a.fuelStats || {}, list = (a.fuel || []).slice().reverse();
+    const pm = (n) => n === null || n === undefined ? '—' : (n * 100).toFixed(1) + 'p';
+    return `<div class="toolbar"><button class="btn primary" data-action="upNew" data-list="fuel">${icon('plus')}Add a fill-up</button><span class="muted">Tick <b>Filled to the top</b> when you fill right up: miles per gallon is worked out between two full fill-ups.</span></div>
+      ${list.length ? `<div class="kpis" style="display:flex;gap:28px;margin:4px 0 14px;flex-wrap:wrap"><div><div class="meta">Miles per gallon</div><b style="font-size:20px">${st.mpg ?? '—'}</b></div><div><div class="meta">Cost per mile</div><b style="font-size:20px">${pm(st.costPerMile)}</b></div><div><div class="meta">Spent in the last year</div><b style="font-size:20px">${money(st.lastYear || 0)}</b></div><div><div class="meta">Fill-ups</div><b style="font-size:20px">${st.count || 0}</b></div></div>
+        <table class="list"><thead><tr><th>Date</th><th class="r">Litres</th><th class="r">Cost</th><th class="r">Mileage</th><th>Full?</th><th>Where</th><th></th></tr></thead><tbody>${list.map(f => `<tr data-action="upEdit" data-list="fuel" data-id="${esc(f.id)}" style="cursor:pointer"><td class="nowrap">${ukDate(f.date)}</td><td class="r">${f.litres ?? ''}</td><td class="r">${f.cost !== null ? money(f.cost) : ''}</td><td class="r">${f.mileage ? f.mileage.toLocaleString('en-GB') : ''}</td><td>${f.full ? 'Yes' : 'Top-up'}</td><td>${esc(f.where)}</td><td class="r"><button class="btn small danger" data-action="upDel" data-list="fuel" data-id="${esc(f.id)}">Delete</button></td></tr>`).join('')}</tbody></table>
+        <p class="faint small">UK gallons (4.546 litres). A fill-up's mileage also updates the vehicle's mileage.</p>` : '<div class="empty">No fill-ups yet. Add each one with the litres, the cost and the mileage to see miles per gallon and what it costs to run.</div>'}`;
+  }
+  function readingsHtml(a) {
+    const st = a.readingStats || {}, unit = esc((a.details || {}).unit || ''), list = (a.readings || []).slice().reverse();
+    return `<div class="toolbar"><button class="btn primary" data-action="upNew" data-list="readings">${icon('plus')}Add a reading</button><span class="muted">Read it on the same day each month, and send it to your supplier so your bills aren't estimated.</span></div>
+      ${list.length ? `<div style="display:flex;gap:28px;margin:4px 0 14px;flex-wrap:wrap"><div><div class="meta">Last reading</div><b style="font-size:20px">${st.last ? st.last.value.toLocaleString('en-GB') + ' ' + unit : '—'}</b>${st.last ? `<div class="meta">${ukDate(st.last.date)}</div>` : ''}</div><div><div class="meta">Average use</div><b style="font-size:20px">${st.perDay !== null && st.perDay !== undefined ? st.perDay + ' ' + unit + ' a day' : '—'}</b></div></div>
+        <table class="list"><thead><tr><th>Date</th><th class="r">Reading</th><th class="r">Used since the one before</th><th>Note</th><th></th></tr></thead><tbody>${list.map(r => { const g = (st.gaps || []).find(x => x.to === r.date); return `<tr data-action="upEdit" data-list="readings" data-id="${esc(r.id)}" style="cursor:pointer"><td class="nowrap">${ukDate(r.date)}</td><td class="r mono">${r.value.toLocaleString('en-GB')}</td><td class="r">${g ? (g.odd ? '<span class="pill warn">lower than before: check it</span>' : `${g.used.toLocaleString('en-GB')} ${unit} in ${g.days} days (${g.perDay} a day)`) : ''}</td><td>${esc(r.note)}</td><td class="r"><button class="btn small danger" data-action="upDel" data-list="readings" data-id="${esc(r.id)}">Delete</button></td></tr>`; }).join('')}</tbody></table>` : '<div class="empty">No readings yet. Add one with today\'s date and the numbers on the meter.</div>'}`;
+  }
+  function upkeepForm(a, list, x) {
+    const isNew = !x || !x.id; x = x || {};
+    const tb = (n, l, v, extra = '', cls = '') => `<label class="f ${cls}">${l}<input name="${n}" value="${esc(v ?? '')}" ${extra}></label>`;
+    const today = new Date().toISOString().slice(0, 10);
+    const forms = {
+      jobs: ['A job that comes round again', `${tb('name', 'Job', x.name, 'maxlength="80" placeholder="e.g. Service, Flea treatment, Boiler service"', 's2')}
+        ${tb('every', 'Every', x.every, 'inputmode="numeric" placeholder="e.g. 12"')}<label class="f">Days, weeks, months or years<select name="unit">${['day', 'week', 'month', 'year'].map(u => opt(u, u[0].toUpperCase() + u.slice(1) + 's', x.unit || 'month')).join('')}</select></label>
+        ${tb('miles', 'or every … miles (or hours, for a boat)', x.miles, 'inputmode="numeric" placeholder="e.g. 10000"')}
+        ${tb('next', 'Next due', x.next || (isNew ? today : ''), 'type="date"')}${tb('nextMiles', 'Next due at … miles', x.nextMiles, 'inputmode="numeric"')}
+        ${tb('notes', 'Notes', x.notes, 'maxlength="1000" placeholder="e.g. oil 10W-40, 3.5 litres"', 's2')}`],
+      spares: ['A spare or part', `${tb('name', 'Part', x.name, 'maxlength="120" placeholder="e.g. Oil filter, H4 bulb, spare key"', 's2')}${tb('partNo', 'Part number', x.partNo, 'maxlength="80"')}${tb('qty', 'How many', x.qty ?? 1, 'inputmode="numeric"')}${tb('where', 'Kept', x.where, 'maxlength="120" placeholder="e.g. Garage, red box"', 's2')}${tb('notes', 'Notes', x.notes, 'maxlength="500"', 's2')}`],
+      fuel: ['A fill-up', `${tb('date', 'Date', x.date || today, 'type="date"')}${tb('litres', 'Litres', x.litres, 'inputmode="decimal"')}${tb('cost', 'Cost (£)', x.cost, 'inputmode="decimal"')}${tb('mileage', 'Mileage', x.mileage || (a.details || {}).mileage, 'inputmode="numeric"')}
+        <label class="f" style="align-self:end"><span class="switch"><input type="checkbox" name="full" ${x.full === false ? '' : 'checked'}> Filled to the top</span></label>${tb('where', 'Where', x.where, 'maxlength="80"')}`],
+      readings: ['A meter reading', `${tb('date', 'Date', x.date || today, 'type="date"')}${tb('value', `Reading${(a.details || {}).unit ? ' (' + esc(a.details.unit) + ')' : ''}`, x.value, 'inputmode="decimal"')}${tb('note', 'Note', x.note, 'maxlength="200" placeholder="e.g. sent to the supplier"', 's2')}`]
+    };
+    const [title, html] = forms[list];
+    openModal(`<form class="dialog narrow" id="upForm"><div class="dh"><h2>${isNew ? title : 'Change: ' + title.replace(/^An? /, '').toLowerCase()}</h2></div><div class="db">${html}<div class="err s2" id="upErr"></div></div>
+      <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button type="submit" class="btn primary">Save</button></div></form>`);
+    $('#upForm').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(ev.target), v = Object.fromEntries(fd.entries()); if (x.id) v.id = x.id;
+      if (list === 'fuel') v.full = fd.get('full') === 'on';
+      try { await keep.saveUpkeep(a.id, list, v); closeModal(); toast('✓ Saved'); await refresh(); } catch (er) { $('#upErr').textContent = er.message; }
+    };
+  }
+  function jobDoneForm(a, j) {
+    if (!j) return;
+    const today = new Date().toISOString().slice(0, 10), det = a.details || {};
+    openModal(`<form class="dialog narrow" id="jdForm"><div class="dh"><h2>Done: ${esc(j.name)}</h2></div><div class="db">
+      <label class="f">Done on<input type="date" name="date" value="${today}"></label>
+      ${j.miles || det.kind === 'vehicle' || det.kind === 'boat' ? `<label class="f">${det.kind === 'boat' ? 'Engine hours' : 'Mileage'}<input name="mileage" inputmode="numeric" value="${esc(det.mileage || det.engineHours || '')}"></label>` : '<div></div>'}
+      <label class="f">Cost (£)<input name="cost" inputmode="decimal"></label><label class="f">Done by<input name="by" maxlength="120" placeholder="e.g. me, the garage, the vet"></label>
+      <label class="f s2">Notes<input name="notes" maxlength="2000"></label>
+      <p class="faint small s2" style="margin:0">It goes in the ${det.kind === 'pet' ? 'vet and care log' : 'service log'}, and the next one is set ${everyText(j)} from then.</p></div>
+      <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button type="submit" class="btn primary">${icon('check')}Done</button></div></form>`);
+    $('#jdForm').onsubmit = async (ev) => { ev.preventDefault(); const v = Object.fromEntries(new FormData(ev.target).entries()); const r = await run(() => keep.jobDone(a.id, j.id, v)); if (r) { closeModal(); toast(`✓ Done. Next ${r.next ? ukDate(r.next) : ''}${r.next && r.nextMiles ? ' or ' : ''}${r.nextMiles ? 'at ' + r.nextMiles.toLocaleString('en-GB') + ' miles' : ''}`, 4000); await refresh(); } };
+  }
+  /** A letter to the shop about something faulty, under the Consumer Rights Act 2015, worded for how long you've had it. */
+  async function faultyLetter(a) {
+    const d = await run(() => keep.letterDraft('')); if (!d) return;
+    const bought = a.purchaseDate || '', days = bought ? Math.floor((Date.now() - Date.parse(bought)) / 864e5) : null;
+    const what = [a.brand, a.model].filter(Boolean).join(' ');
+    const item = `${a.name}${what && !a.name.toLowerCase().includes(what.toLowerCase()) ? ` (${what})` : ''}${a.serial ? `, serial number ${a.serial}` : ''}`;
+    const price = a.purchasePrice !== null && a.purchasePrice !== undefined ? ` for ${money(a.purchasePrice)}` : '';
+    const open = `${bought ? `On ${ukDate(bought)} I` : 'I'} bought from you: ${item}${price}. It has developed a fault: [say what is wrong and when it started].`;
+    let ask;
+    if (days !== null && days <= 30) ask = `I am within 30 days of taking ownership, so under the Consumer Rights Act 2015 I am exercising my short-term right to reject the goods (sections 20 and 22) because they are not of satisfactory quality (section 9). Please refund the full price within 14 days of agreeing that I am entitled to it (section 20(15)), and tell me how you would like me to return the item.`;
+    else if (days !== null && days <= 183) ask = `Under the Consumer Rights Act 2015 the goods are not of satisfactory quality (section 9). Because the fault has appeared within six months of delivery, it is taken to have been there when the goods were delivered unless you can show otherwise (section 19(14)). I am asking you to repair or replace it, at no cost to me and within a reasonable time (section 23). If a repair or replacement is not possible or does not work, I will be entitled to a price reduction or to reject the goods for a refund (section 24).`;
+    else ask = `Under the Consumer Rights Act 2015 goods must be of satisfactory quality, which includes being durable (section 9). I believe this fault is not what a reasonable person would expect from goods of this kind and price after this length of time. I am asking you to repair or replace it, at no cost to me and within a reasonable time (section 23). If a repair or replacement is not possible or does not work, I will be entitled to a price reduction or to reject the goods (section 24).`;
+    d.letter.toName = a.supplier || '';
+    d.letter.toAddress = (d.addresses || {})[(a.supplier || '').toLowerCase()] || '';
+    d.letter.subject = `Faulty goods: ${a.name}`;
+    d.letter.body = `${open}\n\n${ask}\n\nI enclose a copy of my receipt${a.photos.length ? ' and photos of the fault' : ''}. Please reply within 14 days.`;
+    letterForm(d, null);
+    toast(bought ? `Worded for ${days} day${days === 1 ? '' : 's'} since you bought it. Fill in what's wrong, and check it before sending.` : 'No date bought on the item, so it asks for a repair or replacement. Add the date bought for the right wording.', 6000);
+  }
   function serviceForm(a, s) {
     s = s || { date: new Date().toISOString().slice(0, 10) };
     const inp = (name, label, extra = '', cls = '') => `<label class="f ${cls}">${label}<input name="${name}" value="${esc(s[name] ?? '')}" ${extra}></label>`;
@@ -4417,6 +4568,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'new': itemForm(); break;
         case 'close': closeModal(); break;
         case 'storageDlg': await storageDialog(); break;
+        case 'mboxImport': await mboxDialog(act.dataset.kind || 'data'); break;
         case 'storageOpen': { const o = JSON.parse(act.dataset.o || '{}'); closeModal(); if (o.item) go('item', { itemId: o.item }); else if (o.lib) go('libitem', { libId: o.lib }); else if (o.place !== undefined) { state.place = o.place; go('places'); } break; }
         case 'navBack': navBack(); break;
         case 'openRecent': { const r = recentOpen().slice(0, 6)[Number(act.dataset.i)]; if (r) openRecent(r); break; }
@@ -4433,6 +4585,13 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'cover': await run(() => keep.setCover(a.id, act.dataset.att)); await refresh(); break;
         case 'openDoc': await run(() => keep.openAttachment(a.id, act.dataset.file, act.dataset.name)); break;
         case 'newService': serviceForm(a); break;
+        case 'jobNew': upkeepForm(a, 'jobs', act.dataset.preset ? JSON.parse(act.dataset.preset) : null); break;
+        case 'jobEdit': if (!e.target.closest('button')) upkeepForm(a, 'jobs', (a.jobs || []).find(x => x.id === act.dataset.id)); break;
+        case 'jobDone': e.stopPropagation(); jobDoneForm(a, (a.jobs || []).find(x => x.id === act.dataset.id)); break;
+        case 'upNew': upkeepForm(a, act.dataset.list, null); break;
+        case 'upEdit': if (!e.target.closest('button')) upkeepForm(a, act.dataset.list, (a[act.dataset.list] || []).find(x => x.id === act.dataset.id)); break;
+        case 'upDel': e.stopPropagation(); if (confirm('Delete this?')) { await run(() => keep.deleteUpkeep(a.id, act.dataset.list, act.dataset.id), 'Deleted'); await refresh(); } break;
+        case 'faultyLetter': await faultyLetter(a); break;
         case 'editService': if (!e.target.closest('button')) serviceForm(a, a.service.find(s => s.id === act.dataset.sid)); break;
         case 'rmService': e.stopPropagation(); { await run(() => keep.deleteService(a.id, act.dataset.sid), 'Deleted'); await refresh(); } break;
         case 'binRestore': { const r = await run(() => keep.restoreItem(act.dataset.id)); toast(`✓ ${r.name} restored`); await refresh(); break; }

@@ -744,6 +744,7 @@ function snapshot() {
   data.bin = store.binView();
   delete data.settings.phoneToken;
   data.assets = store.viewAssets();
+  { const U = require('./upkeep'); for (const a of data.assets) { if ((a.fuel || []).length) a.fuelStats = U.fuelStats(a.fuel); if ((a.readings || []).length) a.readingStats = U.readingStats(a.readings); } }
   delete data.docText;
   data.library = store.libraryView();
   data.libBin = store.libraryBinView();
@@ -887,6 +888,35 @@ function registerIpc() {
     const r = await dialog.showOpenDialog(win, { title: entryId ? 'Add files' : kind === 'document' ? 'Add a document (choose all its pages or files)' : 'Add files to Data', properties: ['openFile', 'multiSelections'], filters: libFilters });
     if (r.canceled) return { added: 0, ids: [], errors: [] };
     return addLibraryPaths(kind === 'data' ? 'data' : 'document', r.filePaths.slice(0, 200), entryId ? String(entryId) : '', undefined, { askDuplicates: true });
+  });
+  // ---------- emails from a mailbox file (.mbox): Gmail's download, Thunderbird, Apple Mail ----------
+  let mboxNow = null;
+  h('mbox:pick', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Choose a mailbox file (.mbox)', properties: ['openFile'], filters: [{ name: 'Mailbox', extensions: ['mbox', 'mbx', 'txt'] }, { name: 'All files', extensions: ['*'] }] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const file = r.filePaths[0], mb = require('./mbox');
+    const sc = mb.scan(file);
+    const heads = sc.messages.map((m, i) => Object.assign({ i }, mb.head(file, m, doctext.mime)));
+    mboxNow = { file, messages: sc.messages };
+    return { name: path.basename(file), size: sc.size, heads };
+  });
+  h('mbox:import', async (indexes, kind) => {
+    if (!mboxNow) throw new Error('Choose the mailbox file again.');
+    const mb = require('./mbox'), k = kind === 'document' ? 'document' : 'data';
+    const want = [...new Set((indexes || []).map(Number))].filter(i => mboxNow.messages[i]);
+    const res = { added: 0, ids: [], errors: [], skipped: [] };
+    for (let at = 0; at < want.length; at += 25) { // a few at a time
+      const batch = want.slice(at, at + 25).map(i => {
+        const buf = mb.message(mboxNow.file, mboxNow.messages[i]);
+        let subj = ''; try { subj = doctext.emailInfo(buf).subject; } catch (_) {}
+        return { name: (subj || 'Email').replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 80) + '.eml', buf, fields: k === 'data' ? { folder: 'Emails' } : {} };
+      });
+      const found = store.findLibraryFiles(batch.map(b => b.buf)); // already kept (the same email imported before): skipped
+      const fresh = batch.filter((b, j) => { if (found[j]) { res.skipped.push({ name: b.name, id: found[j].id, title: found[j].title }); return false; } return true; });
+      const r = fresh.length ? await addLibraryBuffers(k, fresh, '', undefined, { each: true }) : { added: 0, ids: [], errors: [], skipped: [] };
+      res.added += r.added; res.ids.push(...r.ids); res.errors.push(...r.errors); res.skipped.push(...r.skipped);
+    }
+    return res;
   });
   h('lib:pickFolder', async (kind) => {
     const r = await dialog.showOpenDialog(win, { title: kind === 'data' ? 'Choose a folder to add to Data' : 'Choose a folder of documents to add', properties: ['openDirectory'] });
@@ -1613,6 +1643,9 @@ function registerIpc() {
   });
 
   h('service:save', (assetId, entry) => store.saveService(assetId, entry));
+  h('upkeep:save', (assetId, list, entry) => { if (!['jobs', 'fuel', 'readings', 'spares'].includes(list)) throw new Error('Unknown list'); const r = store.saveUpkeep(String(assetId), list, entry || {}); notifyChanged(); return r; });
+  h('upkeep:delete', (assetId, list, id) => { if (!['jobs', 'fuel', 'readings', 'spares'].includes(list)) throw new Error('Unknown list'); const r = store.deleteUpkeep(String(assetId), list, String(id)); notifyChanged(); return r; });
+  h('job:done', (assetId, jobId, done) => { const r = store.doneJob(String(assetId), String(jobId), done || {}); notifyChanged(); return r; });
   h('service:delete', (assetId, id) => store.deleteService(assetId, id));
   h('settings:update', (patch) => {
     const safe = { reminderDays: patch.reminderDays, depreciation: patch.depreciation };
