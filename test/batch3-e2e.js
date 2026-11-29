@@ -1,4 +1,5 @@
 'use strict';
+require('./_photos'); // the photos these screens use
 // PC side of batch 3: QR labels PDF and the encrypted inventory file for the phone,
 // driven through the real window. Barcode lookup is checked separately (needs the internet).
 // Run: xvfb-run -a npx electron --no-sandbox test/batch3-e2e.js <outDir>

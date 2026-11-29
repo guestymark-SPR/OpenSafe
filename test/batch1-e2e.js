@@ -1,4 +1,5 @@
 'use strict';
+require('./_photos'); // the photos these screens use
 // Screens for vehicle/boat details, lending, policies, automatic backups and dark mode.
 // Run: xvfb-run -a npx electron --no-sandbox test/batch1-e2e.js <outDir> [dark]
 const fs = require('fs');

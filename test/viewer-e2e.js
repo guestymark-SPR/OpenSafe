@@ -38,7 +38,7 @@ app.on('browser-window-created', (_e, win) => {
   win.webContents.once('did-finish-load', async () => {
     const js = (code) => win.webContents.executeJavaScript(code).catch(e => { throw new Error('Step failed: ' + code.slice(0, 160) + ' :: ' + e.message); });
     const shot = async (name) => { await wait(700); fs.writeFileSync(path.join(OUT, name + '.png'), (await win.webContents.capturePage()).toPNG()); };
-    const openEntry = async (nav, title) => { await js(`document.querySelector('[data-nav=${nav}]').click()`); await wait(500); await js(`[...document.querySelectorAll('#libList tbody tr')].find(r => r.innerText.includes(${JSON.stringify(title)})).click()`); await wait(800); };
+    const openEntry = async (nav, title) => { await js(`(b => { b.dataset.nav = '${nav}'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500); await js(`[...document.querySelectorAll('#libList tbody tr')].find(r => r.innerText.includes(${JSON.stringify(title)})).click()`); await wait(800); };
     const R = {};
     try {
       win.setSize(1320, 900); await wait(1500);

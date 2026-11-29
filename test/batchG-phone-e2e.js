@@ -1,4 +1,5 @@
 'use strict';
+require('./_photos'); // the photos these screens use
 // Batch G (phone): photo dates: add photos and a receipt to an existing item after scanning its label, and a
 // stock check with continuous scanning. The camera and BarcodeDetector are replaced by stand-ins
 // that "see" a queue of label codes. Then the export is imported into a PC store.

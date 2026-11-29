@@ -1,4 +1,5 @@
 'use strict';
+require('./_photos'); // the photos these screens use
 // Batch D through the real window: deleted items bin, report by room, grab list, web page link.
 // Run: xvfb-run -a npx electron --no-sandbox test/batchD-e2e.js <outDir>
 const fs = require('fs');

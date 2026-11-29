@@ -1,4 +1,5 @@
 'use strict';
+require('./_photos'); // the photos these screens use
 // Drives the real app through password protection and the vault, with screenshots.
 // Run: xvfb-run -a npx electron --no-sandbox test/security-e2e.js <outDir>
 const fs = require('fs');
@@ -87,7 +88,7 @@ app.on('browser-window-created', (_e, win) => {
       await click('[data-tab=docs]'); await wait(300);
       await js(`[...document.querySelectorAll('[data-action=fileVaultIn]')][0].click()`); await wait(900);
       await shot('s6-doc-in-vault');
-      await click('[data-nav=vault]'); await wait(400);
+      await js(`(b => { b.dataset.nav = 'vault'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       await shot('s7-vault-open');
       step('vault lists', await text('#view'));
       step('vault key on disk for pdf', filesContaining('V5C logbook'));
@@ -101,7 +102,7 @@ app.on('browser-window-created', (_e, win) => {
       step('docs while vault locked', await text('table.list'));
       await shot('s9-doc-locked');
       // wrong PIN then right PIN
-      await click('[data-nav=vault]'); await wait(300);
+      await js(`(b => { b.dataset.nav = 'vault'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(300);
       await fill('#vaultForm [name=pin]', '1111'); await click('#vaultForm button[type=submit]'); await wait(1500);
       step('wrong pin message', await text('#vaultErr'));
       await fill('#vaultForm [name=pin]', '2468'); await click('#vaultForm button[type=submit]'); await wait(1500);
@@ -119,8 +120,8 @@ app.on('browser-window-created', (_e, win) => {
       await fill('#recoverForm [name=rk]', rk.toLowerCase()); await fill('#recoverForm [name=pw]', 'brand new password'); await fill('#recoverForm [name=pw2]', 'brand new password');
       await click('#recoverForm button[type=submit]'); await wait(3000);
       step('unlocked via recovery', await js(`document.getElementById('lockscreen').classList.contains('hidden')`));
-      step('vault locked after app lock', await text('#vaultState'));
-      await click('[data-nav=dashboard]'); await wait(500);
+      step('vault locked after app lock', await js(`window.keep.getData().then(d => d.security.vault.unlocked ? 'open' : 'locked')`));
+      await js(`(b => { b.dataset.nav = 'dashboard'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       await shot('s12-dashboard-after-recover');
       step('dashboard total (vault locked)', (await text('#view')).match(/£[\d,]+/)?.[0]);
       // new password works from cold

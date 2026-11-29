@@ -1,4 +1,5 @@
 'use strict';
+require('./_photos'); // the photos these screens use
 // Receipt reading and claim pack, driven through the real window.
 // Run: xvfb-run -a npx electron --no-sandbox test/batch2-e2e.js <outDir>
 const fs = require('fs');
@@ -17,7 +18,11 @@ const boxes = [];
 dialog.showMessageBox = async (_w, o) => { boxes.push(o); return { response: 0 }; };
 shell.openPath = async () => '';
 
-(async () => {
+// It reads a real photo of a Screwfix receipt. Without it the test says so and stops, instead of hanging.
+if (!fs.existsSync('/tmp/okshots/receipts/screwfix.jpg')) {
+  fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify({ skipped: 'Needs a photo of a receipt at /tmp/okshots/receipts/screwfix.jpg' }, null, 2));
+  app.whenReady().then(() => app.exit(0));
+} else (async () => {
   const { PDFDocument, StandardFonts } = require('pdf-lib');
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);

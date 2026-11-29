@@ -40,7 +40,16 @@ app.on('browser-window-created', (_e, win) => {
   win.webContents.once('did-finish-load', async () => {
     const js = (code) => win.webContents.executeJavaScript(code).catch(e => { throw new Error('Step failed: ' + code.slice(0, 160) + ' :: ' + e.message); });
     const shot = async (name) => { await wait(600); fs.writeFileSync(path.join(OUT, name + '.png'), (await win.webContents.capturePage()).toPNG()); };
-    const more = async (action) => { await js(`(document.querySelector('.viewer:not(.hidden) .libhead [data-action=moreMenu]') || document.querySelector('#view .head [data-action=moreMenu]')).click()`); await wait(300); await js(`[...document.querySelectorAll('[data-action=${action}]')].find(b => b.offsetParent).click()`); await wait(700); };
+    // open More and choose an item; the page can be redrawn (and the menu closed) when OpenSafe finishes reading a file, so try again
+    const more = async (action) => {
+      for (let t = 0; t < 6; t++) {
+        await js(`(document.querySelector('.viewer:not(.hidden) .libhead [data-action=moreMenu]') || document.querySelector('#view .head [data-action=moreMenu]')).click()`); await wait(300);
+        const ok = await js(`(() => { const b = [...document.querySelectorAll('[data-action=${action}]')].find(x => x.offsetParent); if (!b) return false; b.click(); return true; })()`);
+        if (ok) { await wait(700); return; }
+        await js(`document.body.click()`); await wait(500);
+      }
+      throw new Error('Menu item not found: ' + action);
+    };
     const filesOf = async (id) => { const e = await js(`window.keep.libGet(${JSON.stringify(id)})`); return e.files.map(f => ({ name: f.name, path: path.join(dir, 'attachments', id, f.file) })); };
     const R = {};
     try {

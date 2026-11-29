@@ -28,7 +28,7 @@ if (process.platform === 'win32') app.setAppUserModelId('com.guestymark.opensafe
 // Optional override for testing: OPENSAFE_DATA_DIR
 const DATA_DIR = process.env.OPENSAFE_DATA_DIR || path.join(app.getPath('userData'), 'data');
 // tests: each run also gets its own window storage (sidebar order, last page), so one test can't affect the next
-if (process.env.OPENSAFE_DATA_DIR) app.setPath('userData', path.join(path.dirname(path.resolve(DATA_DIR)), 'window-storage'));
+if (process.env.OPENSAFE_DATA_DIR) app.setPath('userData', path.resolve(DATA_DIR) + '-window'); // next to the data folder, one per data folder
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'keep', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }

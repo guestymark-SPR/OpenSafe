@@ -1,4 +1,5 @@
 'use strict';
+require('./_photos'); // the photos these screens use
 // Batch H through the real window: packing lists and the sale listing.
 // Run: xvfb-run -a npx electron --no-sandbox test/batchH-e2e.js <outDir>
 const fs = require('fs');

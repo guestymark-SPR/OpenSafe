@@ -1,4 +1,5 @@
 'use strict';
+require('./_photos'); // the photos these screens use
 // Phone app: load an inventory file encrypted by the PC, unlock it with Web Crypto,
 // search, open an item, open an item from a QR label link, and check barcodes export.
 // Run: xvfb-run -a npx electron --no-sandbox test/inventory-e2e.js <outDir>
