@@ -18,7 +18,7 @@
   const detName = (kind, k) => (kind === 'boat' ? 'b_' : 'd_') + k;
   const DEFAULT_CATS = ['Vehicles', 'Electronics', 'Computers & Phones', 'Tools', 'Camping & Outdoor', 'Motorbike Gear', 'Marine', 'Furniture', 'Appliances', 'Jewellery & Watches', 'Sports & Hobbies', 'Clothing', 'Other'];
   const DEFAULT_LOCS = ['Home', 'Garage', 'Car', 'Storage', 'Boat'];
-  const FIELDS = ['name', 'category', 'location', 'brand', 'model', 'serial', 'barcode', 'webLink', 'condition', 'purchasePrice', 'currentValue', 'purchaseDate', 'warrantyExpiry', 'supplier', 'notes', 'tags'];
+  const FIELDS = ['name', 'category', 'location', 'brand', 'model', 'serial', 'barcode', 'webLink', 'condition', 'purchasePrice', 'currentValue', 'purchaseDate', 'warrantyExpiry', 'returnUntil', 'supplier', 'notes', 'tags'];
 
   // ---------- IndexedDB ----------
   let dbp = null;
@@ -181,6 +181,12 @@
     const waiting = pending.length + pendU.length + pendD.length + pendS.length + pendC.length + (pendTicks.length ? 1 : 0);
     $('dashSend').textContent = waiting; $('dashSendSub').textContent = waiting ? (pendU.length || pendD.length || pendS.length || pendTicks.length || pendC.length ? $('pendingCount').textContent : 'Tap to send them') : 'Nothing waiting';
     $('sendBadge').textContent = waiting; $('sendBadge').classList.toggle('hidden', !waiting);
+    { // not sent for a while: say so on Home, so nothing is lost if the phone is lost or reset
+      const ages = [...pending.map(x => x.createdAt), ...pendU.map(x => x.at), ...pendD.map(x => x.createdAt), ...pendS.map(x => x.createdAt), ...pendC.map(x => x.createdAt)].filter(Boolean).sort();
+      const days = ages.length ? Math.floor((Date.now() - Date.parse(ages[0])) / 864e5) : 0;
+      $('sendNag').classList.toggle('hidden', !(waiting && days >= 2));
+      if (waiting && days >= 2) $('sendNagText').textContent = `${waiting} thing${waiting === 1 ? ' has' : 's have'} been waiting ${days} days to go to your PC. They're only on this phone until you send them.`;
+    }
     kvGet('inventory').then(f => { $('dashInv').textContent = inv ? `${inv.count} items` : f ? 'Locked' : '—'; $('dashInvSub').textContent = inv ? `Copied ${new Date(inv.exportedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : f ? 'Enter the passphrase to open it' : 'Load it from your PC'; }).catch(() => {});
     $('onPhoneHead').classList.toggle('hidden', !(items.length || updates.length || docs.length || spends.length || calls.length));
     $('empty').classList.toggle('hidden', items.length > 0 || updates.length > 0 || docs.length > 0 || spends.length > 0 || calls.length > 0);
@@ -512,9 +518,21 @@
     $('docsChip').classList.toggle('hidden', !(inv.docs && inv.docs.length));
     $('contactsChip').classList.toggle('hidden', !(inv.contacts && inv.contacts.length));
     $('docsChip').innerHTML = `${window.icon ? icon('letter') : ''}Documents${inv.docs && inv.docs.length ? ` (${inv.docs.length})` : ''}`;
-    const list = inv.items.filter(a => (!grabOnly || a.grab) && (!q || [a.name, a.brand, a.model, a.serial, a.category, a.location, a.barcode, (a.details || {}).reg, (a.tags || []).join(' ')].join(' ').toLowerCase().includes(q)));
-    if (grabOnly) list.sort((x, y) => (x.location || '~').localeCompare(y.location || '~') || x.name.localeCompare(y.name));
-    $('invMeta').textContent = `${inv.count} items · copied from the PC on ${new Date(inv.exportedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    // the category and place choices, from what's in the file
+    const fillSel = (sel, label, vals) => { const cur = sel.value; const want = [''].concat(vals); if (sel.options.length !== want.length || [...sel.options].some((o, i) => o.value !== want[i])) { sel.innerHTML = want.map(v => `<option value="${esc(v)}">${esc(v || label)}</option>`).join(''); } sel.value = want.includes(cur) ? cur : ''; };
+    fillSel($('invCat'), 'All types', [...new Set(inv.items.map(a => a.category).filter(Boolean))].sort());
+    fillSel($('invPlace'), 'Everywhere', [...new Set(inv.items.map(a => (a.location || '').split(' / ')[0]).filter(Boolean))].sort());
+    const cat = $('invCat').value, place = $('invPlace').value, sortBy = $('invSort').value || 'name';
+    const valueOf = (a) => Number(a.currentValue ?? a.purchasePrice ?? 0) || 0;
+    const list = inv.items.filter(a => (!grabOnly || a.grab) && (!cat || a.category === cat) && (!place || (a.location || '') === place || (a.location || '').startsWith(place + ' / '))
+      && (!q || [a.name, a.brand, a.model, a.serial, a.category, a.location, a.barcode, (a.details || {}).reg, (a.tags || []).join(' ')].join(' ').toLowerCase().includes(q)));
+    const byName = (x, y) => x.name.localeCompare(y.name, 'en-GB');
+    if (grabOnly || sortBy === 'place') list.sort((x, y) => (x.location || '~').localeCompare(y.location || '~') || byName(x, y));
+    else if (sortBy === 'value') list.sort((x, y) => valueOf(y) - valueOf(x) || byName(x, y));
+    else if (sortBy === 'cat') list.sort((x, y) => (x.category || '~').localeCompare(y.category || '~') || byName(x, y));
+    else list.sort(byName);
+    const worth = list.reduce((t, a) => t + valueOf(a), 0);
+    $('invMeta').textContent = `${list.length === inv.items.length ? `${inv.count} items` : `${list.length} of ${inv.count} items`} · worth ${gbp(worth.toFixed(2))} · copied from the PC on ${new Date(inv.exportedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`;
     shownIds = list.map(a => a.id);
     $('invOpen').classList.toggle('selmode', selMode);
     $('selChip').classList.toggle('on', selMode);
@@ -536,7 +554,7 @@
     const d = a.details || {};
     const ukd = (s) => s ? new Date(s + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
     const rows = [['Category', a.category], ['Location', a.location], ['Status', a.status !== 'Owned' ? a.status : ''], ['Brand', a.brand], ['Model', a.model], ['Serial number', a.serial], ['Barcode', a.barcode],
-      ['Bought on', ukd(a.purchaseDate)], ['Bought from', a.supplier], ['Price paid', gbp(a.purchasePrice ?? '')], ['Value now', gbp(a.currentValue ?? '')], ['Warranty until', ukd(a.warrantyExpiry)],
+      ['Bought on', ukd(a.purchaseDate)], ['Bought from', a.supplier], ['Price paid', gbp(a.purchasePrice ?? '')], ['Value now', gbp(a.currentValue ?? '')], ['Warranty until', ukd(a.warrantyExpiry)], ['Can take it back until', a.returnUntil && a.returnUntil >= todayLocal() ? ukd(a.returnUntil) : ''],
       ['Owner', a.owner], ['Belongs to', a.status === 'Borrowed' ? a.borrowedFrom : ''], ['Give back by', a.status === 'Borrowed' ? ukd(a.returnBy) : ''], ['Insurer', a.insurer], ['Policy number', a.policyNumber], ['Lent to', a.lentTo], ['Their contact', a.lentContact], ['Due back', ukd(a.dueBack)],
       ['Registration', d.reg], ['VIN / frame no.', d.vin], ['Mileage', d.mileage], ['MOT due', ukd(d.motDue)], ['Road tax due', ukd(d.taxDue)], ['Hull ID', d.hin], ['Engine hours', d.engineHours], ['Mooring', d.mooring]]
       .filter(([, v]) => v);
@@ -554,6 +572,7 @@
       ${d.kind ? `<button class="btn primary" data-act="itemAction" data-kind="service" data-id="${a.id}"><span data-icon="wrench"></span>Log a service</button>` : ''}
       <button class="btn ${d.kind ? '' : 'primary'}" data-act="itemActions" data-id="${a.id}">Move, lend or report a problem…</button>
       ${GONE.includes(currentState(a.id).status) ? '' : `<button class="btn" data-act="sell" data-id="${a.id}"><span data-icon="sell"></span>Sell it</button>`}
+      <div class="row2"><button class="btn" data-act="shareItem" data-id="${a.id}"><span data-icon="upload"></span>Share</button><button class="btn" data-act="stolen" data-id="${a.id}">🚨 It's been stolen</button></div>
       ${!pics && a.photos ? '<p class="muted small">For bigger photos, tick <b>Include bigger photos</b> when you save the inventory on the PC.</p>' : ''}
       <button class="btn" data-act="closeSheet">Close</button></div>`);
     if (isWide() && tab === 'inv') {
@@ -625,6 +644,91 @@
     if (files.length && navigator.canShare && navigator.canShare({ files })) data.files = files;
     try { await navigator.share(data); }
     catch (ex) { if (ex && ex.name !== 'AbortError') { await copyText(text, 'Advert'); } }
+  }
+
+  // ---------- share an item; a stolen report for the police and insurer ----------
+  async function shareItem(id, stolen) {
+    const a0 = inv && inv.items.find(x => x.id === id); if (!a0) return;
+    const a = Object.assign({}, a0, editsFor(id)); // with what's been changed on this phone
+    const d = Object.assign({}, a.details || {}, a.mileage ? { mileage: a.mileage } : {}), ukd = (s) => s ? new Date(s + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '';
+    const lines = [
+      stolen ? `STOLEN: ${a.name}` : a.name,
+      [a.brand, a.model].filter(Boolean).join(' ') && `Make and model: ${[a.brand, a.model].filter(Boolean).join(' ')}`,
+      a.category && `Type: ${a.category}`,
+      a.serial && `Serial number: ${a.serial}`,
+      d.reg && `Registration: ${d.reg}`, d.vin && `VIN / frame number: ${d.vin}`, d.engineNo && `Engine number: ${d.engineNo}`, d.colour && `Colour: ${d.colour}`,
+      d.hin && `Hull ID: ${d.hin}`, d.microchip && `Microchip: ${d.microchip}`,
+      a.barcode && `Barcode: ${a.barcode}`,
+      a.purchaseDate && `Bought: ${ukd(a.purchaseDate)}${a.supplier ? ' from ' + a.supplier : ''}${a.purchasePrice ? ' for ' + gbp(a.purchasePrice) : ''}`,
+      (a.currentValue ?? a.purchasePrice) && `Value: ${gbp(a.currentValue ?? a.purchasePrice)}`,
+      stolen && a.insurer && `Insurer: ${a.insurer}${a.policyNumber ? ', policy ' + a.policyNumber : ''}`,
+      stolen && a.location && `Kept at: ${a.location}`,
+      a.notes && (stolen ? `Distinguishing features and notes: ${a.notes.split('\n').filter(l => !/\(phone\):/.test(l)).join(' ').slice(0, 600)}` : '')
+    ].filter(Boolean);
+    const text = lines.join('\n') + (stolen ? `\n\nPhotos attached: ${a.pics && a.pics.length ? a.pics.length : a.thumb ? 1 : 0}. From my OpenSafe inventory, ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.` : '');
+    let files = [];
+    try { const srcs = a.pics && a.pics.length ? a.pics : a.thumb ? [a.thumb] : []; files = srcs.slice(0, 10).map((src, i) => dataUrlFile(src, `${a.name.replace(/[^\w-]+/g, '-').slice(0, 40)}-${i + 1}.jpg`)); } catch (_) { files = []; }
+    const data = { title: lines[0], text };
+    if (files.length && navigator.canShare && navigator.canShare({ files })) data.files = files;
+    if (!navigator.share) { await copyText(text, stolen ? 'Stolen report' : 'Details'); return; }
+    try { await navigator.share(data); } catch (ex) { if (ex && ex.name !== 'AbortError') await copyText(text, stolen ? 'Stolen report' : 'Details'); }
+  }
+  function stolenSheet(id) {
+    const a = inv && inv.items.find(x => x.id === id); if (!a) return;
+    const st = currentState(id);
+    sheet(`<h2>🚨 Stolen: ${esc(a.name)}</h2>
+      <ol class="steps"><li><b>Report it to the police.</b> Call <b>999</b> if it's happening now or someone is in danger; otherwise <b>101</b> or your police force's website. Ask for a crime reference number: your insurer will want it.</li>
+        <li><b>Send them the details.</b> <b>Share the report</b> below puts the make, model, serial number, registration or VIN, value and photos into a message or email.</li>
+        <li><b>Tell your insurer</b>${a.insurer ? ` (${esc(a.insurer)}${a.policyNumber ? ', policy ' + esc(a.policyNumber) : ''})` : ''}, with the crime reference number. On the PC, <b>More → Insurance claim pack</b> makes one PDF with the photos and receipts.</li></ol>
+      <button class="btn primary" data-act="shareStolen" data-id="${id}"><span data-icon="upload"></span>Share the report</button>
+      ${GONE.includes(st.status) ? '' : `<button class="btn" data-act="itemAction" data-kind="lost" data-id="${id}">Mark it lost or stolen (sent to the PC)</button>`}
+      <button class="btn" data-act="closeSheet">Close</button>`);
+  }
+
+  // ---------- wish list: things you'd like to buy (on this phone only) ----------
+  const wishAll = async () => (await kvGet('wish').catch(() => null)) || [];
+  async function showWish() {
+    const list = await wishAll();
+    sheet(`<h2>Wish list</h2><p class="muted lede">Things you'd like to buy. Kept on this phone only. <b>Bought it</b> turns one into a new item.</p>
+      <form id="wishForm" autocomplete="off"><div class="row2"><label>What<input name="name" maxlength="200" required></label><label>About (£)<input name="price" inputmode="decimal" placeholder="0.00"></label></div>
+        <label>Where, or a link (optional)<input name="where" maxlength="300" placeholder="e.g. Halfords, or https://…"></label><button class="btn primary" type="submit">Add</button></form>
+      ${list.length ? `<div class="list">${list.map(w => `<div class="item"><div class="t"><div class="n">${esc(w.name)}${w.price ? ' · ' + esc(gbp(w.price)) : ''}</div><div class="m">${/^https?:\/\//i.test(w.where) ? `<a href="${esc(w.where)}" target="_blank" rel="noopener noreferrer">${esc(w.where.replace(/^https?:\/\/(www\.)?/, '').slice(0, 50))}</a>` : esc(w.where || '')}</div></div>
+        <button class="btn small" data-act="wishBought" data-id="${w.id}">Bought it</button><button class="btn small" data-act="wishDel" data-id="${w.id}" aria-label="Remove">✕</button></div>`).join('')}</div>
+        <p class="muted small">Total: ${gbp(list.reduce((t, w) => t + (Number(w.price) || 0), 0).toFixed(2))}</p>` : '<p class="muted">Nothing yet.</p>'}
+      <button class="btn" data-act="closeSheet">Close</button>`);
+  }
+
+  // ---------- where I parked (on this phone only) ----------
+  async function showParked() {
+    const p = await kvGet('parked').catch(() => null);
+    const ago = p ? Math.round((Date.now() - Date.parse(p.at)) / 60000) : 0;
+    const left = p && p.until ? Math.round((Date.parse(p.until) - Date.now()) / 60000) : null;
+    sheet(`<h2>Where I parked</h2>
+      ${p ? `<div class="card parkcard">
+          <p class="pk"><b>${esc(p.note || 'Parked')}</b></p>
+          <p class="muted small pk">${ago < 60 ? ago + ' minutes' : Math.floor(ago / 60) + ' h ' + (ago % 60) + ' min'} ago${p.acc ? ` · located to about ${p.acc} m` : ''}</p>
+          ${left !== null ? `<p class="pk ${left < 15 ? 'error' : ''}">${left > 0 ? `Ticket ends in ${left < 60 ? left + ' minutes' : Math.floor(left / 60) + ' h ' + (left % 60) + ' min'}` : 'The ticket has run out'}</p>` : ''}
+          ${p.photo ? `<img src="${p.photo}" alt="Where you parked" class="parkimg">` : ''}
+          ${p.lat ? `<a class="btn primary" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}&travelmode=walking" target="_blank" rel="noopener noreferrer">Walk back to it (Google Maps)</a>` : '<p class="muted small">No location was saved: your phone didn\'t give one.</p>'}
+        </div><button class="btn" data-act="parkClear">I've got back: clear it</button>`
+        : `<p class="muted lede">Saves where you are now, on this phone only. Needs location turned on for this site.</p>
+          <form id="parkForm" autocomplete="off"><label>Note (optional)<input name="note" maxlength="200" placeholder="e.g. Level 3, bay 42, near the lifts"></label>
+            <label>Ticket ends at (optional)<input name="until" type="time"></label>
+            <label class="btn">📷 Add a photo (optional)<input type="file" accept="image/*" capture="environment" name="photo" hidden></label>
+            <button class="btn primary" type="submit"><span data-icon="pin"></span>Save where I am</button></form>`}
+      <button class="btn" data-act="closeSheet">Close</button>`);
+  }
+  async function parkSave(f) {
+    const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Finding where you are…';
+    const pos = await new Promise(res => { if (!navigator.geolocation) return res(null); navigator.geolocation.getCurrentPosition(p => res(p), () => res(null), { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }); });
+    let photo = '';
+    const file = f.elements.photo.files && f.elements.photo.files[0];
+    if (file) { try { const b = await shrink(file, 1000); photo = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); } catch (_) {} }
+    let until = '';
+    if (f.elements.until.value) { const [h, m] = f.elements.until.value.split(':').map(Number), t = new Date(); t.setHours(h, m, 0, 0); if (t < new Date()) t.setDate(t.getDate() + 1); until = t.toISOString(); }
+    await kvSet('parked', { at: new Date().toISOString(), lat: pos ? pos.coords.latitude.toFixed(6) : '', lng: pos ? pos.coords.longitude.toFixed(6) : '', acc: pos ? Math.round(pos.coords.accuracy) : 0, note: f.elements.note.value.trim(), until, photo });
+    toast(pos ? '✓ Saved where you parked' : 'Saved, but without a location: your phone didn\'t give one (is location allowed for this site?)', 4000);
+    showParked();
   }
 
   // ---------- tick several items, then move them in one go ----------
@@ -701,6 +805,7 @@
     btn.disabled = false; btn.textContent = 'Open';
   };
   $('invQ').oninput = () => renderInv();
+  for (const id of ['invSort', 'invCat', 'invPlace']) $(id).onchange = () => renderInv();
 
   function openFromHash() {
     const pm = location.hash.match(/place=([^&]+)/);
@@ -713,6 +818,7 @@
 
   // ---------- changes from scanning an item's QR label ----------
   const ACTIONS = [
+    ['edit', '✏️ Edit details', 'Name, make, serial number, prices and dates'],
     ['move', '📦 Move it', 'Change where it\'s kept'],
     ['lend', '🤝 Lend it', 'Who has it, and when it\'s due back'],
     ['returned', '↩️ It\'s back', 'Returned after lending'],
@@ -755,6 +861,8 @@
     if (l) return { name: l.name, location: l.location, details: l.details || {}, known: true };
     return { name: 'Item ' + id.slice(0, 8), known: false };
   }
+  // Details changed on this phone with Edit details (all of them, sent or not, newest last)
+  function editsFor(id) { const out = {}; for (const u of updates.filter(x => x.itemId === id && x.kind === 'edit').sort((a, b) => a.at.localeCompare(b.at))) Object.assign(out, u.changes); return out; }
   // The PC copy, with any changes waiting on this phone applied on top.
   function currentState(id) {
     const st = Object.assign({}, itemInfo(id));
@@ -802,6 +910,17 @@
       repaired: note(),
       sold: `<div class="row2">${f('soldDate', 'Sold on', `type="date" value="${today}"`)}${f('soldPrice', 'Price (£)', 'inputmode="decimal" placeholder="0.00"')}</div>` + f('soldTo', 'Sold to (optional)', 'maxlength="200"') + note(),
       lost: note('What happened? (optional)'),
+      edit: (() => {
+        const a = Object.assign({}, (inv && inv.items.find(x => x.id === id)) || {}, editsFor(id)), d = st.details || {};
+        const g = (k, l, at = '') => f(k, l, `value="${esc(a[k] ?? '')}" ${at}`);
+        return g('name', 'Name', 'maxlength="200"') + `<div class="row2">${g('brand', 'Make', 'maxlength="200"')}${g('model', 'Model', 'maxlength="200"')}</div>`
+          + `<div class="row2">${g('category', 'Category', 'list="cats" maxlength="200"')}${g('serial', 'Serial number', 'maxlength="200"')}</div>`
+          + `<div class="row2">${g('purchasePrice', 'Price paid (£)', 'inputmode="decimal"')}${g('currentValue', 'Value now (£)', 'inputmode="decimal"')}</div>`
+          + `<div class="row2">${g('purchaseDate', 'Bought on', 'type="date"')}${g('supplier', 'Bought from', 'maxlength="200"')}</div>`
+          + `<div class="row2">${g('warrantyExpiry', 'Warranty until', 'type="date"')}${g('returnUntil', 'Can take it back until', 'type="date"')}</div>`
+          + (d.kind === 'vehicle' || d.kind === 'boat' ? f('mileage', d.kind === 'boat' ? 'Engine hours' : 'Mileage', `inputmode="numeric" value="${esc(a.mileage ?? (d.kind === 'boat' ? d.engineHours : d.mileage) ?? '')}"`) : '')
+          + '<p class="muted small">Only what you change is sent. If the item is changed on the PC after this, the PC keeps its version.</p>';
+      })(),
       disposed: note(),
       note: note('Note'),
       photos: `<div class="row2"><label class="btn primary">📷 Take photo<input type="file" accept="image/*" capture="environment" data-attach="photo" hidden></label><label class="btn">🖼️ From gallery<input type="file" accept="image/*" multiple data-attach="photo" hidden></label></div><div id="attList"></div>` + note(),
@@ -857,6 +976,22 @@
         summary = `Sold${c.soldTo ? ' to ' + c.soldTo : ''}${p ? ' for ' + gbp(p) : ''}`; break;
       }
       case 'lost': c.status = 'Lost / Stolen'; summary = 'Lost or stolen'; break;
+      case 'edit': {
+        const was = Object.assign({}, (inv && inv.items.find(x => x.id === id)) || {}, editsFor(id)), d = st.details || {};
+        const names = { name: 'name', brand: 'make', model: 'model', category: 'category', serial: 'serial number', purchasePrice: 'price paid', currentValue: 'value', purchaseDate: 'date bought', supplier: 'shop', warrantyExpiry: 'warranty', returnUntil: 'return date', mileage: d.kind === 'boat' ? 'engine hours' : 'mileage' };
+        if (!v('name')) return fail('Give it a name.');
+        for (const k of Object.keys(names)) {
+          if (!form.elements[k]) continue;
+          const now = v(k), before = String(k === 'mileage' ? (was.mileage ?? (d.kind === 'boat' ? d.engineHours : d.mileage) ?? '') : (was[k] ?? ''));
+          if (now === before) continue;
+          if (/Price|Value/.test(k) && now && !Number.isFinite(Number(now.replace(/[£,\s]/g, '')))) return fail('Enter prices as numbers, like 250 or 249.99.');
+          c[k] = /Price|Value/.test(k) ? (now.replace(/[£,\s]/g, '') || null) : now;
+        }
+        if (!Object.keys(c).length) return fail('Nothing has changed.');
+        summary = 'Changed ' + Object.keys(c).map(k => names[k]).join(', ');
+        if (c.name) summary += ` (now "${c.name}")`;
+        break;
+      }
       case 'disposed': c.status = 'Disposed'; summary = 'Got rid of it'; break;
       case 'note':
         if (!note) return fail('Write the note.');
@@ -898,6 +1033,8 @@
     if (e.target.id === 'selMoveForm') { e.preventDefault(); selMoveSave(e.target); }
     if (e.target.id === 'callForm') { e.preventDefault(); callSave(); }
     if (e.target.id === 'sellForm') e.preventDefault();
+    if (e.target.id === 'wishForm') { e.preventDefault(); const f = e.target, n = f.elements.name.value.trim(); if (!n) return; const p = f.elements.price.value.trim().replace(/[£,\s]/g, ''); const list = await wishAll(); list.push({ id: uid(), name: n, price: p && Number.isFinite(Number(p)) ? p : '', where: f.elements.where.value.trim(), addedAt: new Date().toISOString() }); await kvSet('wish', list); showWish(); }
+    if (e.target.id === 'parkForm') { e.preventDefault(); parkSave(e.target); }
     if (e.target.id === 'stockForm') { e.preventDefault(); stock = { loc: e.target.loc.value, found: new Set(), unknown: new Set() }; runStockScan(); }
     if (e.target.id === 'quickUnlock') {
       e.preventDefault();
@@ -2072,6 +2209,14 @@
       case 'sell': sellSheet(a.dataset.id); break;
       case 'sellCopy': { const f = $('sellForm'); if (f) copyText(a.dataset.what === 'title' ? f.elements.title.value.trim() : sellText(f), a.dataset.what === 'title' ? 'Title' : 'Description'); break; }
       case 'sellShare': sellShare(); break;
+      case 'shareItem': shareItem(a.dataset.id, false); break;
+      case 'stolen': stolenSheet(a.dataset.id); break;
+      case 'shareStolen': shareItem(a.dataset.id, true); break;
+      case 'wish': showWish(); break;
+      case 'wishDel': await kvSet('wish', (await wishAll()).filter(w => w.id !== a.dataset.id)); showWish(); break;
+      case 'wishBought': { const list = await wishAll(), w = list.find(x => x.id === a.dataset.id); if (!w) break; await kvSet('wish', list.filter(x => x.id !== w.id)); closeSheet(); showForm(null); const f = $('form'); f.elements.name.value = w.name; if (w.price) f.elements.purchasePrice.value = w.price; if (w.where && !/^https?:/i.test(w.where)) f.elements.supplier.value = w.where; else if (w.where) f.elements.webLink.value = w.where; f.elements.purchaseDate.value = todayLocal(); toast('Taken off the wish list. Add a photo and save it.', 3500); break; }
+      case 'parked': showParked(); break;
+      case 'parkClear': if (confirm('Clear where you parked?')) { await kvSet('parked', null); showParked(); } break;
       case 'selMode': setSelMode(!selMode); break;
       case 'selAll': for (const id of shownIds) chosen.add(id); renderInv(); break;
       case 'selMove': selMoveSheet(); break;

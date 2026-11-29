@@ -26,8 +26,8 @@ const DOC_TYPES = ['Receipt', 'Warranty', 'Manual', 'Insurance', 'Video', 'Other
 
 const STRING_FIELDS = ['name', 'category', 'location', 'brand', 'model', 'serial', 'supplier',
   'condition', 'status', 'insurer', 'policyNumber', 'notes', 'purchaseDate', 'warrantyExpiry',
-  'barcode', 'webLink', 'foreignCurrency', 'fxDate', 'policyId', 'partOf', 'owner', 'borrowedFrom', 'borrowedContact', 'returnBy', 'lentTo', 'lentContact', 'lentDate', 'dueBack', 'soldDate', 'soldTo'];
-const DATE_FIELDS = new Set(['purchaseDate', 'warrantyExpiry', 'lentDate', 'dueBack', 'soldDate', 'fxDate', 'returnBy']);
+  'barcode', 'webLink', 'foreignCurrency', 'fxDate', 'policyId', 'partOf', 'owner', 'borrowedFrom', 'borrowedContact', 'returnBy', 'lentTo', 'lentContact', 'lentDate', 'dueBack', 'soldDate', 'soldTo', 'returnUntil'];
+const DATE_FIELDS = new Set(['purchaseDate', 'warrantyExpiry', 'lentDate', 'dueBack', 'soldDate', 'fxDate', 'returnBy', 'returnUntil']);
 const MONEY_FIELDS = ['purchasePrice', 'currentValue', 'insuredValue', 'soldPrice', 'foreignPrice'];
 // Extra details for vehicles (car, van, motorbike) and boats
 const DETAIL_KINDS = ['', 'vehicle', 'boat', 'pet', 'meter'];
@@ -1387,6 +1387,15 @@ class Store {
     return n;
   }
   /** Entries marked for the phone (vault ones only when asked and the vault is open). */
+  /** Items' manuals (PDFs and pictures with the type Manual), as documents for the phone, so they can be read offline. */
+  phoneManuals(includeVault) {
+    const out = [];
+    for (const a of (includeVault && this.vault ? this.allAssets() : this.data.assets)) {
+      if (GONE.includes(a.status)) continue;
+      for (const r of a.documents || []) if (r.type === 'Manual' && !(r.vault && !this.vault)) out.push({ id: 'man-' + r.id, ownerId: a.id, kind: 'document', title: `${a.name}: ${String(r.name || 'manual').replace(/\.[^.]+$/, '')}`, docType: 'Manual', from: a.brand || '', docDate: '', ref: a.model || '', folder: 'Manuals', notes: '', tags: [], assetIds: [a.id], files: [{ name: r.name || r.file, file: r.file }], text: {} });
+    }
+    return out;
+  }
   phoneLibraryEntries(includeVault) {
     const { normal, vault } = this._libLists();
     return [...normal, ...(includeVault && vault ? vault : [])].filter(e => e.onPhone);
@@ -1977,6 +1986,11 @@ class Store {
         for (const f of ['lentDate', 'dueBack', 'soldDate']) if (typeof c[f] === 'string') asset[f] = cleanDate(c[f]);
         if (c.soldPrice !== undefined) asset.soldPrice = cleanMoney(c.soldPrice);
         if (typeof c.status === 'string' && STATUSES.includes(c.status)) asset.status = c.status;
+        // details changed on the phone (Edit details): only the ones sent, and only when the PC hasn't changed the item since
+        for (const f of ['name', 'category', 'brand', 'model', 'serial', 'barcode', 'supplier', 'owner']) if (typeof c[f] === 'string' && (f !== 'name' || c[f].trim())) asset[f] = cleanString(c[f], 200);
+        for (const f of ['purchaseDate', 'warrantyExpiry', 'returnUntil']) if (typeof c[f] === 'string') asset[f] = cleanDate(c[f]);
+        for (const f of ['purchasePrice', 'currentValue']) if (c[f] !== undefined) asset[f] = cleanMoney(c[f]);
+        if (c.mileage !== undefined && asset.details && (asset.details.kind === 'vehicle' || asset.details.kind === 'boat')) { const k = asset.details.kind === 'boat' ? 'engineHours' : 'mileage'; asset.details = cleanDetails(Object.assign({}, asset.details, { [k]: cleanString(c.mileage, 20) })); }
       }
       const seen = new Set([...asset.photos, ...asset.documents].map(x => x.captureId).filter(Boolean));
       for (const [kind, f] of files) {
@@ -2141,6 +2155,10 @@ class Store {
       if (a.status === 'Borrowed' && a.returnBy) {
         const n = diff(a.returnBy);
         if (n <= days) out.push({ assetId: a.id, assetName: a.name, kind: 'Give back' + (a.borrowedFrom ? ` to ${a.borrowedFrom}` : ''), date: a.returnBy, daysLeft: n, source: 'item' });
+      }
+      if (a.returnUntil) { // the last day the shop takes it back (a change of mind, or online within 14 days)
+        const n = diff(a.returnUntil);
+        if (n <= Math.min(days, 14) && n >= -1) out.push({ assetId: a.id, assetName: a.name, kind: 'Last day to return it' + (a.supplier ? ` to ${a.supplier}` : ''), date: a.returnUntil, daysLeft: n, source: 'item' });
       }
       if (a.warrantyExpiry) {
         const n = diff(a.warrantyExpiry);

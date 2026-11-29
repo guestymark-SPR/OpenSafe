@@ -1752,7 +1752,7 @@ function registerIpc() {
   });
 
   // ---- phone: read-only inventory, QR labels, barcode lookup ----
-  h('export:phoneView', async (passphrase, includeVault, bigPhotos) => {
+  h('export:phoneView', async (passphrase, includeVault, bigPhotos, manuals) => {
     const makeThumb = (buf) => {
       const img = nativeImage.createFromBuffer(buf);
       if (img.isEmpty()) return null;
@@ -1769,7 +1769,7 @@ function registerIpc() {
       return 'data:image/jpeg;base64,' + big.toJPEG(70).toString('base64');
     } : null;
     const withVault = !!includeVault && store.vaultUnlocked();
-    const marked = store.phoneLibraryEntries(withVault);
+    const marked = store.phoneLibraryEntries(withVault).concat(manuals ? store.phoneManuals(withVault) : []);
     const pd = marked.length ? await phoneview.buildDocs(store, marked, {
       pdfPages: async (buf, max) => {
         const key = 'phone-' + crypto.randomBytes(6).toString('hex');

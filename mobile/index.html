@@ -37,6 +37,7 @@
       <button class="tile2 k3" data-goto="send"><span class="tl"><span data-icon="upload"></span>To send to PC</span><b id="dashSend">0</b><span class="tf" id="dashSendSub">Nothing waiting</span></button>
       <button class="tile2 k2" data-goto="inv"><span class="tl"><span data-icon="box"></span>Inventory</span><b id="dashInv">—</b><span class="tf" id="dashInvSub">Load it from your PC</span></button>
     </div>
+    <div id="sendNag" class="card nag hidden"><span data-icon="upload"></span><span id="sendNagText"></span><button class="btn primary small" data-goto="send">Send</button></div>
     <div id="coming" class="hidden"><div class="sectionh">Coming up</div><div class="card comingcard" id="comingList"></div></div>
     <div class="sectionh">Quick</div>
     <div class="quick">
@@ -44,6 +45,8 @@
       <button class="k5" data-act="docScan"><span class="qi" data-icon="letter"></span>Scan a letter</button>
       <button class="k7" data-act="spend"><span class="qi" data-icon="pound"></span>Spending receipt</button>
       <button class="k4" data-act="new"><span class="qi" data-icon="camera"></span>Photo an item</button>
+      <button class="k2" data-act="parked"><span class="qi" data-icon="pin"></span>Where I parked</button>
+      <button class="k3" data-act="wish"><span class="qi" data-icon="tag"></span>Wish list</button>
     </div>
   </section>
 
@@ -93,6 +96,7 @@
     <div id="invOpen" class="hidden">
       <div class="invbar"><input type="search" id="invQ" placeholder="Search your things…"><button class="btn" data-act="scanLabel"><span data-icon="qr"></span>Scan</button></div>
       <div class="chips"><button class="chip" id="grabChip" data-act="grabFilter"><span data-icon="fire"></span>Grab list</button><button class="chip hidden" id="tripsChip" data-act="trips"><span data-icon="bag"></span>Packing lists</button><button class="chip hidden" id="docsChip" data-act="docs">📄 Documents</button><button class="chip hidden" id="contactsChip" data-act="contacts"><span data-icon="users"></span>Contacts</button><button class="chip" id="selChip" data-act="selMode"><span data-icon="check"></span>Select</button></div>
+      <div class="invsort"><select id="invSort" aria-label="Sort"><option value="name">Sort: A–Z</option><option value="value">Sort: value</option><option value="place">Sort: place</option><option value="cat">Sort: type</option></select><select id="invCat" aria-label="Category"><option value="">All types</option></select><select id="invPlace" aria-label="Place"><option value="">Everywhere</option></select></div>
       <div class="muted small" id="invMeta"></div>
       <div class="invpanes"><div id="invList" class="list"></div><aside id="invPane" class="invpane card hidden" aria-label="Item details"></aside></div>
       <div id="selBar" class="selbar hidden"><span id="selCount">0 chosen</span><button class="btn" data-act="selAll">All shown</button><button class="btn primary" data-act="selMove"><span data-icon="pin"></span>Move to…</button><button class="btn" data-act="selMode">Cancel</button></div>
@@ -177,6 +181,7 @@
         <label>Warranty until<input name="warrantyExpiry" type="date"></label>
       </div>
       <label>Bought from<input name="supplier" maxlength="200"></label>
+      <label>Can take it back until (optional)<input name="returnUntil" type="date"><span class="muted small">Most things bought online can be cancelled within 14 days of delivery. You get a reminder on the PC.</span></label>
     </section>
     <section class="card">
       <h2>Receipts</h2>

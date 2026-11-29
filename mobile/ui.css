@@ -189,3 +189,19 @@ main{padding:8px 14px calc(var(--navh) + 40px + env(safe-area-inset-bottom))}
 .callnudge .btn{width:auto;margin:0;min-height:40px;padding:0 14px}
 .callnudge.hidden{display:none}
 @media (min-width:840px){.callnudge{left:auto;right:24px;width:440px}}
+
+/* 2.43: sort and filter the inventory; a send reminder; stolen steps */
+.invsort{display:flex;gap:6px;margin:6px 0 4px;flex-wrap:wrap}
+.invsort select{flex:1;min-width:0;font-size:14px;padding:6px 8px;border-radius:10px}
+.nag{display:flex;align-items:center;gap:10px;padding:10px 12px;margin:10px 0;background:#fff4df;border:1px solid #f0c674;color:#6b4a00}
+.nag > span:nth-child(2){flex:1;font-size:14px}
+.nag .btn{width:auto;margin:0}
+.steps{padding-left:20px;margin:4px 0 12px}
+.steps li{margin:0 0 8px;line-height:1.4}
+.parkcard{padding:12px}
+.parkcard .pk{margin:0 0 8px}
+.parkimg{width:100%;border-radius:10px;margin-bottom:8px}
+.parkcard{padding:12px}
+.parkcard .pk{margin:0 0 8px}
+.parkimg{width:100%;border-radius:10px;margin-bottom:8px}
+.lede{margin-top:-6px}

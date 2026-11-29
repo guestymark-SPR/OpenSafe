@@ -59,7 +59,7 @@ function buildView(store, { includeVault = false, makeThumb, makePhoto = null, d
       supplier: a.supplier, currentValue: a.currentValue, warrantyExpiry: a.warrantyExpiry,
       insurer: pol ? pol.insurer : a.insurer, policyNumber: pol ? pol.policyNumber : a.policyNumber, insuredValue: a.insuredValue,
       lentTo: a.lentTo, lentContact: a.lentContact, dueBack: a.dueBack, details: a.details, tags: a.tags, notes: a.notes,
-      grab: !!a.grab, owner: a.owner, borrowedFrom: a.borrowedFrom, returnBy: a.returnBy, photos: a.photos.length, documents: a.documents.length, inVault: store.isVaultAsset(a), thumb, pics, listing
+      grab: !!a.grab, owner: a.owner, borrowedFrom: a.borrowedFrom, returnBy: a.returnBy, returnUntil: a.returnUntil, photos: a.photos.length, documents: a.documents.length, inVault: store.isVaultAsset(a), thumb, pics, listing
     };
   });
   const ids = new Set(items.map(i => i.id));
@@ -111,7 +111,7 @@ async function buildDocs(store, entries, tools, limits = LIMITS) {
       const room = Math.min(limits.pagesPerDoc - d.pages.length, limits.pages - total);
       if (room <= 0) { d.missing.push(`${f.name} (too many pages for the phone copy)`); continue; }
       try {
-        const buf = store.readAttachment(e.id, f.file), ext = extOf(f.name);
+        const buf = store.readAttachment(e.ownerId || e.id, f.file), ext = extOf(f.name); // an item's manual is kept with the item
         let pics = [];
         if (ext === '.pdf') pics = await tools.pdfPages(buf, room);
         else {

@@ -31,7 +31,7 @@ contextBridge.exposeInMainWorld('keep', {
   setCover: (assetId, attId) => call('attach:cover', assetId, attId),
   openAttachment: (assetId, file, name) => call('attach:open', assetId, file, name),
   claimPack: (ids, info) => call('export:claim', ids, info),
-  phoneView: (pass, includeVault, bigPhotos) => call('export:phoneView', pass, includeVault, bigPhotos),
+  phoneView: (pass, includeVault, bigPhotos, manuals) => call('export:phoneView', pass, includeVault, bigPhotos, manuals),
   labels: (ids, opts) => call('export:labels', ids, opts),
   barcodeLookup: (code) => call('barcode:lookup', code),
   readLabel: (assetId, file) => call('ocr:label', assetId, file),
