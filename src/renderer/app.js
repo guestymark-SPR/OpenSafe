@@ -96,7 +96,7 @@
     document.body.classList.toggle('anim', m === 'on' || (m === 'system' && !reduce));
   }
   // ---------- pick up where you left off: the page, and each list's sort and filters (saved on this PC) ----------
-  const RESUMABLE = ['dashboard', 'reminders', 'items', 'item', 'docs', 'files', 'places', 'trips', 'budget', 'policies', 'reports', 'phone', 'data', 'help', 'settings'];
+  const RESUMABLE = ['dashboard', 'reminders', 'items', 'item', 'docs', 'cases', 'files', 'places', 'trips', 'budget', 'policies', 'reports', 'phone', 'data', 'help', 'settings'];
   function resumePage() {
     const p = lsGet('lastPage', null);
     if (p && p.f && typeof p.f === 'object') state.f = Object.assign({}, state.f, p.f);
@@ -711,13 +711,23 @@
     if (e.expectBy) return `<span class="pill ${st.overdue ? 'bad' : 'warn'}">${icon('bell')}${st.overdue ? 'No reply since' : 'Reply due'} ${ukDate(e.expectBy)}</span>`;
     return '';
   }
+  /** Paperwork → Cases: every case on its own page, with New case at the top. */
+  function viewCases() {
+    const cs = state.snap.data.libCases || [];
+    return `<div class="head"><h1>Cases</h1><span class="sub">${cs.length ? `${cs.length} case${cs.length === 1 ? '' : 's'}` : 'None yet'}</span><span class="spacer"></span>
+      <button class="btn" data-action="libAsk" title="Find what your letters and notes say about something">${icon('search')}Ask your paperwork…</button>
+      <button class="btn" data-action="libCallNew">${icon('phone')}Log a phone call…</button>
+      <button class="btn primary" data-action="libCaseNew" id="casesNewBtn">${icon('plus')}New case…</button></div>
+      ${cs.length ? '' : `<p class="lead">A case keeps everything about one matter together: a complaint, a claim, a dispute, a benefit application. Start one now and say what you want from it; letters, calls and files can be added to it later (open a document and choose its case, or drag it onto the case in Folders).</p>`}
+      ${casesHtml()}`;
+  }
   function casesHtml() {
     const cs = state.snap.data.libCases || [];
     return `<div class="casegrid"><div class="card casecard casenew" data-action="libCaseNew" tabindex="0">${icon('plus')}<b>New case…</b><span class="meta">Start a case before any letters arrive, and say what you want from it</span></div>${cs.map(c => `<div class="card casecard" data-action="libCaseOpen" data-case="${esc(c.name)}" tabindex="0">
       <div class="ch"><b>${esc(c.name)}</b><span class="pill">${c.count} ${c.count === 1 ? 'entry' : 'entries'}</span></div>${c.aim ? `<div class="meta">Aim: ${esc(c.aim.length > 90 ? c.aim.slice(0, 89) + '…' : c.aim)}</div>` : ''}
       <div class="meta">${esc(c.froms.slice(0, 3).join(', '))}${c.froms.length > 3 ? '…' : ''}</div>
       ${c.refs.length ? `<div class="meta">Ref ${esc(c.refs.slice(0, 2).join(', '))}${c.refs.length > 2 ? '…' : ''}</div>` : ''}
-      <div class="meta">${c.first ? ukDate(c.first) : ''}${c.last && c.last !== c.first ? ' – ' + ukDate(c.last) : ''}</div>
+      <div class="meta">${c.first ? ukDate(c.first) : ''}${c.last && c.last !== c.first ? (c.first ? ' – ' : '') + ukDate(c.last) : ''}</div>
       ${c.overdue ? `<span class="pill bad">${icon('bell')}${c.overdue} waiting past the date</span>` : c.waiting ? `<span class="pill warn">${icon('bell')}${c.waiting} waiting for a reply</span>` : ''}</div>`).join('')}</div>`;
   }
   /** Write (or change) a letter: laid out on A4, saved as PDF and Word in Documents, marked as sent by you. */
@@ -1802,7 +1812,7 @@
     const c = (state.snap.data.libCases || []).find(x => x.name.toLowerCase() === name.toLowerCase());
     const ids = JSON.stringify(list.map(e => e.id));
     let lastYear = '';
-    return `<div class="head"><a href="#" data-nav="docs" class="back">${icon('back')}Documents</a><h1>${esc(name)}</h1><span class="sub">${(n => `${n} letter${n === 1 ? '' : 's'}`)(list.filter(x => !x.call).length)}${list.some(x => x.call) ? ` · ${list.filter(x => x.call).length} call${list.filter(x => x.call).length === 1 ? '' : 's'}` : ''}${c && c.refs.length ? ' · Ref ' + esc(c.refs.join(', ')) : ''}</span><span class="spacer"></span>
+    return `<div class="head"><a href="#" data-nav="cases" class="back">${icon('back')}Cases</a><h1>${esc(name)}</h1><span class="sub">${(n => `${n} letter${n === 1 ? '' : 's'}`)(list.filter(x => !x.call).length)}${list.some(x => x.call) ? ` · ${list.filter(x => x.call).length} call${list.filter(x => x.call).length === 1 ? '' : 's'}` : ''}${c && c.refs.length ? ' · Ref ' + esc(c.refs.join(', ')) : ''}</span><span class="spacer"></span>
         <button class="btn" data-action="libBundle" data-ids="${esc(ids)}">${icon('printer')}Bundle PDF of the case…</button>
         <button class="btn" data-action="libAsk" data-case="${esc(name)}">${icon('search')}Ask about this case…</button>
         <button class="btn" data-action="libCasePdf">${icon('printer')}Summary & chronology PDF…</button>
@@ -2142,7 +2152,7 @@
       case 'libTxReceipt': if (libEntry(act.dataset.id)) openLibEntry(act.dataset.id); else toast('That receipt is no longer in Data.'); return true;
       case 'libCaseNew': caseForm(''); return true;
       case 'libCaseEdit': caseForm(state.caseName); return true;
-      case 'libCaseDelete': if (confirm(`Delete the case "${state.caseName}"? Its letters, calls and files stay in Documents and Data, just not in a case.`)) { const ok = await run(() => keep.caseDelete(state.caseName), 'Case deleted'); if (ok !== undefined) { state.libMode = 'cases'; await refresh(); go('docs'); } } return true;
+      case 'libCaseDelete': if (confirm(`Delete the case "${state.caseName}"? Its letters, calls and files stay in Documents and Data, just not in a case.`)) { const ok = await run(() => keep.caseDelete(state.caseName), 'Case deleted'); if (ok !== undefined) { await refresh(); go('cases'); } } return true;
       case 'libCasePdf': await run(() => keep.casePdf(state.caseName)); return true;
       case 'libAsk': askDialog(act.dataset.case || ''); return true;
       case 'libCaseRename': {
@@ -2405,6 +2415,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.38.0', 'New case, and easier to get about', ['<b>Paperwork → Cases</b> is its own page now, with a big <b>New case…</b> button. New case is also in <b>+ New</b> at the bottom of the sidebar, on Home and in Ctrl+K.', 'The pages of the section you\'re in are listed under it in the sidebar, so any page is one click away. (Settings → Look & layout → Sections and pages turns this off.)', '<b>Back and forward</b>: the arrows at the top of the sidebar, Alt+← and Alt+→, or your mouse\'s side buttons.', '<b>Ctrl+1 to Ctrl+5</b> open Home, Things, Paperwork, Money and Tools.', 'Home has quick buttons for what you do most, and <b>Recently opened</b> items, documents and cases. They\'re in Ctrl+K too.', '<b>+ New → Phone call…</b> logs a call from anywhere.']],
     ['2.37.0', 'Case summaries, chronologies and Ask your paperwork', ['<b>New case…</b> in Documents: start a case before any letters arrive, and say what you want from it.', 'Each case now opens with a <b>Summary</b>: who, references, how long it\'s been going, how long they take to reply, their missed deadlines and late replies, your own deadlines, and what\'s next. All worked out from what\'s recorded: nothing guessed.', '<b>Chronology</b>: the case as a table with a flag on every row (replied late, no reply and how overdue, promise broken). <b>Summary &amp; chronology PDF…</b> saves it, and case bundles can put it after the contents page with document numbers.', '<b>Ask your paperwork…</b>: type a question and it quotes the passages in your letters, call notes and highlights that answer it, with where each came from. Offline, and it never writes an answer of its own.']],
     ['2.36.0', 'Phone calls, proof of posting and Contacts', ['<b>Log a phone call</b> (Documents, a case\'s More menu, or a contact): who you spoke to, their call reference, what was said and what they promised, with a reminder for the promise. Calls show on case timelines, in statements and in bundles. On the phone: <b>Scan → Log a call</b>, or tap a contact\'s number and Capture offers to log the call when you come back.', '<b>How it was sent</b> on letters you send: Signed For, Special Delivery, email and so on, the tracking number, posted and delivered dates and who signed. Reply reminders count from the day it was delivered, and statements and bundles include it.', '<b>Paperwork → Contacts</b>: the organisations you deal with, with phone numbers, email and address read from their letters, and your reference with them. Writing to a contact fills in their address and reference. Contacts go to the phone too.']],
     ['2.35.0', 'Sort into folders, and dates read from letters', ['<b>Paperwork → Folders → Sort into folders…</b> reads what\'s in your documents and files (on this PC) and suggests a folder for each one that isn\'t in a folder: your own folders first (a folder called "Harley" gets things that mention Harley), then senders you\'ve filed before, then everyday topics such as Tax, Benefits, Child maintenance, Bank &amp; money, Vehicles, Health and Travel. Check and change them, then move the ticked ones.', 'Tick <b>Sort new documents and files automatically</b> to file new things once they\'ve been read, when it\'s sure. Anything it files says so, with <b>Undo</b>. Things already in a folder are never moved. <b>A folder for each year</b> puts them in Tax / 2026 and so on.', 'Timelines, lists and bundles now go by the <b>date written on</b> a letter or file, read from its words, when you haven\'t entered one, marked <b>(read from it)</b>. The date it was added is only used when there\'s no date on it.']],
@@ -2788,6 +2799,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     items: ['Items', 'Everything you own that\'s worth recording. Add photos, receipts, serial numbers and where it is. Tick several to change or move them together; drag one onto a place to move it.'],
     item: ['An item', 'Everything about one thing you own: details, photos, documents and its service log. The value history shows how its value has changed.'],
     docs: ['Documents', 'Letters and paperwork: drag files in, or add a whole folder. OpenSafe reads the words in them so you can search, and you can group them into cases, reply to letters and set deadlines.'],
+    cases: ['Cases', 'Each case gathers the letters, phone calls and files about one matter (a complaint, a claim, a dispute) so you can see it in order. New case starts one, even before any letters arrive. Open a case for its summary, chronology, bundle PDF and Ask about this case.'],
     files: ['Data', 'Any other files you want to keep safely: spreadsheets, emails, photos, downloads. Organise them into folders. Drag the arrow on a row to copy a file back out.'],
     places: ['Places', 'Your things by where they are, like folders in Outlook: the list on the left opens and closes (click the arrow), and clicking a place shows the places inside it as folders, then the items kept right there. Drag items onto a place to move them. New place adds a room, cupboard, shelf or box inside the one you\'re in.'],
     folders: ['Folders', 'Documents, cases and Data as folders, like Outlook: open and close them on the left, click a folder to see the folders inside it and what\'s in it. Drag documents onto a folder (or a case) to move them. New folder makes one, even before anything is in it.'],
@@ -2839,10 +2851,11 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const d = state.snap.data, list = [];
     const page = (k, l, words) => list.push({ label: 'Go to ' + l, words, run: () => go(k), icon: 'chevron' });
     page('dashboard', 'Home', 'start summary'); page('reminders', 'Reminders', 'due warranty'); page('items', 'Items', 'things inventory'); page('docs', 'Documents', 'letters paperwork'); page('folders', 'Folders', 'paperwork documents data cases tree');
-    page('files', 'Data', 'files folders'); page('places', 'Places', 'rooms locations'); page('trips', 'Packing lists', 'trip'); page('budget', 'Bills & budget', 'money bank spending');
+    page('cases', 'Cases', 'case complaint claim matter dispute'); page('files', 'Data', 'files folders'); page('places', 'Places', 'rooms locations'); page('trips', 'Packing lists', 'trip'); page('budget', 'Bills & budget', 'money bank spending');
     page('policies', 'Insurance', 'policy cover'); page('vault', 'Vault', 'private pin'); page('reports', 'Reports & printing', 'print pdf claim'); page('phone', 'Phone app', 'capture');
     page('data', 'Import & backup', 'backup restore'); page('settings', 'Settings', 'options password'); page('help', 'Help and what\'s new', 'news');
     const act = (label, words, fn, ic = 'plus') => list.push({ label, words, run: fn, icon: ic });
+    recentOpen().slice(0, 8).forEach(r => list.push({ label: r.label, sub: 'Opened lately', words: 'recent last opened', run: () => openRecent(r), icon: r.icon }));
     act('Add an item', 'new item', () => itemForm());
     act('Add a document from files', 'new document upload', () => { go('docs'); fire('libAdd', { kind: 'document' }); });
     act('Add a folder of documents', 'folder import', () => { go('docs'); fire('libAddFolder', { kind: 'document' }); });
@@ -2900,6 +2913,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   }
   const SHORTCUTS = [['Ctrl+K', 'Go to or do anything'], ['Ctrl+N', 'Add an item'], ['Ctrl+F', 'Search your items'], ['Ctrl+I', 'Import a bank statement'], ['Ctrl+Z', 'Undo the last change'],
     ['Ctrl+S', 'Save the open form'], ['Ctrl + or −', 'Bigger or smaller text'], ['Ctrl+0', 'Normal text size'], ['Esc', 'Close a form, menu or preview'], ['?', 'This list'],
+    ['Alt+← or Alt+→', 'Back or forward (the mouse\'s side buttons too)'], ['Ctrl+1 to Ctrl+5', 'Home, Things, Paperwork, Money, Tools'],
     ['Alt+↑ or Alt+↓', 'Move the sidebar section you\'re on up or down']];
   function shortcutsHelp() {
     openModal(`<div class="dialog narrow"><div class="dh"><h2>Keyboard shortcuts</h2></div><div class="db"><table class="list s3"><tbody>${SHORTCUTS.map(([k, t]) => `<tr><td class="nowrap"><span class="kbd">${esc(k)}</span></td><td>${esc(t)}</td></tr>`).join('')}</tbody></table>
@@ -2926,7 +2940,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   const HUBS = [
     { id: 'home', label: 'Home', icon: 'home', c: 1, pages: [['dashboard', 'Overview', 'home', 1], ['reminders', 'Reminders', 'bell', 7]] },
     { id: 'things', label: 'Things', icon: 'box', c: 2, pages: [['places', 'Places', 'pin', 6], ['items', 'All items', 'box', 2], ['trips', 'Packing lists', 'bag', 4]] },
-    { id: 'paperwork', label: 'Paperwork', icon: 'letter', c: 5, pages: [['folders', 'Folders', 'folder', 5], ['docs', 'Documents', 'letter', 7], ['files', 'Data', 'sheet', 8], ['contacts', 'Contacts', 'users', 4], ['policies', 'Insurance', 'shield', 1], ['vault', 'Vault', 'lock', 5]] },
+    { id: 'paperwork', label: 'Paperwork', icon: 'letter', c: 5, pages: [['folders', 'Folders', 'folder', 5], ['docs', 'Documents', 'letter', 7], ['cases', 'Cases', 'clipboard', 3], ['files', 'Data', 'sheet', 8], ['contacts', 'Contacts', 'users', 4], ['policies', 'Insurance', 'shield', 1], ['vault', 'Vault', 'lock', 5]] },
     { id: 'money', label: 'Money', icon: 'pound', c: 3, pages: [['budget:overview', 'This month', 'pound', 1], ['budget:tx', 'Transactions', 'sheet', 3], ['budget:regular', 'Bills & income', 'calendar', 2], ['budget:calendar', 'Coming up', 'bell', 4], ['budget:goals', 'Savings goals', 'check', 5], ['budget:save', 'Ways to save', 'pound', 6], ['budget:plan', 'Plan', 'chart', 7, 'adv'], ['budget:worth', 'Net worth', 'chart', 8, 'adv']] },
     { id: 'tools', label: 'Tools', icon: 'printer', c: 8, pages: [['reports', 'Reports & printing', 'printer', 8], ['phone', 'Phone app', 'phone', 2], ['data', 'Import & backup', 'database', 6], ['help', 'Help & what\'s new', 'help', 3]] }
   ];
@@ -2934,7 +2948,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   function pageOf(view) {
     if (view === 'item' || view === 'bin') return 'items';
     if (view === 'libitem') return libKindPage((libEntry(state.libId) || {}).kind);
-    if (view === 'case') return 'docs';
+    if (view === 'case') return 'cases';
     if (view === 'budget') return 'budget:' + (state.btab || 'overview');
     return view;
   }
@@ -2958,12 +2972,71 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     return `<div class="hubbar"><div class="hubname">${icon(h.icon)}${esc(h.label)}</div><div class="tabs hubtabs" role="navigation" aria-label="${esc(h.label)} pages">${hubPages(h).map(([p, l, ic, c]) => `<button type="button" style="--tab:var(--c${c});--tab-soft:var(--c${c}s)" ${p.startsWith('budget:') ? `data-action="bTab" data-t="${p.slice(7)}"` : `data-nav="${p}"`} class="${p === cur ? 'on' : ''}" ${p === cur ? 'aria-current="page"' : ''}>${icon(ic)}${esc(l)}${extra(p)}</button>`).join('')}</div></div>`;
   }
 
+  // ---------- getting about: back and forward, recently opened, the pages under each section ----------
+  // Where you are: enough to come back to the same page.
+  const here = () => ({ view: state.view, itemId: state.itemId || null, libId: state.libId || null, caseName: state.caseName || null, btab: state.btab || null, tripId: state.tripId || null });
+  const sameHere = (a, b) => !!a && !!b && a.view === b.view && (a.view === 'item' ? a.itemId === b.itemId : a.view === 'libitem' ? a.libId === b.libId : a.view === 'case' ? a.caseName === b.caseName : a.view === 'budget' ? a.btab === b.btab : true);
+  const hist = { back: [], fwd: [], cur: null, moving: false };
+  function trackHere() {
+    const h = here();
+    if (sameHere(h, hist.cur)) { hist.cur = h; return; }
+    if (hist.cur && !hist.moving) { hist.back.push(hist.cur); if (hist.back.length > 60) hist.back.shift(); hist.fwd = []; }
+    hist.cur = h; hist.moving = false;
+    // recently opened: things, documents and cases
+    let rec = null;
+    if (h.view === 'item' && h.itemId) { const a = asset(h.itemId); if (a) rec = { k: 'i:' + a.id, view: 'item', id: a.id, label: a.name, icon: 'box' }; }
+    else if (h.view === 'libitem' && h.libId) { const e = libEntry(h.libId); if (e) rec = { k: 'l:' + e.id, view: 'libitem', id: e.id, label: e.title, icon: e.kind === 'document' ? (e.call ? 'phone' : 'letter') : 'sheet' }; }
+    else if (h.view === 'case' && h.caseName) rec = { k: 'c:' + h.caseName.toLowerCase(), view: 'case', id: h.caseName, label: h.caseName, icon: 'clipboard' };
+    if (rec) { const R = (lsGet('recentOpen', []) || []).filter(x => x && x.k !== rec.k); R.unshift(rec); lsSet('recentOpen', R.slice(0, 12)); }
+  }
+  function goHere(h) {
+    hist.moving = true;
+    if (h.view === 'budget') state.btab = h.btab || 'overview';
+    go(h.view, { itemId: h.itemId, libId: h.libId, caseName: h.caseName, tripId: h.tripId || state.tripId });
+    if (h.view === 'libitem' && !libEntry(h.libId)) go('dashboard');
+  }
+  function navBack() { while (hist.back.length) { const h = hist.back.pop(); if (!okHere(h)) continue; hist.fwd.push(hist.cur); goHere(h); return true; } toast('Nothing to go back to', 1200); return false; }
+  function navFwd() { while (hist.fwd.length) { const h = hist.fwd.pop(); if (!okHere(h)) continue; hist.back.push(hist.cur); goHere(h); return true; } return false; }
+  /** Is a remembered page still there (the item or document may have been deleted)? */
+  function okHere(h) {
+    if (!h) return false;
+    if (h.view === 'item') return !!asset(h.itemId);
+    if (h.view === 'libitem') return !!libEntry(h.libId);
+    if (h.view === 'case') return (state.snap.data.libCases || []).some(c => c.name.toLowerCase() === (h.caseName || '').toLowerCase());
+    return true;
+  }
+  /** Recently opened, still there. */
+  function recentOpen() {
+    return (lsGet('recentOpen', []) || []).filter(r => r && (r.view === 'item' ? !!asset(r.id) : r.view === 'libitem' ? !!libEntry(r.id) : r.view === 'case' ? (state.snap.data.libCases || []).some(c => c.name.toLowerCase() === String(r.id).toLowerCase()) : false))
+      .map(r => Object.assign({}, r, { label: r.view === 'item' ? asset(r.id).name : r.view === 'libitem' ? libEntry(r.id).title : r.label }));
+  }
+  function openRecent(r) { if (r.view === 'item') go('item', { itemId: r.id }); else if (r.view === 'libitem') go('libitem', { libId: r.id }); else go('case', { caseName: r.id }); }
+  function navButtons() {
+    const b = $('#navBack'), f = $('#navFwd');
+    if (b) b.disabled = !hist.back.some(okHere);
+    if (f) f.disabled = !hist.fwd.some(okHere);
+  }
+  /** The pages of the section you're in, listed under it in the sidebar: one click to any of them. */
+  function placeSubnav() {
+    $$('#nav .subnav').forEach(x => x.remove());
+    if (lsGet('subnav', true) === false || document.body.classList.contains('navdragging')) return;
+    const hub = hubOf(state.view), btn = hub && $(`#nav > button[data-hub="${hub.id}"]`);
+    if (!btn || btn.classList.contains('navhidden')) return;
+    const cur = pageOf(state.view), pages = hubPages(hub);
+    if (pages.length < 2) return;
+    const rem = state.snap.reminders.filter(r => r.daysLeft <= 7).length;
+    const div = document.createElement('div'); div.className = 'subnav'; div.setAttribute('role', 'group'); div.setAttribute('aria-label', hub.label + ' pages');
+    div.innerHTML = pages.map(([p, l, ic]) => `<button type="button" class="subbtn${p === cur ? ' on' : ''}" ${p === cur ? 'aria-current="page"' : ''} ${p.startsWith('budget:') ? `data-action="bTab" data-t="${p.slice(7)}"` : `data-nav="${p}"`}>${icon(ic)}<span>${esc(l)}</span>${p === 'reminders' && rem ? `<b class="badge">${rem}</b>` : ''}</button>`).join('');
+    btn.after(div);
+  }
+
   // ---------- render ----------
   function render() {
     if (!state.snap) return;
     if (state.view === 'budget') { const ok = hubPages(HUBS.find(h => h.id === 'money')).map(p => p[0].slice(7)); if (!ok.includes(state.btab || 'overview')) state.btab = ok[0] || 'overview'; }
-    rememberPage();
+    rememberPage(); trackHere();
     const cur = pageOf(state.view), hub = hubOf(state.view);
+    placeSubnav(); navButtons();
     $$('.side [data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === cur));
     $$('.side [data-hub]').forEach(b => b.classList.toggle('on', !!hub && b.dataset.hub === hub.id));
     if (hub) { const L = lsGet('hubLast', {}) || {}; if (L[hub.id] !== cur) { L[hub.id] = cur; lsSet('hubLast', L); } }
@@ -2974,7 +3047,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const pageKey = [state.view, state.itemId, state.libId, state.view === 'budget' ? state.btab : '', state.view === 'item' ? state.tab : ''].join('|');
     if (pageKey !== state.lastPageKey) { state.lastPageKey = pageKey; v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
     else v.classList.remove('enter');
-    const views = { dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, folders: viewFolders, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, budget: viewBudget, contacts: viewContacts };
+    const views = { dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, folders: viewFolders, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, cases: viewCases, budget: viewBudget, contacts: viewContacts };
     v.innerHTML = (hub ? hubBar(hub, cur) : '') + (views[state.view] || viewDashboard)();
     const h1 = $('.head h1', v);
     if (h1 && PAGE_HELP[state.view]) h1.insertAdjacentHTML('beforeend', `<button type="button" class="helpq" data-action="pageHelp" title="What's this page for?" aria-label="What's this page for?">?</button>`);
@@ -2995,10 +3068,18 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (state.view === 'settings' && !state.bg) keep.bgGet().then(b => { state.bg = b; if (state.view === 'settings' && $('#bgOn')) { $('#bgOn').checked = b.enabled; $('#weeklyOn').checked = b.weekly !== false; } }).catch(() => {});
     if (state.view === 'settings' && $('#simpleOn')) $('#simpleOn').onchange = (ev) => setSimple(ev.target.checked);
     if (state.view === 'settings' && $('#resumeOn')) $('#resumeOn').onchange = (ev) => { lsSet('resume', ev.target.checked); toast(ev.target.checked ? '✓ OpenSafe will open where you left off' : 'OpenSafe will open on Home', 2500); };
+    if (state.view === 'settings' && $('#subnavOn')) $('#subnavOn').onchange = (ev) => { lsSet('subnav', ev.target.checked); placeSubnav(); };
     if (state.view === 'settings') $$('[data-navshow]').forEach(c => { c.onchange = () => setNavHidden(c.dataset.navshow, !c.checked); });
     if (state.view === 'settings' && $('#weeklyOn')) $('#weeklyOn').onchange = async (ev) => { const on = ev.target.checked; await run(() => keep.summarySet(on), on ? '✓ Monday summary on' : 'Monday summary off'); if (state.bg) state.bg.weekly = on; };
   }
 
+  /** Home: the things you do most, one click each, and what you had open lately. */
+  function quickHtml() {
+    const q = [['new', 'box', 'Add an item', ''], ['libAdd', 'letter', 'Add a document', 'data-kind="document"'], ['libCaseNew', 'clipboard', 'New case', ''], ['libCallNew', 'phone', 'Log a phone call', ''], ['bImportGo', 'upload', 'Import a bank statement', ''], ['libAsk', 'search', 'Ask your paperwork', '']];
+    const R = recentOpen().slice(0, 6);
+    return `<div class="quickbar" role="group" aria-label="Quick actions">${q.map(([a, ic, l, x]) => `<button type="button" class="btn quick" data-action="${a}" ${x}>${icon(ic)}${l}</button>`).join('')}</div>
+      ${R.length ? `<div class="recentbar"><span class="meta">Recently opened</span>${R.map((r, i) => `<button type="button" class="chipbtn" data-action="openRecent" data-i="${i}" title="${esc(r.label)}">${icon(r.icon)}<span>${esc(r.label.length > 34 ? r.label.slice(0, 33) + '…' : r.label)}</span></button>`).join('')}</div>` : ''}`;
+  }
   function viewDashboard() {
     const s = state.snap.summary;
     const assets = state.snap.data.assets;
@@ -3046,6 +3127,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const hr = new Date().getHours(), hello = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
     return `<div class="head"><h1>${hello}</h1><span class="sub">${esc(new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))}</span></div>
     ${newsBanner()}
+    ${quickHtml()}
     ${gettingStartedHtml()}
     <div class="areas">${tiles}</div>
     <div class="dash2">
@@ -4282,6 +4364,9 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       switch (act.dataset.action) {
         case 'new': itemForm(); break;
         case 'close': closeModal(); break;
+        case 'navBack': navBack(); break;
+        case 'openRecent': { const r = recentOpen().slice(0, 6)[Number(act.dataset.i)]; if (r) openRecent(r); break; }
+        case 'navFwd': navFwd(); break;
         case 'gsHide': lsSet('gsHidden', true); render(); toast('Getting started hidden. Ctrl+K can still take you anywhere.', 3500); break;
         case 'pageHelp': pageHelp(state.view); break;
         case 'shortcuts': shortcutsHelp(); break;
@@ -4403,6 +4488,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'sTab': state.stab = act.dataset.t; { const sc = 0; render(); $('#view').scrollTop = sc; } break;
         case 'bMonth': state.bm = shiftMonth(state.bm || nowKey(), Number(act.dataset.n)); state.bPick = new Set(); render(); break;
         case 'bImport': await bankImportForm(); break;
+        case 'bImportGo': go('budget'); await bankImportForm(); break;
         case 'bCats': budgetCatsForm(); break;
         case 'bRules': budgetRulesForm(); break;
         case 'bImports': budgetImportsForm(); break;
@@ -4630,12 +4716,20 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       const form = $('#modal form'); if (form) { e.preventDefault(); if (form.requestSubmit) form.requestSubmit(); else form.dispatchEvent(new Event('submit', { cancelable: true })); }
       return;
     }
+    if (e.altKey && !e.ctrlKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !typing && noModal && state.snap && !state.snap.locked && !vstate.id) { e.preventDefault(); if (e.key === 'ArrowLeft') navBack(); else navFwd(); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && /^[1-5]$/.test(e.key) && noModal && state.snap && !state.snap.locked) { e.preventDefault(); const h = HUBS[Number(e.key) - 1]; if (h) openHub(h.id); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i' && noModal && state.snap && !state.snap.locked) { e.preventDefault(); go('budget'); fire('bImport'); return; }
     if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.closest && e.target.closest('#nav > button')) { e.preventDefault(); navKeyMove(e.target.closest('#nav > button'), e.key === 'ArrowUp' ? -1 : 1); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n' && $('#modal').classList.contains('hidden')) { e.preventDefault(); itemForm(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); if (state.view !== 'items') go('items'); setTimeout(() => $('#q') && $('#q').focus(), 0); }
   });
 
+  // the mouse's side buttons: back and forward
+  window.addEventListener('mouseup', (e) => {
+    if (e.button !== 3 && e.button !== 4) return;
+    if (!state.snap || state.snap.locked || !$('#modal').classList.contains('hidden') || vstate.id) return;
+    e.preventDefault(); if (e.button === 3) navBack(); else navFwd();
+  });
   window.addEventListener('resize', () => { if (vstate.model && (vstate.model.kind === 'pdf' || vstate.model.kind === 'image')) libViewLayout(); });
   // Documents and Data changed in the background (for example words read from a new file).
   let libTimer = null;
@@ -4683,11 +4777,12 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   $$('[data-icon]').forEach(el => { el.outerHTML = icon(el.dataset.icon); });
   // ---------- the sidebar: your own order (hold and drag), and sections you hide ----------
   // Saved on this PC. Keys are the buttons' data-nav and the headings' data-navh.
+  const navKids = () => [...$('#nav').children].filter(c => !c.classList.contains('subnav'));
   const navKey = (el) => el.dataset.hub ? 'u:' + el.dataset.hub : el.dataset.nav ? 'n:' + el.dataset.nav : 'h:' + el.dataset.navh;
-  const STANDARD_NAV = [...$('#nav').children].map(navKey);
+  const STANDARD_NAV = navKids().map(navKey);
   function applyNavLayout() {
     const nav = $('#nav'), L = lsGet('navLayout', null);
-    const els = Object.fromEntries([...nav.children].map(el => [navKey(el), el]));
+    const els = Object.fromEntries(navKids().map(el => [navKey(el), el]));
     if (L && Array.isArray(L.order)) {
       const seen = new Set();
       for (const k of L.order.concat(STANDARD_NAV)) if (els[k] && !seen.has(k)) { seen.add(k); nav.appendChild(els[k]); }
@@ -4697,16 +4792,17 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     // a heading with nothing showing under it is hidden too
     let head = null, any = false;
     const settle = () => { if (head) head.classList.toggle('navempty', !any); };
-    for (const el of nav.children) { if (el.dataset.navh) { settle(); head = el; any = false; } else if (!el.classList.contains('navhidden')) any = true; }
+    for (const el of navKids()) { if (el.dataset.navh) { settle(); head = el; any = false; } else if (!el.classList.contains('navhidden')) any = true; }
     settle();
+    if (state.snap && !state.snap.locked) placeSubnav();
   }
   function saveNavLayout(extra) {
     const L = Object.assign({ order: [], hidden: [] }, lsGet('navLayout', {}), extra || {});
-    L.order = [...$('#nav').children].map(navKey);
+    L.order = navKids().map(navKey);
     lsSet('navLayout', L); applyNavLayout();
   }
   function setNavHidden(key, hide) {
-    const L = Object.assign({ order: [...$('#nav').children].map(navKey), hidden: [] }, lsGet('navLayout', {}));
+    const L = Object.assign({ order: navKids().map(navKey), hidden: [] }, lsGet('navLayout', {}));
     const h = new Set(L.hidden || []); if (hide) h.add(key); else h.delete(key);
     if (key === 'n:settings' || key === 'n:dashboard' || key === 'u:home') h.delete(key); // always reachable
     L.hidden = [...h]; lsSet('navLayout', L); applyNavLayout();
@@ -4714,7 +4810,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   }
   /** Alt+Up or Alt+Down on a sidebar section moves it (the keyboard way to reorder). */
   function navKeyMove(btn, dir) {
-    const nav = $('#nav'), vis = [...nav.children].filter(el => !el.classList.contains('navhidden') && !el.classList.contains('navempty'));
+    const nav = $('#nav'), vis = navKids().filter(el => !el.classList.contains('navhidden') && !el.classList.contains('navempty'));
     const i = vis.indexOf(btn), j = i + dir;
     if (i < 0 || j < 0 || j >= vis.length) return;
     if (dir < 0) nav.insertBefore(btn, vis[j]); else nav.insertBefore(btn, vis[j].nextSibling);
@@ -4722,7 +4818,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const label = (btn.textContent || '').trim(), near = (vis[j].textContent || '').trim();
     toast(`${label} moved ${dir < 0 ? 'above' : 'below'} ${near}`, 1800);
   }
-  function resetNavLayout() { try { localStorage.removeItem('navLayout'); } catch (_) {} const nav = $('#nav'), els = Object.fromEntries([...nav.children].map(el => [navKey(el), el])); for (const k of STANDARD_NAV) nav.appendChild(els[k]); applyNavLayout(); }
+  function resetNavLayout() { try { localStorage.removeItem('navLayout'); } catch (_) {} const nav = $('#nav'), els = Object.fromEntries(navKids().map(el => [navKey(el), el])); for (const k of STANDARD_NAV) nav.appendChild(els[k]); applyNavLayout(); }
   // hold for a moment, then drag up or down; let go to drop. A quick click still opens the page.
   (() => {
     const nav = $('#nav');
@@ -4735,6 +4831,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     });
     const start = (el, pid, y) => {
       hold = null;
+      // the pages listed under a section go with it: take them away only from the section being moved
+      const sub = el.nextElementSibling; if (sub && sub.classList.contains('subnav')) sub.remove();
       const r = el.getBoundingClientRect();
       const ph = document.createElement('div'); ph.className = 'navph'; ph.style.height = r.height + 'px';
       el.after(ph);
@@ -4749,7 +4847,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       if (!drag) return;
       e.preventDefault();
       drag.el.style.top = (e.clientY - drag.dy) + 'px';
-      const sibs = [...nav.children].filter(c => c !== drag.ph && c !== drag.el && !c.classList.contains('navhidden') && !c.classList.contains('navempty'));
+      const sibs = navKids().filter(c => c !== drag.ph && c !== drag.el && !c.classList.contains('navhidden') && !c.classList.contains('navempty'));
       const after = sibs.find(c => { const b = c.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; });
       if (after) nav.insertBefore(drag.ph, after); else nav.appendChild(drag.ph);
       // scroll the sidebar when dragging near its edges
@@ -4764,7 +4862,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       el.classList.add('navdropped'); setTimeout(() => el.classList.remove('navdropped'), 400);
       document.body.classList.remove('navdragging');
       justDragged = true; setTimeout(() => { justDragged = false; }, 50);
-      saveNavLayout();
+      saveNavLayout(); placeSubnav();
       toast('✓ Order saved. Right-click a section to hide it; Settings → Sections and pages to put it back.', 3500);
     };
     window.addEventListener('pointerup', finish); window.addEventListener('pointercancel', finish);
@@ -4786,6 +4884,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     return `<div class="card tile" id="sidebarCard"><h2>${icon('more')}Sections and pages</h2>
       <p class="muted">Untick what you don't use. To change the order of the sections, hold one in the sidebar for a moment, then drag it (or Alt+↑ and Alt+↓).</p>
       <div class="secgrid">${HUBS.map(h => `<div class="secbox"><div class="sechead">${box('u:' + h.id, h.label, h.id === 'home')}</div>${h.pages.map(p => box(pageKeyOf(p[0]), p[1], p[0] === 'dashboard')).join('')}</div>`).join('')}</div>
+      <label class="switch" style="margin-top:10px"><input type="checkbox" id="subnavOn" ${lsGet('subnav', true) === false ? '' : 'checked'}> List the pages of the section you're in under it in the sidebar</label>
       <div class="acts" style="margin-top:10px"><button class="btn" data-action="navReset">${icon('back')}Standard order, show everything</button></div></div>`;
   }
 

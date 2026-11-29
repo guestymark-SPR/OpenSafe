@@ -128,3 +128,26 @@ table.chron .pill{margin-top:4px;white-space:normal}
 .askhit{margin:10px 0 0;padding:12px 14px}
 .askhit blockquote{margin:6px 0 8px;padding:6px 10px;border-left:3px solid var(--line2);font-size:14px;line-height:1.5}
 .askhit mark{background:#fff1a8;color:inherit;padding:0 1px;border-radius:2px}
+
+/* 2.38: easier to get about */
+.brand .navarrows{margin-left:auto;display:flex;gap:2px}
+.navarrows button{display:grid;place-items:center;width:26px;height:26px;border:0;border-radius:6px;background:none;color:var(--side-ink);cursor:pointer;padding:0}
+.navarrows button:hover:not(:disabled){background:var(--side-2);color:#fff}
+.navarrows button:disabled{opacity:.3;cursor:default}
+.navarrows svg{width:15px;height:15px}
+.subnav{display:flex;flex-direction:column;gap:1px;margin:1px 0 6px 20px;padding-left:10px;border-left:1px solid var(--side-line)}
+#nav .subnav button.subbtn{padding:6px 9px;font-size:13.5px;gap:9px;font-weight:500;color:var(--side-faint)}
+#nav .subnav button.subbtn:hover{color:#fff}
+#nav .subnav button.subbtn.on{color:var(--side-on);background:rgba(255,255,255,.07);font-weight:600}
+#nav .subnav button.subbtn.on::before{left:-11px}
+#nav .subnav button.subbtn svg{width:15px;height:15px;flex:none}
+#nav .subnav .badge{margin-left:auto}
+.quickbar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.quickbar .btn.quick{gap:7px}
+.quickbar .btn.quick svg{width:16px;height:16px;color:var(--page)}
+.recentbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 18px}
+.recentbar .meta{margin-right:4px}
+.chipbtn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);background:var(--surface);color:var(--ink);border-radius:999px;padding:4px 11px;font:inherit;font-size:13px;cursor:pointer;max-width:280px}
+.chipbtn:hover{border-color:var(--page)}
+.chipbtn svg{width:14px;height:14px;color:var(--muted);flex:none}
+.chipbtn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

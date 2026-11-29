@@ -8,14 +8,21 @@ Everything stays on your PC. There's no account, no cloud and no subscription.
 
 ## Finding your way
 
-The sidebar has five sections. Each section's pages are tabs along the top, and a section opens on the page you were last on in it:
+The sidebar has five sections. Each section's pages are tabs along the top, and also listed under the section in the sidebar (one click to any of them; turn this off in **Settings → Look & layout → Sections and pages**). A section opens on the page you were last on in it:
 
 - **Home:** **Overview** and **Reminders**.
 - **Things:** **Places** (first), **All items** and **Packing lists**.
-- **Paperwork:** **Folders** (first), **Documents**, **Data**, **Insurance** and the **Vault**.
+- **Paperwork:** **Folders** (first), **Documents**, **Cases**, **Data**, **Contacts**, **Insurance** and the **Vault**.
 - **Money:** Bills & budget: **This month**, **Transactions**, **Bills & income**, **Coming up**, **Savings goals**, **Ways to save**, **Plan** and **Net worth**.
 - **Tools:** **Reports & printing**, **Phone app**, **Import & backup** and **Help & what's new**.
 - **Settings**, **Lock OpenSafe** (when password protection is on) and **+ New** sit at the bottom. Settings has three tabs: **Security & reminders**, **Your lists** and **Look & layout**.
+
+**Getting about:**
+
+- **Back and forward:** the arrows by the OpenSafe name at the top of the sidebar, **Alt+←** and **Alt+→**, or the back and forward side buttons on a mouse. They go back through the pages, items, documents and cases you've opened.
+- **Ctrl+1 to Ctrl+5** open Home, Things, Paperwork, Money and Tools.
+- **Home** has a row of quick buttons (**Add an item**, **Add a document**, **New case**, **Log a phone call**, **Import a bank statement**, **Ask your paperwork**) and **Recently opened**: the last items, documents and cases you opened, one click each. They're also in **Ctrl+K**.
+- **+ New** at the bottom of the sidebar has **Case…** and **Phone call…** as well as Item, Document, Letter, Complaint and the rest.
 
 Hold a section in the sidebar for a moment and drag it to change the order (or Alt+↑ / Alt+↓). **Settings → Look & layout → Sections and pages** hides a page or a whole section you don't use; right-clicking a section hides it too.
 
@@ -146,7 +153,7 @@ Emails, Word files and saved web pages are shown with scripts switched off. Use 
 
 **Highlights and notes:** in the reader, **Highlight** turns on highlighting: drag over part of a PDF page to mark it (yellow, green, pink or blue), then add a note. Click a highlight to change or remove it; **Notes (n)** in the reader's bar jumps to each one. OpenSafe keeps the words under each highlight (on scans with no text, only your note), and search finds both. The document's page lists its highlights, and **Bundle PDF** can show them, with your notes listed under each document on the contents page. Highlights work on PDFs; your original file isn't changed.
 
-**Cases:** put letters about one matter (say "CMS recalculation") in a case: tick them and choose **Move to ▾ → Put in a case…**, or type a case name in **Edit details**. In Documents, **Cases** shows each case with its senders, references and dates; opening one shows every letter, sent and received, as a timeline from oldest to newest, with **Bundle PDF of the case…** and **More → Add documents to this case…**.
+**Cases:** put letters about one matter (say "CMS recalculation") in a case: tick them and choose **Move to ▾ → Put in a case…**, or type a case name in **Edit details**. **Paperwork → Cases** (its own page, and also the **Cases** switch in Documents) shows each case with its aim, senders, references and dates; opening one shows every letter, sent and received, as a timeline from oldest to newest, with **Bundle PDF of the case…** and **More → Add documents to this case…**.
 
 **Letters you sent:** tick **I sent this** in **Edit details** (the From box becomes To) and set **Expect a reply by** (or click 14, 28 or 56 days after the date on it). Until a reply arrives, the letter shows *Reply due* or *No reply since …*, and Reminders lists *No reply yet* once the date passes. A letter received later in the same case counts as the reply, or tick **Reply received**.
 
@@ -156,7 +163,7 @@ Emails, Word files and saved web pages are shown with scripts switched off. Use 
 
 **Subject access requests:** **+ New → Subject access request…** (or a case's **More** menu) writes a letter asking an organisation for a copy of the personal information it holds about you, and why and how it uses it (UK GDPR, Article 15). It's saved as sent, with the reply date (one calendar month, as the ICO counts it), and a complaint ladder in the case: follow up if there's no reply, then complain to the ICO within 3 months of your last contact.
 
-**New case:** **Documents → New case…** (or the **New case…** card in Cases) starts a case before any letters are in it, with **What you want from it**, such as "CMS to use my pension and EDP, not my old Army salary", and notes. On a case, **More → Edit case** renames it or changes those; **Delete case** takes the name off its letters, calls and complaints, which all stay in Documents.
+**New case:** **Paperwork → Cases → New case…** (also **+ New → Case…** in the sidebar, **New case** on Home, **Documents → New case…** and Ctrl+K) starts a case before any letters are in it, with **What you want from it**, such as "CMS to use my pension and EDP, not my old Army salary", and notes. On a case, **More → Edit case** renames it or changes those; **Delete case** takes the name off its letters, calls and complaints, which all stay in Documents.
 
 **Summary and chronology:** each case page opens with a **Summary**, worked out from what's recorded, nothing guessed or written by AI:
 - who you're dealing with and the references, when it started and the latest entry, and what you want;

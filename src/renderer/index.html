@@ -12,7 +12,7 @@
 </head>
 <body>
 <aside class="side">
-  <div class="brand"><img src="icon.png" alt=""><span>OpenSafe</span></div>
+  <div class="brand"><img src="icon.png" alt=""><span>OpenSafe</span><span class="navarrows"><button type="button" id="navBack" data-action="navBack" title="Back (Alt+←)" aria-label="Back" disabled><span data-icon="back"></span></button><button type="button" id="navFwd" data-action="navFwd" title="Forward (Alt+→)" aria-label="Forward" disabled><span data-icon="chevron"></span></button></span></div>
   <form class="sidesearch" id="gSearchForm" role="search"><span data-icon="search"></span><input id="gSearch" type="search" placeholder="Search everything…" aria-label="Search items, documents and data" autocomplete="off"></form>
   <nav id="nav" aria-label="Sections">
     <button data-hub="home" data-c="1"><span data-icon="home"></span>Home <b id="remBadge" class="badge hidden"></b></button>
@@ -30,6 +30,8 @@
         <button type="button" data-action="libAdd" data-kind="document"><span data-icon="letter"></span><span>Document from files…</span></button>
         <button type="button" data-action="libAdd" data-kind="data"><span data-icon="folder"></span><span>Data files…</span></button>
         <button type="button" data-action="libLetterNew"><span data-icon="edit"></span><span>Letter…</span></button>
+        <button type="button" data-action="libCaseNew"><span data-icon="clipboard"></span><span>Case…</span></button>
+        <button type="button" data-action="libCallNew"><span data-icon="phone"></span><span>Phone call…</span></button>
         <button type="button" data-action="libComplaintNew"><span data-icon="alert"></span><span>Complaint…</span></button>
         <button type="button" data-action="libSarNew"><span data-icon="mail"></span><span>Subject access request…</span></button>
         <hr>

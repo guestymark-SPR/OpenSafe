@@ -29,7 +29,7 @@ app.on('browser-window-created', (_e, win) => {
   win.webContents.once('did-finish-load', async () => {
     const js = (code) => win.webContents.executeJavaScript(code).catch(e => { throw new Error('Step failed: ' + code.slice(0, 160) + ' :: ' + e.message); });
     const shot = async (name) => { await wait(500); fs.writeFileSync(path.join(OUT, name + '.png'), (await win.webContents.capturePage()).toPNG()); };
-    const navOrder = () => js(`[...document.querySelectorAll('#nav > *')].filter(x => getComputedStyle(x).display !== 'none').map(x => x.textContent.trim().replace(/\\s+/g, ' '))`);
+    const navOrder = () => js(`[...document.querySelectorAll('#nav > *')].filter(x => !x.classList.contains('subnav')).filter(x => getComputedStyle(x).display !== 'none').map(x => x.textContent.trim().replace(/\\s+/g, ' '))`);
     const R = {};
     try {
       win.setSize(1320, 900); await wait(1500);

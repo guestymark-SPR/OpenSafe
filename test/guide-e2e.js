@@ -107,7 +107,7 @@ app.on('browser-window-created', (_e, win) => {
       await js(`(() => { const c = document.getElementById('simpleOn'); c.checked = true; c.dispatchEvent(new Event('change')); })()`); await wait(500);
       R.simpleClass = await js(`document.body.classList.contains('simple')`);
       await js(`(b => { b.dataset.nav = 'budget'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
-      R.simpleTabs = await js(`[...document.querySelectorAll('[data-action=bTab]')].map(b => b.textContent)`);
+      R.simpleTabs = await js(`[...document.querySelectorAll('.hubtabs [data-action=bTab]')].map(b => b.textContent)`);
       await js(`(b => { b.dataset.nav = 'data'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       R.simpleCards = await js(`['syncCard', 'watchCard'].map(id => { const c = document.getElementById(id); return c ? getComputedStyle(c).display : 'missing'; })`);
       await shot('h6-simple');
