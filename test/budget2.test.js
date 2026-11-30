@@ -35,8 +35,11 @@ test('latest balance per account, whatever order the last day is in', () => {
     { account: 'Starling', date: '2026-11-21', amount: -500, balance: 9500 },
     { account: 'Nationwide', date: '2026-11-19', amount: 2000, balance: 50000 }];
   const b = B.accountBalances(tx);
-  assert.deepStrictEqual(b.Starling, { balance: 9200, date: '2026-11-21', sure: true });
+  assert.deepStrictEqual(b.Starling, { balance: 9200, date: '2026-11-21', sure: true, latest: '2026-11-21' });
   assert.strictEqual(b.Nationwide.balance, 50000);
+  // a balance much older than the account's latest payment (2.49.1): latest shows it
+  const old = B.accountBalances([{ account: 'Old', date: '2016-11-05', amount: -500, balance: 999900 }, { account: 'Old', date: '2026-10-26', amount: -2000 }]);
+  assert.deepStrictEqual([old.Old.date, old.Old.latest], ['2016-11-05', '2026-10-26']);
 });
 test('forecast finds the lowest point and the first day under the buffer', () => {
   const regular = [{ kind: 'bill', name: 'Rent', amount: 60000, every: 'month', next: '2026-12-01' }, { kind: 'income', name: 'Pension', amount: 150000, every: 'month', next: '2026-12-05' }];

@@ -257,6 +257,8 @@ function accountBalances(txs) {
     const pick = closing.length === 1 ? closing[0] : day[day.length - 1];
     out[a] = { balance: pick.balance, date: lastDate, sure: closing.length === 1 };
   }
+  // the latest payment of any kind in each account: a balance much older than that is out of date
+  for (const t of txs) { const a = t.account || 'Account'; if (out[a] && (!out[a].latest || t.date > out[a].latest)) out[a].latest = t.date; }
   return out;
 }
 
@@ -303,7 +305,9 @@ function safeToSpend({ start, from, regular, daily = 0, buffer = 0, today }) {
   const bills = [];
   for (const r of regular || []) if (r.kind !== 'income') for (const d of occurrences(r, today, eve)) bills.push({ date: d, name: r.name, amount: r.amount, id: r.id });
   bills.sort((a, b) => a.date.localeCompare(b.date));
-  return { payday, untilEnd, days, left, perDay: Math.floor(left / days), billsTotal: bills.reduce((t, x) => t + x.amount, 0), bills, since, gap, from, buffer };
+  // more than 6 weeks since the statement: guessing what's been spent since would be a guess, not a figure
+  const stale = gap > 42;
+  return { stale, payday, untilEnd, days, left, perDay: Math.floor(left / days), billsTotal: bills.reduce((t, x) => t + x.amount, 0), bills, since, gap, from, buffer };
 }
 /** Regular bills and income due in the next `n` days (today included). */
 function dueSoon(regular, today, n = 7) {

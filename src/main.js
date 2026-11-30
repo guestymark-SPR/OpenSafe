@@ -74,7 +74,16 @@ function budgetNow() {
   // balances and forecast
   const balances = B.accountBalances(b.transactions);
   const accounts = Object.entries(balances).map(([name, x]) => { const a = b.accounts[name] || {}; const kind = a.kind || 'current'; return { name, kind, forecast: a.forecast !== false && kind === 'current', ...x }; });
-  const inF = accounts.filter(a => a.forecast);
+  // accounts counted in the forecast: not one whose latest balance is a month or more older than its latest payment
+  // (a balance read from an old or wrongly dated row), nor one whose statements stop six weeks or more before the newest
+  const counted = accounts.filter(a => a.forecast);
+  const newest = counted.reduce((m, a) => (a.latest || a.date) > m ? (a.latest || a.date) : m, '');
+  const leftOut = [];
+  const inF = counted.filter(a => {
+    if (a.latest && B.addDays(a.date, 31) < a.latest) { leftOut.push({ name: a.name, date: a.date, why: 'balance' }); return false; }
+    if (newest && B.addDays(a.date, 42) < newest) { leftOut.push({ name: a.name, date: a.date, why: 'old' }); return false; }
+    return true;
+  });
   let fc = null;
   if (inF.length) {
     const from = inF.reduce((m, a) => a.date < m ? a.date : m, '9999');
@@ -83,6 +92,7 @@ function budgetNow() {
     fc.daily = daily; fc.accounts = inF.map(a => a.name); fc.stale = Math.round((Date.parse(today) - Date.parse(from)) / 864e5);
     fc.mixedDates = inF.some(a => a.date !== from);
   }
+  if (fc) fc.leftOut = leftOut;
   const found = B.findRegular(b.transactions, b.categories, b.regular, today).filter(f => !b.ignored.includes(f.key));
   // a found bill with no category gets a guess from its name (rent, council tax, a gym, a known shop…): it can be changed
   for (const f of found) if (!f.categoryId) { const n = require('./shops').guessCategory(f.name, f.kind); const c = n && b.categories.find(x => x.name.toLowerCase() === n.toLowerCase() && (f.kind === 'income' ? x.kind === 'income' : x.kind === 'spend')); if (c) { f.categoryId = c.id; f.guessed = true; } }
@@ -111,7 +121,7 @@ function budgetNow() {
   check.potential = (check.fees.perYear || 0) + check.small.reduce((t, g) => t + Math.round(g.perYear / 2), 0) + check.rising.reduce((t, r) => t + r.perYear, 0) + check.doubles.reduce((t, d) => t + d.amount, 0);
   check.made = { list: b.savingsMade.slice().reverse(), perYear: b.savingsMade.reduce((t, x) => t + x.perYear, 0) };
   let habits = null; try { habits = require('./habits').habits(b, today, b.tipsHidden || {}); } catch (_) { habits = null; }
-  return { safe, week, habits, today, nowKey, periods, months, carried, accounts, forecast: fc, found, check, sinking: B.sinking(b.regular, today), netWorth: nw, debts, alerts,
+  return { leftOut, safe, week, habits, today, nowKey, periods, months, carried, accounts, forecast: fc, found, check, sinking: B.sinking(b.regular, today), netWorth: nw, debts, alerts,
     flex: B.flexPlan(b, today, b.settings.flexLimit),
     plan: B.plan(b, today), goals: Object.fromEntries(b.goals.map(g => [g.id, B.goalStatus(g, b.transactions, today)])) };
 }
