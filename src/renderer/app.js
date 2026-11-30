@@ -776,11 +776,14 @@
   const rePlan = () => { const sc = $('#view').scrollTop; render(); $('#view').scrollTop = sc; };
   const planBar = (pct) => `<span class="pbar" title="${pct}% of the steps done"><i style="width:${pct}%"></i></span>`;
   // the same numbers as src/plan.js planStats (kept small here so the page doesn't wait for the main process)
-  function planNums(plan) {
+  /** A project's payments from Money (tagged with Add to a project… on Transactions). */
+  const projTx = (t) => t && t.project ? (((state.snap.data.budget || {}).transactions) || []).filter(x => x.projectId === t.project) : [];
+  function planNums(plan, t) {
     const today = new Date().toISOString().slice(0, 10), tasks = plan.tasks || [];
-    const done = tasks.filter(t => t.done).length, spent = (plan.spend || []).reduce((a, s) => a + s.amount, 0);
+    const fromMoney = -projTx(t).reduce((a, x) => a + x.amount, 0);
+    const done = tasks.filter(t => t.done).length, spent = (plan.spend || []).reduce((a, s) => a + s.amount, 0) + fromMoney;
     const next = tasks.filter(t => !t.done && t.due).sort((a, b) => a.due.localeCompare(b.due))[0] || tasks.find(t => !t.done) || null;
-    return { tasks: tasks.length, done, pct: tasks.length ? Math.round(done * 100 / tasks.length) : 0, estimate: tasks.reduce((a, t) => a + (t.cost || 0), 0), spent, budget: plan.budget || 0, overdue: tasks.filter(t => !t.done && t.due && t.due < today).length, next, today };
+    return { fromMoney, tasks: tasks.length, done, pct: tasks.length ? Math.round(done * 100 / tasks.length) : 0, estimate: tasks.reduce((a, t) => a + (t.cost || 0), 0), spent, budget: plan.budget || 0, overdue: tasks.filter(t => !t.done && t.due && t.due < today).length, next, today };
   }
   const optScore = (o) => (o.points || []).reduce((a, x) => a + (x.side === 'con' ? -1 : 1) * (x.w || 2), 0);
   function bestOpts(c) { const o = (c.options || []).filter(x => (x.points || []).length); if (o.length < 2) return []; const top = Math.max(...o.map(optScore)); return o.filter(x => optScore(x) === top).map(x => x.id); }
@@ -789,7 +792,7 @@
   function viewProjects() {
     const all = state.snap.data.projects || [];
     const live = all.filter(p => p.status !== 'Done'), done = all.filter(p => p.status === 'Done');
-    const card = (p) => { const n = planNums(p.plan || planOf({ project: p.id }));
+    const card = (p) => { const n = planNums(p.plan || planOf({ project: p.id }), { project: p.id });
       return `<div class="card projcard" data-action="projOpen" data-id="${esc(p.id)}" tabindex="0">
         <div class="projtop"><b>${esc(p.name)}</b>${p.kind ? `<span class="pill">${esc(p.kind)}</span>` : ''}${p.status === 'On hold' ? '<span class="pill warn">On hold</span>' : ''}</div>
         ${p.aim ? `<div class="meta clamp2">${esc(p.aim)}</div>` : ''}
@@ -814,7 +817,7 @@
         ${dd('More', [{ label: 'Edit project…', action: 'projEdit', icon: 'edit' }, { label: 'Link items…', action: 'projLinkItems', icon: 'box' }, { label: 'Link documents…', action: 'projLinkDocs', icon: 'letter' }, '-',
           p.status !== 'Done' ? { label: 'Mark as done', action: 'projStatus', data: { v: 'Done' }, icon: 'check' } : { label: 'Open it again', action: 'projStatus', data: { v: 'Active' }, icon: 'flag' },
           p.status === 'Active' ? { label: 'Put on hold', action: 'projStatus', data: { v: 'On hold' }, icon: 'calendar' } : p.status === 'On hold' ? { label: 'Carry on with it', action: 'projStatus', data: { v: 'Active' }, icon: 'flag' } : null,
-          { label: 'Copy the plan as text', action: 'planCopy', icon: 'copy' }, '-', { label: 'Delete project…', action: 'projDelete', icon: 'trash' }].filter(Boolean), { iconName: 'more', title: 'More' })}</div>
+          { label: 'Print or save as PDF…', action: 'planPdf', icon: 'printer' }, { label: 'Copy the plan as text', action: 'planCopy', icon: 'copy' }, '-', { label: 'Delete project…', action: 'projDelete', icon: 'trash' }].filter(Boolean), { iconName: 'more', title: 'More' })}</div>
       ${p.aim ? `<p class="lead projaim">${esc(p.aim)}</p>` : ''}
       ${items.length || docs.length ? `<div class="projlinks">${items.map(a => `<button class="chip" data-open="${esc(a.id)}" title="Open the item">${icon('box')}${esc(a.name)}</button>`).join('')}${docs.map(e => `<button class="chip" data-action="libOpen" data-lib="${esc(e.id)}" title="Open it">${icon(e.kind === 'document' ? 'letter' : 'sheet')}${esc(e.title)}</button>`).join('')}</div>` : ''}
       ${planHtml(t, p.name)}`;
@@ -822,13 +825,13 @@
 
   /** The four tools, on a project or a case's Plan tab. */
   function planHtml(t, title) {
-    const plan = planOf(t), n = planNums(plan), tab = planTabOf(t);
-    const tabs = [['map', 'mindmap', 'Mind map'], ['choices', 'scale', 'Pros & cons'], ['tasks', 'check', `Steps${n.tasks ? ` (${n.done}/${n.tasks})` : ''}`], ['money', 'pound', 'Budget & notes']];
+    const plan = planOf(t), n = planNums(plan, t), tab = planTabOf(t), proj = t.project ? projOf(t.project) : null;
+    const tabs = [['map', 'mindmap', 'Mind map'], ['choices', 'scale', 'Pros & cons'], ['tasks', 'check', `Steps${n.tasks ? ` (${n.done}/${n.tasks})` : ''}`], ['money', 'pound', 'Budget & notes']].concat(proj ? [['photos', 'camera', `Photos${(proj.files || []).length ? ` (${proj.files.length})` : ''}`]] : []);
     return `<div class="planstats">${planBar(n.pct)}<span>${n.tasks ? `<b>${n.pct}%</b> · ${n.done} of ${n.tasks} steps done` : 'No steps yet'}</span>
         ${n.overdue ? `<span class="pill bad">${n.overdue} overdue</span>` : ''}${n.budget || n.spent ? `<span>${gbp(n.spent)} spent${n.budget ? ` of ${gbp(n.budget)}` : ''}</span>` : ''}
         ${n.budget && n.spent > n.budget ? '<span class="pill bad">Over budget</span>' : ''}${n.next ? `<span class="meta">Next: ${esc(n.next.text)}${n.next.due ? ' · ' + ukDate(n.next.due) : ''}</span>` : ''}</div>
       <div class="seg plantabs" role="tablist">${tabs.map(([k, ic, l]) => `<button class="${tab === k ? 'on' : ''}" data-action="planTab" data-v="${k}">${icon(ic)}${esc(l)}</button>`).join('')}</div>
-      ${tab === 'map' ? mindMapHtml(t, plan) : tab === 'choices' ? choicesHtml(t, plan) : tab === 'tasks' ? tasksHtml(t, plan) : moneyPlanHtml(t, plan)}`;
+      ${tab === 'map' ? mindMapHtml(t, plan) : tab === 'choices' ? choicesHtml(t, plan) : tab === 'tasks' ? tasksHtml(t, plan) : tab === 'photos' && proj ? photosHtml(proj, plan) : moneyPlanHtml(t, plan)}`;
   }
 
   // --- mind map: drag to move, click to choose, double-click to rename; Tab adds a branch, Delete removes it ---
@@ -840,6 +843,7 @@
     const lines = nodes.filter(x => x.parent).map(x => { const p = nodes.find(y => y.id === x.parent); return p ? `<line data-from="${esc(p.id)}" data-to="${esc(x.id)}" x1="${p.x - minX}" y1="${p.y - minY}" x2="${x.x - minX}" y2="${x.y - minY}"/>` : ''; }).join('');
     const depth = (x) => { let d = 0, c = x; while (c && c.parent && d < 10) { c = nodes.find(y => y.id === c.parent); d++; } return d; };
     const steps = (id) => plan.tasks.filter(k => k.node === id);
+    const proj = t.project ? projOf(t.project) : null, pics = (id) => ((proj && proj.files) || []).filter(f => f.about === 'n:' + id).length;
     return `<div class="mmtools">${sel ? `<b class="mmsel">${esc(sel.text)}</b>
         <button class="btn small" data-action="planNodeAdd">${icon('plus')}Add branch</button>
         <button class="btn small" data-action="planNodeEdit">${icon('edit')}Rename</button>
@@ -850,7 +854,7 @@
         ${sel.parent ? `<button class="btn small ghost" data-action="planNodeDel">${icon('trash')}Remove</button>` : ''}`
       : '<span class="meta">Click a bubble to choose it, then add branches. Drag bubbles to arrange them. Double-click to rename. Keys: Tab adds a branch, Enter renames, Delete removes.</span>'}</div>
       <div class="mm" id="mm" tabindex="0" aria-label="Mind map"><div class="mmin" style="width:${w}px;height:${h}px"><svg class="mmlines" width="${w}" height="${h}">${lines}</svg>
-        ${nodes.map(x => `<div class="mmnode d${Math.min(depth(x), 3)}${x.id === state.mmSel ? ' sel' : ''}${x.done ? ' done' : ''}" data-node="${esc(x.id)}" style="left:${x.x - minX}px;top:${x.y - minY}px">${x.done ? icon('check') : ''}${esc(x.text)}${steps(x.id).length ? `<span class="mmcount" title="Steps for this part">${steps(x.id).filter(k => k.done).length}/${steps(x.id).length}</span>` : ''}</div>`).join('')}</div></div>`;
+        ${nodes.map(x => `<div class="mmnode d${Math.min(depth(x), 3)}${x.id === state.mmSel ? ' sel' : ''}${x.done ? ' done' : ''}" data-node="${esc(x.id)}" style="left:${x.x - minX}px;top:${x.y - minY}px">${x.done ? icon('check') : ''}${esc(x.text)}${steps(x.id).length ? `<span class="mmcount" title="Steps for this part">${steps(x.id).filter(k => k.done).length}/${steps(x.id).length}</span>` : ''}${pics(x.id) ? `<span class="mmcount" title="Photos of this part">${icon('camera')}${pics(x.id)}</span>` : ''}</div>`).join('')}</div></div>`;
   }
   function wireMindMap() {
     const mm = $('#mm'); if (!mm) return;
@@ -927,13 +931,14 @@
   // --- steps ---
   function tasksHtml(t, plan) {
     const today = new Date().toISOString().slice(0, 10), nodes = plan.map.nodes;
+    const proj = t.project ? projOf(t.project) : null, pics = (id) => ((proj && proj.files) || []).filter(f => f.about === 't:' + id).length;
     const order = plan.tasks.slice().sort((a, b) => (a.done - b.done) || (a.done ? (b.doneAt || '').localeCompare(a.doneAt || '') : ((a.due || '9999') .localeCompare(b.due || '9999'))));
     return `<form class="planbar taskadd" id="taskAdd"><input name="text" maxlength="300" placeholder="Add a step, e.g. Book the lift-out" aria-label="New step"><input name="due" type="date" title="By when (optional)" aria-label="By when"><input name="cost" inputmode="decimal" placeholder="£ cost" title="About how much (optional)" aria-label="Cost"><input name="who" maxlength="80" placeholder="Who" title="Who's doing it (optional)" aria-label="Who">
         <button class="btn primary" type="submit">${icon('plus')}Add</button><button type="button" class="btn" data-action="planAiSteps" data-goal="">${icon('users')}Break a goal into steps…</button></form>
       ${order.length ? `<div class="card tasklist">${order.map(k => { const node = k.node && nodes.find(x => x.id === k.node);
         return `<div class="taskrow${k.done ? ' done' : ''}"><input type="checkbox" data-pe="tick" data-t="${esc(k.id)}" ${k.done ? 'checked' : ''} aria-label="Done">
           <input class="tt" data-pe="tt" data-t="${esc(k.id)}" value="${esc(k.text)}" maxlength="300" aria-label="Step">
-          ${node ? `<span class="pill" title="Part of the plan">${esc(node.text)}</span>` : ''}
+          ${node ? `<span class="pill" title="Part of the plan">${esc(node.text)}</span>` : ''}${pics(k.id) ? `<button class="pill" data-action="planTab" data-v="photos" title="Photos of this step">${icon('camera')}${pics(k.id)}</button>` : ''}
           <input type="date" data-pe="tdue" data-t="${esc(k.id)}" value="${esc(k.due)}" class="${!k.done && k.due && k.due < today ? 'late' : ''}" aria-label="By when">
           <input class="tcost" data-pe="tcost" data-t="${esc(k.id)}" value="${k.cost ? (k.cost / 100).toFixed(2) : ''}" placeholder="£" inputmode="decimal" aria-label="Cost">
           <input class="twho" data-pe="twho" data-t="${esc(k.id)}" value="${esc(k.who)}" placeholder="Who" maxlength="80" aria-label="Who">
@@ -943,7 +948,7 @@
 
   // --- budget and notes ---
   function moneyPlanHtml(t, plan) {
-    const n = planNums(plan), left = n.budget ? n.budget - n.spent : null;
+    const n = planNums(plan, t), left = n.budget ? n.budget - n.spent : null, tx = projTx(t);
     const cases = t.caseName ? caseMoneyHtml(t.caseName) : '';
     return `<div class="card"><div class="planmoney">
         <label class="f">Budget<input data-pe="budget" inputmode="decimal" value="${n.budget ? (n.budget / 100).toFixed(2) : ''}" placeholder="£"></label>
@@ -951,10 +956,34 @@
         ${left !== null ? `<div><span class="meta">Left</span><b class="${left < 0 ? 'bad' : 'good'}">${gbp(left)}</b></div>` : ''}</div>
       ${n.budget && n.estimate > n.budget ? `<p class="warnline">The steps' costs come to ${gbp(n.estimate - n.budget)} more than the budget.</p>` : ''}
       <h4>Spent</h4>${(plan.spend || []).length ? `<div class="rows">${plan.spend.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).map(s => `<div class="rowi"><span class="meta nowrap">${s.date ? ukDate(s.date) : ''}</span><span style="flex:1">${esc(s.text || '')}${s.task ? ' <span class="pill" title="Added when the step was ticked">Step</span>' : ''}</span><b>${gbp(s.amount)}</b>${s.task ? '' : `<button class="x" data-action="planSpendDel" data-s="${esc(s.id)}" aria-label="Remove">×</button>`}</div>`).join('')}</div>` : '<p class="meta">Nothing yet.</p>'}
+      ${t.project ? `<h4>From Money</h4>${tx.length ? `<div class="rows">${tx.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).map(x => `<div class="rowi"><span class="meta nowrap">${ukDate(x.date)}</span><span style="flex:1">${esc(x.description)} <span class="pill acc">${icon('pound')}Bank</span></span><b>${gbp(-x.amount)}</b></div>`).join('')}</div>` : ''}<p class="faint small">${tx.length ? 'These count as Spent. ' : ''}In <b>Money → Transactions</b>, tick payments and choose <b>Add to a project…</b> to count them here, so you don't type them in twice.</p>` : ''}
       <form class="planbar" id="spendAdd"><input name="text" maxlength="200" placeholder="What, e.g. Antifoul paint" aria-label="What"><input name="amount" inputmode="decimal" placeholder="£" aria-label="Amount"><input name="date" type="date" value="${n.today}" aria-label="Date"><button class="btn" type="submit">${icon('plus')}Add spending</button></form></div>
       ${cases}
       <div class="card"><h4>Notes</h4><textarea data-pe="notes" rows="10" maxlength="20000" placeholder="Measurements, ideas, phone numbers, what the surveyor said…">${esc(plan.notes || '')}</textarea><p class="faint small">Saved as you type.</p></div>`;
   }
+
+  // --- photos: before, during and after; each can be about a part of the map or a step ---
+  function photosHtml(p, plan) {
+    const files = (p.files || []).slice().sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''));
+    const f0 = state.photoAbout || '';
+    const shown = files.filter(f => !f0 || (f.about || '') === f0);
+    const aboutOpts = (cur) => `<option value="">The whole project</option>${plan.map.nodes.slice(1).map(n => opt('n:' + n.id, 'Part: ' + n.text, cur)).join('')}${plan.tasks.map(k => opt('t:' + k.id, 'Step: ' + k.text, cur)).join('')}`;
+    const src = (f) => `keep://file/${encodeURIComponent(p.id)}/${encodeURIComponent(f.file)}`;
+    return `<div class="planbar"><button class="btn primary" data-action="projPhotos">${icon('camera')}Add photos or videos…</button>
+        ${files.length ? `<label class="f" style="flex-direction:row;align-items:center;gap:8px;margin:0">Show<select id="photoAbout" style="width:auto"><option value="">All (${files.length})</option>${[...new Set(files.map(f => f.about).filter(Boolean))].map(a => opt(a, (a.startsWith('n:') ? 'Part: ' + ((plan.map.nodes.find(n => n.id === a.slice(2)) || {}).text || '?') : 'Step: ' + ((plan.tasks.find(k => k.id === a.slice(2)) || {}).text || '?')), f0)).join('')}</select></label>` : ''}
+        <span class="meta">Before, during and after. Say what each is about, and it shows on that part of the map or that step. They go in the PDF too.</span></div>
+      ${shown.length ? `<div class="projphotos">${shown.map(f => `<div class="card pphoto">${f.kind === 'video' ? `<video src="${src(f)}" controls preload="metadata"></video>` : `<img src="${src(f)}" alt="${esc(f.caption || f.name)}" data-zoom="${src(f)}" loading="lazy">`}
+          <input data-pf="caption" data-f="${esc(f.id)}" value="${esc(f.caption || '')}" maxlength="300" placeholder="Caption, e.g. Keel bolts before cleaning" aria-label="Caption">
+          <div class="pphotofoot"><select data-pf="about" data-f="${esc(f.id)}" aria-label="What it's about">${aboutOpts(f.about || '')}</select><span class="meta">${ukDate(String(f.addedAt || '').slice(0, 10))}</span><button class="x" data-action="projPhotoDel" data-f="${esc(f.id)}" title="Remove" aria-label="Remove">×</button></div></div>`).join('')}</div>`
+      : `<div class="card empty">${files.length ? 'None for that.' : 'No photos yet.'}</div>`}`;
+  }
+  document.addEventListener('change', async (e) => {
+    const el = e.target;
+    if (el.id === 'photoAbout') { state.photoAbout = el.value; rePlan(); return; }
+    if (!el.dataset || !el.dataset.pf || state.view !== 'project') return;
+    const r = await run(() => keep.projectFileSet(state.projId, el.dataset.f, { [el.dataset.pf]: el.value }));
+    if (r) { const p = projOf(state.projId), f = p && (p.files || []).find(x => x.id === r.id); if (f) Object.assign(f, r); if (el.dataset.pf === 'about') rePlan(); }
+  });
 
   // edits typed on the page: saved a moment after the last change
   function planEditInput(el, final) {
@@ -1085,6 +1114,9 @@
       case 'projLinkDocs': if (p) projectLinks(p, 'docs'); return;
       case 'projStatus': if (p) { await planFlush(); const ok = await run(() => keep.projectSave({ id: p.id, name: p.name, status: d.v }), d.v === 'Done' ? '✓ Marked as done' : '✓ Saved'); if (ok) await refresh(); } return;
       case 'projDelete': if (p && confirm(`Delete the project "${p.name}"? Its mind map, choices, steps and notes go too. (Linked items and documents stay.) You can undo for a minute.`)) { await planFlush(); const ok = await run(() => keep.projectDelete(p.id), 'Project deleted'); if (ok) { await refresh(); go('projects'); } } return;
+      case 'projPhotos': if (p) { const r = await run(() => keep.projectFilesPick(p.id)); if (r && r.added) { toast(`✓ ${r.added} added`); await refresh(); setPlanTab(t, 'photos'); rePlan(); } if (r && r.errors.length) toast('⚠ ' + r.errors.slice(0, 3).join(' · '), 7000); } return;
+      case 'projPhotoDel': if (p && confirm('Remove this photo from the project? It\'s deleted from OpenSafe.')) { const ok = await run(() => keep.projectFileRemove(p.id, d.f), 'Photo removed'); if (ok) await refresh(); } return;
+      case 'planPdf': { await planFlush(); toast('Making the PDF…', 2500); await run(() => keep.planPdf(t)); return; }
       case 'planCaseOpen': state.caseTab = 'plan'; setPlanTab({ caseName: d.case }, 'tasks'); go('case', { caseName: d.case }); return;
       case 'planTab': await planFlush(); setPlanTab(t, d.v); rePlan(); return;
       case 'planCopy': { await planFlush(); const txt = await run(() => keep.planText(t)); if (txt) { await keep.copyText(txt); toast('✓ Copied the plan as text'); } return; }
@@ -1306,7 +1338,7 @@
   function keyPointsHtml(e) {
     const pts = e.points || []; if (!pts.length) return '';
     const shown = pts.filter(p => !p.hidden), hid = pts.filter(p => p.hidden);
-    return `<div class="card kpcard"><h2>${icon('search')}Key points</h2><p class="faint small" style="margin-top:-4px">Read from the letter by its wording. Check each one against the letter; hide any that are wrong.${e.caseName ? ' They show on the case\'s timeline too.' : ''}</p>
+    return `<div class="card kpcard"><h2>${icon('search')}Key points</h2><p class="faint small" style="margin-top:-4px">Read from the letter by its wording. Check each one against the letter; hide any that are wrong.${e.caseName ? ' They show on the case\'s timeline too.' : ''} <button class="linkbtn" data-action="kpMode" data-lib="${esc(e.id)}" data-v="off" title="For your own guides and notes">Not a letter? Don't read key points from it</button></p>
       <ul class="kpts">${shown.map(p => `<li class="kp-${p.kind}"><b>${esc(p.label)}${p.date ? ' ' + ukDate(p.date) : ''}:</b> ${esc(p.text)} <button class="linkbtn faint" data-action="kpHide" data-lib="${esc(e.id)}" data-key="${esc(p.key)}">Hide</button></li>`).join('')}</ul>
       ${hid.length ? `<details class="faint small"><summary>${hid.length} hidden</summary>${hid.map(p => `<div>${esc(p.text)} <button class="linkbtn" data-action="kpShow" data-lib="${esc(e.id)}" data-key="${esc(p.key)}">Show</button></div>`).join('')}</details>` : ''}</div>`;
   }
@@ -2062,10 +2094,10 @@
         <select id="bc"><option value="">All categories</option><option value="none" ${state.bc === 'none' ? 'selected' : ''}>No category</option>${b.categories.map(c => `<option value="${esc(c.id)}" ${state.bc === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
         <label class="switch"><input type="checkbox" id="bAll" ${state.bAll ? 'checked' : ''}> All months</label></div>
       ${pick.size ? `<div class="selbar" style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><b>${pick.size} chosen</b><select id="bSelCat"><option value="">Put in category…</option>${b.categories.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select>
-        ${b.goals && b.goals.some(g => !g.done) ? `<button class="btn small" data-action="bSelGoal">${icon('pound')}Put towards a goal…</button>` : ''}<button class="btn small" data-action="bSelCase">${icon('folder')}Add to a case…</button><button class="btn small danger" data-action="bSelDel">${icon('trash')}Delete</button><button class="btn small" data-action="bSelNone">Clear</button></div>` : ''}
+        ${b.goals && b.goals.some(g => !g.done) ? `<button class="btn small" data-action="bSelGoal">${icon('pound')}Put towards a goal…</button>` : ''}<button class="btn small" data-action="bSelCase">${icon('folder')}Add to a case…</button>${(state.snap.data.projects || []).length ? `<button class="btn small" data-action="bSelProject">${icon('flag')}Add to a project…</button>` : ''}<button class="btn small danger" data-action="bSelDel">${icon('trash')}Delete</button><button class="btn small" data-action="bSelNone">Clear</button></div>` : ''}
       ${!list.length ? `<div class="card empty">${b.transactions.length ? 'Nothing matches.' : 'No transactions yet. Use Import bank CSV… to add some.'}</div>` : `<div class="card" style="padding:0"><table class="list btx"><thead><tr><th style="width:30px"></th><th>Date</th><th>Description</th><th>Category</th><th class="num">Amount</th></tr></thead><tbody>
         ${list.slice(0, 1500).map(t => `<tr class="${pick.has(t.id) ? 'sel' : ''}"><td><input type="checkbox" data-bpick="${esc(t.id)}" ${pick.has(t.id) ? 'checked' : ''}></td><td class="nowrap meta">${ukDate(t.date)}</td>
-          <td>${esc(t.description)}${t.billId ? ` <span class="pill acc" title="Matched to a regular payment">${icon('calendar')}${esc((b.regular.find(r => r.id === t.billId) || {}).name || 'Regular')}</span>` : ''}${t.caseName ? ` <span class="pill case" data-action="libCaseOpen" data-case="${esc(t.caseName)}">${icon('folder')}${esc(t.caseName)}</span>` : ''}${t.receiptId ? ` <span class="pill" data-action="libTxReceipt" data-id="${esc(t.receiptId)}" title="Open the receipt photographed on your phone" style="cursor:pointer">${icon('letter')}Receipt</span>` : ''}${t.goalId ? ` <span class="pill good">${icon('pound')}${esc(((b.goals || []).find(g => g.id === t.goalId) || {}).name || 'Goal')}</span>` : ''}
+          <td>${esc(t.description)}${t.billId ? ` <span class="pill acc" title="Matched to a regular payment">${icon('calendar')}${esc((b.regular.find(r => r.id === t.billId) || {}).name || 'Regular')}</span>` : ''}${t.caseName ? ` <span class="pill case" data-action="libCaseOpen" data-case="${esc(t.caseName)}">${icon('folder')}${esc(t.caseName)}</span>` : ''}${t.projectId && projOf(t.projectId) ? ` <span class="pill case" data-action="projOpen" data-id="${esc(t.projectId)}" title="Open the project">${icon('flag')}${esc(projOf(t.projectId).name)}</span>` : ''}${t.receiptId ? ` <span class="pill" data-action="libTxReceipt" data-id="${esc(t.receiptId)}" title="Open the receipt photographed on your phone" style="cursor:pointer">${icon('letter')}Receipt</span>` : ''}${t.goalId ? ` <span class="pill good">${icon('pound')}${esc(((b.goals || []).find(g => g.id === t.goalId) || {}).name || 'Goal')}</span>` : ''}
             ${t.type || t.account ? `<div class="meta faint">${esc([t.type, t.account].filter(Boolean).join(' · '))}</div>` : ''}${t.note ? `<div class="meta">${esc(t.note)}</div>` : ''}</td>
           <td class="nowrap">${t.splits && t.splits.length ? `<button class="btn small" data-action="bSplit" data-id="${esc(t.id)}" title="${esc(t.splits.map(x => ((bcat(x.categoryId) || {}).name || 'No category') + ' ' + gbp(Math.abs(x.amount))).join(', '))}">Split: ${t.splits.length} parts</button>` : `<select data-btxcat="${esc(t.id)}" class="small">${opts(t.categoryId)}</select> <button class="btn small icon adv" data-action="bSplit" data-id="${esc(t.id)}" title="Split across categories">⋔</button>`}</td>
           <td class="num nowrap" style="color:${t.amount > 0 ? 'var(--good)' : 'inherit'}">${gbp(t.amount, true)}</td></tr>`).join('')}</tbody>
@@ -2436,7 +2468,7 @@
         ${dd('More', [{ label: 'Edit case: name, aim and notes…', action: 'libCaseEdit', icon: 'edit' }, '-', { label: 'Start a complaint…', action: 'libComplaintNew', icon: 'alert' }, { label: 'Subject access request…', action: 'libSarNew', icon: 'mail' }, { label: 'Draft a statement…', action: 'libStatementNew', icon: 'file' }, { label: 'Write a letter in this case…', action: 'libLetterNew', icon: 'edit' }, { label: 'Log a phone call…', action: 'libCallNew', icon: 'phone' }, { label: 'Add documents to this case…', action: 'libCaseAdd', icon: 'plus' }, '-', { label: 'Rename case…', action: 'libCaseEdit', icon: 'edit' }, { label: 'Delete case…', action: 'libCaseDelete', icon: 'trash', danger: true }])}</div>
       ${caseSummaryHtml(name)}
       <div class="seg casetabs" role="tablist"><button class="${!['chron', 'plan'].includes(state.caseTab) ? 'on' : ''}" data-action="caseTab" data-v="time">${icon('calendar')}Timeline</button><button class="${state.caseTab === 'chron' ? 'on' : ''}" data-action="caseTab" data-v="chron">${icon('sheet')}Chronology</button><button class="${state.caseTab === 'plan' ? 'on' : ''}" data-action="caseTab" data-v="plan" title="Mind map, pros and cons, steps and budget for this case">${icon('mindmap')}Plan${(p => p && p.tasks.length ? ` (${p.tasks.filter(k => k.done).length}/${p.tasks.length})` : '')((caseMetaOf(name) || {}).plan)}</button></div>
-      ${state.caseTab === 'plan' ? `<div class="caseplan">${dd('Ask about the plan', [{ label: 'What am I missing?', action: 'planAiWin', data: { kind: 'planReview' }, icon: 'alert' }, { label: 'What should I do next on the plan?', action: 'planAiWin', data: { kind: 'planNext' }, icon: 'check' }], { iconName: 'users', title: 'Secretary: an AI on this PC' })}<button class="btn" data-action="planCopy">${icon('copy')}Copy the plan as text</button></div>${planHtml({ caseName: name }, name)}` : ''}
+      ${state.caseTab === 'plan' ? `<div class="caseplan">${dd('Ask about the plan', [{ label: 'What am I missing?', action: 'planAiWin', data: { kind: 'planReview' }, icon: 'alert' }, { label: 'What should I do next on the plan?', action: 'planAiWin', data: { kind: 'planNext' }, icon: 'check' }], { iconName: 'users', title: 'Secretary: an AI on this PC' })}<button class="btn" data-action="planPdf">${icon('printer')}PDF of the plan…</button><button class="btn" data-action="planCopy">${icon('copy')}Copy as text</button></div>${planHtml({ caseName: name }, name)}` : ''}
       ${state.caseTab === 'chron' ? caseChronHtml(name) : ''}
       ${state.caseTab === 'plan' ? '' : complaintsHtml(name)}
       ${state.caseTab === 'plan' ? '' : caseMoneyHtml(name)}
@@ -2530,6 +2562,7 @@
         ${e.statement ? `<button data-action="libStatementEdit">${icon('edit')}Change this statement…</button>` : ''}
         ${e.files.some(f => /\.(eml|msg)$/i.test(f.name)) ? `<button data-action="libOrderItems">${icon('box')}Make items from this order…</button>` : ''}
         ${e.reply ? `<button data-action="libLetterEdit">${icon('edit')}Change this letter…</button>` : e.statement ? '' : !e.sent ? `<button data-action="libLetterReply">${icon('edit')}Write a reply…</button>` : ''}
+        ${e.kind === 'document' && !e.sent && !e.call ? ((e.points || []).length ? `<button data-action="kpMode" data-lib="${esc(e.id)}" data-v="off">${icon('search')}Don't read key points from this</button>` : `<button data-action="kpMode" data-lib="${esc(e.id)}" data-v="on">${icon('search')}Read key points from this</button>`) : ''}
         <button data-action="libOnPhone" data-ids="${esc(JSON.stringify([e.id]))}" data-on="${e.onPhone ? '' : '1'}">${icon('phone')}${e.onPhone ? 'Take off my phone' : 'Keep a copy on my phone'}</button>
         <button data-action="libBundle" data-ids="${esc(JSON.stringify([e.id]))}">${icon('printer')}Make a PDF with contents page…</button>
         <button data-action="libDel" class="danger">${icon('trash')}Delete</button></div></span>
@@ -3041,6 +3074,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.46.0', 'Project photos, payments and PDFs; key points only from letters', ['<b>Photos</b> on projects: before, during and after, with a caption, and linked to a part of the mind map or a step.', '<b>Money → Transactions → Add to a project…</b>: bank payments count as Spent on the project, so nothing is typed in twice.', '<b>Print or save as PDF</b> for a project or a case\'s plan: the mind map drawn, choices, steps, money, notes and photos.', '<b>Key points</b> now come only from letters and papers from someone else, not your own guides and notes. On any document, <b>More → Don\'t read key points from this</b> (or <b>Read key points from this</b>) decides for that one.']],
     ['2.45.1', 'One place to ask: Ask the secretary', ['<b>Ask your paperwork</b> is now <b>Ask the secretary…</b>: one box for any question, on Documents, Cases and Folders, in the Home buttons and Ctrl+K (on a case: <b>Secretary → Ask about this case…</b>).', 'As well as your letters and files, it now finds the <b>items</b> and <b>projects</b> your question is about, and its [numbers] open them.', 'If the secretary isn\'t set up or Ollama isn\'t running, the same box shows the matching passages from your papers instead, as before.']],
     ['2.45.0', 'Projects: mind maps, pros and cons, steps and a budget', ['<b>Home → Projects</b> (or <b>New → Project…</b>) is for anything you\'re working through: restoring a boat, house plans, a garden, a big decision. Link the items and documents that go with it.', 'Each project has a <b>mind map</b> (drag the bubbles, Tab adds a branch), <b>pros and cons</b> with how much each matters and a score, <b>steps</b> with dates, costs and who (dated steps show in Reminders), and a <b>budget</b> with spending and notes.', 'Every case has the same tools on a new <b>Plan</b> tab.', 'With the secretary set up, it can suggest branches, break a goal into steps, suggest pros and cons, and say what you might be missing or do next. You tick which suggestions to add.']],
     ['2.44.1', 'The secretary works in its own window', ['Explain, Draft a reply, Brief me, What next and Ask the secretary now open in their own window, so you can carry on using OpenSafe while it reads. Its taskbar button flashes when the answer is ready, and you can have more than one going.', 'In that window, click a [number] to open the letter in OpenSafe. A drafted reply has <b>Put it in a letter</b>, which opens it as a new letter in OpenSafe.']],
@@ -5143,6 +5177,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'aiCopy': { const t = state.aiLast || ''; try { await navigator.clipboard.writeText(t); toast('✓ Copied'); } catch (_) { toast("Couldn't copy"); } break; }
         case 'aiSaveNote': { const id = act.dataset.id, en = libEntry(id); if (!en || !state.aiLast) break; const note = `Secretary (${new Date().toLocaleDateString('en-GB')}):\n${state.aiLast}`; await run(() => keep.libSave(Object.assign({}, en, { notes: ((en.notes || '') + (en.notes ? '\n\n' : '') + note).slice(0, 20000) })), '✓ Saved in its notes'); await refresh(); break; }
         case 'kpHide': await run(() => keep.pointHide(act.dataset.lib, act.dataset.key, true), 'Hidden. Show it again on the letter\'s page.'); state.caseSums = {}; await refresh(); break;
+        case 'kpMode': { const r = await run(() => keep.pointsMode(act.dataset.lib, act.dataset.v)); if (r) toast(act.dataset.v === 'off' ? 'OpenSafe won\'t read key points from this one. (More → Read key points from this, to change it back.)' : (r.points || []).length ? `✓ ${r.points.length} key point${r.points.length === 1 ? '' : 's'} found` : 'No key points found in its words.', 5000); state.caseSums = {}; await refresh(); break; }
         case 'kpShow': await run(() => keep.pointHide(act.dataset.lib, act.dataset.key, false)); state.caseSums = {}; await refresh(); break;
         case 'mboxImport': await mboxDialog(act.dataset.kind || 'data'); break;
         case 'storageOpen': { const o = JSON.parse(act.dataset.o || '{}'); closeModal(); if (o.item) go('item', { itemId: o.item }); else if (o.lib) go('libitem', { libId: o.lib }); else if (o.place !== undefined) { state.place = o.place; go('places'); } break; }
@@ -5318,6 +5353,14 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'bRegEdit': regularForm(bdata().regular.find(r => r.id === act.dataset.id)); break;
         case 'bSelNone': state.bPick = new Set(); render(); break;
         case 'bSelDel': { const ids = [...state.bPick]; { await run(() => keep.budgetTxDelete(ids), 'Deleted'); state.bPick = new Set(); await refresh(); } break; }
+        case 'bSelProject': {
+          const ids = [...state.bPick], ps = state.snap.data.projects || [];
+          openModal(`<form class="dialog narrow" id="txProjForm"><div class="dh"><h2>${icon('flag')}Add to a project</h2></div><div class="db"><p class="muted" style="margin-top:0">${ids.length} payment${ids.length === 1 ? '' : 's'}. They'll count as Spent on the project's Budget &amp; notes.</p>
+            <label class="f s3">Project<select name="p">${ps.filter(x => x.status !== 'Done').concat(ps.filter(x => x.status === 'Done')).map(x => opt(x.id, x.name + (x.status === 'Done' ? ' (done)' : ''), '')).join('')}<option value="">None: take them off a project</option></select></label></div>
+            <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
+          $('#txProjForm').onsubmit = async (ev) => { ev.preventDefault(); const id = ev.target.elements.p.value; closeModal(); const n = await run(() => keep.budgetTxProject(ids, id), id ? `✓ Added to ${(projOf(id) || {}).name}` : 'Taken off the project'); if (n !== undefined) { state.bPick = new Set(); await refresh(); } };
+          break;
+        }
         case 'bSelCase': { const ids = [...state.bPick]; const name = await promptText('Add to a case', 'Case name (leave blank to take them off a case)', '', (state.snap.data.libCases || []).map(c => c.name)); if (name === null || name === undefined) break; await run(() => keep.budgetTxCase(ids, name.trim()), name.trim() ? `✓ Added to ${name.trim()}` : 'Taken off the case'); state.bPick = new Set(); await refresh(); break; }
         case 'bRuleDel': await run(() => keep.budgetRuleDelete(act.dataset.text)); await refresh(); budgetRulesForm(); break;
         case 'bUndo': { const n = await run(() => keep.budgetUndo(act.dataset.id)); await refresh(); budgetImportsForm(); toast(`Removed ${n} transaction${n === 1 ? '' : 's'}`); break; }

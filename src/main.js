@@ -345,7 +345,7 @@ const UNDOABLE = {
   'asset:delete': 'Item deleted', 'asset:deleteMany': (ids) => `${(ids || []).length} items deleted`, 'asset:bulk': (ids) => `${(ids || []).length} item${(ids || []).length === 1 ? '' : 's'} changed`,
   'lib:delete': 'Deleted', 'lib:move': 'Moved', 'lib:folderAdd': 'New folder', 'dupes:libMerge': 'Merged', 'dupes:namesMerge': 'Merged', 'dupes:notDup': 'Marked as not duplicates', 'place:rename': 'Place renamed', 'lib:folderRename': 'Folder renamed', 'lib:folderRemove': 'Folder removed', 'lib:renameCase': 'Case renamed', 'lib:markRemove': 'Highlight removed',
   'trip:delete': 'Packing list deleted', 'policy:delete': 'Policy deleted', 'complaint:delete': 'Complaint deleted', 'policy:historyRemove': 'Premium year deleted', 'service:delete': 'Service entry deleted', 'value:remove': 'Valuation removed',
-  'budget:txCategory': 'Category changed', 'budget:txDelete': 'Transactions deleted', 'budget:txCase': 'Case changed', 'budget:txSplits': 'Split changed', 'budget:txGoal': 'Goal changed',
+  'budget:txCategory': 'Category changed', 'budget:txDelete': 'Transactions deleted', 'budget:txCase': 'Case changed', 'budget:txProject': 'Project changed', 'budget:txSplits': 'Split changed', 'budget:txGoal': 'Goal changed',
   'budget:review': (id, a) => a === 'cancel' ? 'Bill marked cancelled' : 'Bill kept', 'budget:regularDelete': 'Bill deleted', 'budget:goalDelete': 'Goal deleted', 'budget:debtDelete': 'Debt deleted',
   'budget:otherDelete': 'Deleted', 'budget:categories': 'Categories changed', 'budget:ruleDelete': 'Rule deleted', 'budget:undo': 'Import taken back', 'budget:dismiss': 'Hidden', 'budget:ignoreFound': 'Hidden',
   'budget:savingMadeRemove': 'Removed', 'budget:goalMoneyRemove': 'Removed',
@@ -1078,7 +1078,44 @@ function registerIpc() {
   // ---------- projects and plans ----------
   const planTarget = (t) => { t = t || {}; return t.project ? { project: String(t.project) } : { caseName: String(t.caseName || '').slice(0, 120) }; };
   h('project:save', (p) => store.saveProject(p));
-  h('project:delete', (id) => store.deleteProject(String(id)));
+  h('project:delete', (id) => { const r = store.deleteProject(String(id)); setTimeout(() => { try { store.removeProjectFolder(String(id)); } catch (_) {} }, 75000); return r; }); // photos go once it can't be undone
+  h('project:filesPick', async (id) => {
+    const p = store.projects().find(x => x.id === String(id)); if (!p) throw new Error('Project not found');
+    const r = await dialog.showOpenDialog(win, { title: `Photos and videos for ${p.name}`, properties: ['openFile', 'multiSelections'], filters: [{ name: 'Photos and videos', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'mov', 'm4v', 'webm', 'avi', 'mkv', '3gp'] }] });
+    if (r.canceled) return { added: 0, errors: [] };
+    const res = { added: 0, errors: [] };
+    for (const f of r.filePaths.slice(0, 100)) {
+      try {
+        const isVideo = /\.(mp4|mov|m4v|webm|avi|mkv|3gp)$/i.test(f);
+        if (fs.statSync(f).size > (isVideo ? 1024 : 100) * 1024 * 1024) throw new Error(isVideo ? 'over 1 GB' : 'over 100 MB');
+        store.addProjectFile(p.id, path.basename(f), fs.readFileSync(f)); res.added++;
+      } catch (e) { res.errors.push(`${path.basename(f)}: ${e.message}`); }
+    }
+    return res;
+  });
+  h('project:fileSet', (id, fileId, patch) => store.setProjectFile(String(id), String(fileId), patch));
+  h('project:fileRemove', (id, fileId) => store.removeProjectFile(String(id), String(fileId)));
+  // the project (or a case's plan) as a PDF: map, choices, steps, money, notes and photos (made smaller to fit)
+  h('plan:pdf', async (t) => {
+    const target = planTarget(t), { nativeImage } = require('electron');
+    const b = store.planBrief(target); // checks it exists
+    const p = target.project ? store.projects().find(x => x.id === target.project) : null;
+    const meta = p || (store.data.caseList || []).find(c => c.name.toLowerCase() === String(target.caseName).toLowerCase()) || { name: target.caseName };
+    const plan = b.plan, about = (a) => a.startsWith('n:') ? ((plan.map.nodes.find(n => n.id === a.slice(2)) || {}).text || '') : a.startsWith('t:') ? ((plan.tasks.find(k => k.id === a.slice(2)) || {}).text || '') : '';
+    const photos = [];
+    for (const f of ((p && p.files) || []).filter(x => x.kind === 'photo').slice(0, 30)) {
+      try { const img = nativeImage.createFromBuffer(store.readAttachment(p.id, f.file)); if (img.isEmpty()) continue; const sz = img.getSize(); const small = sz.width > 900 ? img.resize({ width: 900 }) : img;
+        photos.push({ src: 'data:image/jpeg;base64,' + small.toJPEG(72).toString('base64'), caption: f.caption, about: about(f.about || ''), addedAt: f.addedAt }); } catch (_) { /* a photo that can't be read is left out */ }
+    }
+    const info = { title: b.title, kind: p ? p.kind : '', status: p ? p.status : '', aim: meta.aim || '', caseName: p ? '' : b.title,
+      items: p ? (p.assetIds || []).map(i => (store.getAsset(i) || {}).name).filter(Boolean) : [], docs: p ? (p.docIds || []).map(i => (store._allLibrary().find(e => e.id === i) || {}).title).filter(Boolean) : [],
+      tx: p ? store.projectTransactions(p.id) : [], photos };
+    const r = await dialog.showSaveDialog(win, { title: 'Save the plan as a PDF', defaultPath: path.join(app.getPath('documents'), `${b.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Plan'} - plan ${new Date().toISOString().slice(0, 10)}.pdf`), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    if (r.canceled || !r.filePath) return null;
+    fs.writeFileSync(r.filePath, Buffer.from(await renderHtmlToPdf(require('./projectpdf').html(plan, info, new Date().toISOString().slice(0, 10)))));
+    shell.openPath(r.filePath);
+    return { path: r.filePath };
+  });
   h('plan:get', (t) => store.getPlan(planTarget(t)));
   h('plan:save', (t, plan) => store.savePlan(planTarget(t), plan));
   h('plan:op', (t, op, a) => store.planOp(planTarget(t), String(op), a));
@@ -1093,6 +1130,7 @@ function registerIpc() {
       return kind === 'planProsCons' ? Object.assign({ text: res.text }, P.parseProsCons(res.text)) : { text: res.text, items: P.parseList(res.text) };
     } finally { aiJobs.delete(String(job)); }
   });
+  h('lib:pointsMode', (id, mode) => libNote(store.setPointsMode(String(id), String(mode || ''))));
   h('lib:pointHide', (id, key, hide) => libNote(store.setPointHidden(String(id), String(key), !!hide)));
   h('lib:suggestion', (id, use, keys) => { const r = libNote(store.useSuggestion(String(id), !!use, Array.isArray(keys) ? keys.map(String) : null)); if (r && r.caseName) refreshSuggestionsSoon(); return r; });
   h('lib:get', (id) => store.getLibraryEntry(String(id)));
@@ -1388,6 +1426,7 @@ function registerIpc() {
   h('budget:undo', (id) => { const n = store.undoImport(id); notifyChanged(); return n; });
   h('budget:categories', (list) => { const r = store.saveBudgetCategories(list); notifyChanged(); return r; });
   h('budget:txCategory', (ids, cat, rule) => { const r = store.setTransactionCategory(ids, cat, rule); notifyChanged(); return r; });
+  h('budget:txProject', (ids, id) => { const r = store.setTransactionProject(Array.isArray(ids) ? ids.map(String) : [], String(id || '')); notifyChanged(); return r; });
   h('budget:txCase', (ids, name) => { const r = store.setTransactionCase(ids, name); notifyChanged(); return r; });
   h('budget:txNote', (id, note) => { store.setTransactionNote(id, note); notifyChanged(); });
   h('budget:txDelete', (ids) => { const r = store.deleteTransactions(ids); notifyChanged(); return r; });

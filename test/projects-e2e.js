@@ -6,7 +6,11 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, dialog, shell } = require('electron');
+let saveN = 0;
+dialog.showSaveDialog = async () => ({ canceled: false, filePath: path.join(OUT, `plan-${++saveN}.pdf`) });
+dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.join(__dirname, '..', 'src', 'renderer', 'icon.png')] });
+shell.openPath = async () => '';
 const OUT = process.argv.slice(2).find(a => a.startsWith('/')) || '/tmp/okshots/projects';
 fs.mkdirSync(OUT, { recursive: true });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osproj-'));
@@ -19,6 +23,7 @@ let boatId, letterId;
   const e = s.saveLibraryEntry({ kind: 'document', title: 'Survey report', from: 'Marine surveyor', docDate: '2026-11-01', caseName: 'CMS recalculation' });
   letterId = e.id;
   s.data.settings.ai = { on: true, model: 'llama3.1:8b' };
+  s.budget(); s.data.budget.transactions.push({ id: 'txA', key: 'a', importId: 'x', account: 'Starling', date: '2026-11-20', amount: -4599, description: 'CHANDLERY LTD', type: '', bankCategory: '', categoryId: '', billId: '', caseName: '', note: '' });
   s.save();
 }
 let asked = [];
@@ -141,6 +146,32 @@ app.on('browser-window-created', (_e, win) => {
       R.askPrompt = asked[asked.length - 1].u.slice(0, 500);
       if (w) { await w.webContents.executeJavaScript(`[...document.querySelectorAll('#src a')].find(a => a.dataset.open.startsWith('item:')).click()`); await wait(700); R.askOpenedItem = await js(`document.querySelector('#view h1').innerText`); w.close(); }
       await fire('projOpen', { id: pr.id }); await wait(400);
+      // photos
+      await fire('planTab', { v: 'photos' }); await wait(300);
+      await fire('projPhotos'); await wait(1500);
+      R.photos = await js(`document.querySelectorAll('.pphoto img').length`);
+      await js(`(i => { i.value = 'Hull before'; i.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('[data-pf=caption]'))`); await wait(600);
+      await js(`(sel => { sel.value = [...sel.options].find(o => o.text === 'Part: Hull').value; sel.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('[data-pf=about]'))`); await wait(800);
+      R.photoSaved = (await data()).projects[0].files.map(f => ({ caption: f.caption, about: f.about.slice(0, 2) }));
+      R.imgLoaded = await js(`(i => i.complete && i.naturalWidth > 0)(document.querySelector('.pphoto img'))`);
+      await shot('p9-photos');
+      await fire('planTab', { v: 'map' }); await wait(300);
+      R.mapPhotoCount = await js(`[...document.querySelectorAll('.mmnode')].find(n => n.innerText.startsWith('Hull')).innerText.replace(/\\s+/g, ' ')`);
+      // a payment from Money counts as Spent
+      await js(`document.querySelector('[data-hub=money]').click()`); await wait(300);
+      await js(`document.querySelector('#nav .subnav [data-action=bTab][data-t=tx]').click()`); await wait(700);
+      await js(`(c => { c.click(); })(document.querySelector('[data-bpick]'))`); await wait(400);
+      R.projBtn = await js(`!!document.querySelector('[data-action=bSelProject]')`);
+      await fire('bSelProject'); await wait(400);
+      await js(`document.getElementById('txProjForm').requestSubmit()`); await wait(900);
+      R.txPill = await js(`[...document.querySelectorAll('[data-action=projOpen]')].map(x => x.innerText.trim())`);
+      await fire('projOpen', { id: pr.id }); await wait(500);
+      await fire('planTab', { v: 'money' }); await wait(400);
+      R.moneyWithBank = await js(`document.querySelector('.planmoney').innerText.replace(/\\s+/g, ' ')`);
+      R.fromMoney = await js(`[...document.querySelectorAll('.rowi')].map(r => r.innerText.replace(/\\s+/g, ' ')).filter(t => /CHANDLERY/.test(t))`);
+      // PDF
+      await fire('planPdf'); await wait(4500);
+      R.pdf = fs.existsSync(path.join(OUT, 'plan-1.pdf')) ? fs.statSync(path.join(OUT, 'plan-1.pdf')).size : 0;
       // reminders
       await js(`document.querySelector('[data-hub=home]').click()`); await wait(300);
       await js(`document.querySelector('#nav .subnav [data-nav=reminders]').click()`); await wait(500);

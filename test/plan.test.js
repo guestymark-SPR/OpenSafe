@@ -146,3 +146,58 @@ test('Ask the secretary also finds the items and projects a question is about', 
   assert.match(m[1].content, /\[1\] Item recorded in OpenSafe: "Moody 37"/);
   assert.doesNotMatch(m[1].content, /Passages from/);
 });
+
+test('key points: letters from others, not your own guides and notes; always or never on its page', () => {
+  const s = tmpStore();
+  s.data.settings.letterFrom = { name: 'Mark Guest' };
+  const GUIDE = 'Step 1. Ask CMS for a mandatory reconsideration within one month of the decision.\nThey decided to award £15,500. You must send the form within 28 days.';
+  const LETTER = 'Dear Mr Guest\n\nWe have decided to make an award of £15,500. Please send copies of your hospital letters within 28 days of the date of this letter.\n\nYours sincerely';
+  const add = (title, from, text) => { const e = s.saveLibraryEntry({ kind: 'document', title, from, docDate: '2026-11-10' }); s.addLibraryFile(e.id, 'a.txt', Buffer.from(text)); s.setLibraryText(e.id, s.getLibraryEntry(e.id).files[0].id, text); return s.getLibraryEntry(e.id); };
+  const guide = add('CMS Medical Discharge Guide', '', GUIDE);
+  assert.ok(!(guide.points || []).length, 'own guide: no key points');
+  assert.ok(!(add('My notes', 'Mark Guest', GUIDE).points || []).length, 'from me: none');
+  assert.ok((add('Award', 'Veterans UK', GUIDE).points || []).length, 'from someone else: read');
+  assert.ok((add('Award letter', '', LETTER).points || []).length, 'looks like a letter: read');
+  assert.ok((s.setPointsMode(guide.id, 'on').points || []).length, 'always read');
+  assert.ok(!(s.setPointsMode(guide.id, 'off').points || []).length);
+  const back = new Store(s.dir); back.load();
+  assert.equal(back.getLibraryEntry(guide.id).pointsMode, 'off');
+});
+
+test('projects: payments from Money, photos, and the PDF page', () => {
+  const s = tmpStore();
+  const p = s.saveProject({ name: 'Boat restoration', aim: 'Sail by June' });
+  s.budget();
+  s.data.budget.transactions.push({ id: 'tx1', date: '2026-11-20', amount: -4599, description: 'CHANDLERY LTD' }, { id: 'tx2', date: '2026-11-21', amount: -1000, description: 'Tesco' });
+  assert.equal(s.setTransactionProject(['tx1'], p.id), 1);
+  assert.throws(() => s.setTransactionProject(['tx2'], 'nope'), /not found/);
+  assert.deepEqual(s.projectTransactions(p.id).map(t => t.id), ['tx1']);
+  assert.match(s.planBrief({ project: p.id }).text, /spent £45\.99 \(including £45\.99 in 1 payment from the bank\)/);
+  const jpg = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'icon.png'));
+  const f = s.addProjectFile(p.id, 'before.png', jpg);
+  assert.throws(() => s.addProjectFile(p.id, 'x.exe', jpg), /only photos/);
+  let plan = s.planOp({ project: p.id }, 'addNodes', { texts: ['Hull'] });
+  s.setProjectFile(p.id, f.id, { caption: 'Hull before', about: 'n:' + plan.map.nodes[1].id });
+  s.setProjectFile(p.id, f.id, { about: 'bad value' });
+  assert.equal(s.projects()[0].files[0].about, '');
+  assert.deepEqual(s.readAttachment(p.id, f.file), jpg);
+  // saving the project's details keeps its photos
+  s.saveProject({ id: p.id, name: 'Boat restoration', status: 'On hold' });
+  assert.equal(s.projects()[0].files.length, 1);
+  plan = s.getPlan({ project: p.id });
+  plan.tasks.push({ id: 't1', text: 'Book <lift>', due: '2026-11-01', cost: 30000 });
+  plan.choices.push({ id: 'c', q: 'Engine?', picked: 'o1', options: [{ id: 'o1', name: 'Rebuild', points: [{ side: 'pro', text: 'Cheaper', w: 3 }] }, { id: 'o2', name: 'Replace', points: [{ side: 'con', text: 'Dear', w: 1 }] }] });
+  plan.budget = 100000;
+  const html = require('../src/projectpdf').html(plan, { title: 'Boat restoration', aim: 'Sail by June', tx: s.projectTransactions(p.id), photos: [{ src: 'data:image/jpeg;base64,AA', caption: 'Hull before', about: 'Hull' }] }, '2026-11-30');
+  assert.match(html, /<svg class="map"/);
+  assert.match(html, /Book &lt;lift&gt;/);
+  assert.match(html, /class="late">1 Nov 2026/);
+  assert.match(html, /Rebuild<\/b> · score \+3 · <b>chosen/);
+  assert.match(html, /CHANDLERY LTD \(bank\)/);
+  assert.match(html, /Spent<b>£45\.99/);
+  assert.match(html, /Hull before · Hull/);
+  assert.doesNotMatch(html, /<script/);
+  s.removeProjectFile(p.id, f.id);
+  assert.equal(s.projects()[0].files.length, 0);
+  s.deleteProject(p.id); assert.ok(s.removeProjectFolder(p.id));
+});

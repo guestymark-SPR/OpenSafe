@@ -98,7 +98,7 @@ function cleanMoney(v) {
   if (!Number.isFinite(n) || n < 0) return null;
   return Math.round(n * 100) / 100;
 }
-const KEYPOINTS_V = 1; // raise when the way key points are found changes, so letters are read again
+const KEYPOINTS_V = 2; // raise when the way key points are found changes, so letters are read again
 const pointKey = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9£]+/g, ' ').trim().slice(0, 100);
 const refNorm = (r) => String(r || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const refOk = (n) => n.length >= 5 && /\d/.test(n);
@@ -576,7 +576,8 @@ class Store {
     if (existing && Array.isArray(existing.points)) e.points = existing.points.slice(0, 20);
     if (existing && existing.pointsV) e.pointsV = existing.pointsV;
     if (existing && Array.isArray(existing.pointsHidden)) e.pointsHidden = existing.pointsHidden.slice(0, 200).map(String);
-    if (existing && (e.sent !== existing.sent || e.docDate !== existing.docDate)) e.pointsV = 0; // sent, or the date changed: look again
+    if (existing && ['on', 'off'].includes(existing.pointsMode)) e.pointsMode = existing.pointsMode; // key points: always read, or never (set on the letter's page)
+    if (existing && (e.sent !== existing.sent || e.docDate !== existing.docDate || e.from !== existing.from)) e.pointsV = 0; // sent, or the date changed: look again
     if (existing && existing.sortChecked) e.sortChecked = true;
     if (existing && /^\d{4}-\d{2}-\d{2}$/.test(existing.textDate || '')) e.textDate = existing.textDate; // the date read from its words // looked at once by the folder sorter; never sorted again on its own
     if (existing && existing.autoSorted && existing.autoSorted.folder === e.folder) e.autoSorted = existing.autoSorted; // put there by the sorter (it can be undone)
@@ -823,13 +824,31 @@ class Store {
   }
   /** Key points read from a letter you received (decisions, money, dates, what they want, your rights). Points you hid stay hidden. */
   _keyPoints(e) {
-    if (e.kind !== 'document' || e.sent || e.call) { delete e.points; e.pointsV = KEYPOINTS_V; return; }
     const text = Object.values(e.text || {}).join('\n\n');
+    if (e.kind !== 'document' || e.sent || e.call || !this._pointsWanted(e, text)) { delete e.points; e.pointsV = KEYPOINTS_V; return; }
     const pts = text.trim() ? require('./keypoints').keyPoints(text, e.docDate || e.textDate || '') : [];
     const hidden = new Set(e.pointsHidden || []);
     e.points = pts.map(p => Object.assign(p, { key: pointKey(p.text) }, hidden.has(pointKey(p.text)) ? { hidden: true } : {}));
     if (!e.points.length) delete e.points;
     e.pointsV = KEYPOINTS_V;
+  }
+  /** Key points are for letters and papers from someone else, not your own guides and notes:
+   *  read when it says who it's from (and that isn't you), or its words look like a letter. "Always" or "never" on its page wins. */
+  _pointsWanted(e, text) {
+    if (e.pointsMode === 'on') return true;
+    if (e.pointsMode === 'off') return false;
+    const norm = (x) => String(x || '').toLowerCase().replace(/\b(mr|mrs|ms|miss|dr)\b\.?/g, '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+    const me = norm((this.data.settings.letterFrom || {}).name), from = norm(e.from);
+    if (from && !['me', 'myself', 'mine'].includes(from) && from !== me) return true;
+    return /\bdear\s+(sir|madam|mr|mrs|ms|miss|dr|[a-z]+)/i.test(text) && /\byours\s+(sincerely|faithfully|truly)\b|\b(our|your)\s+ref(erence)?\b|\breference\s*(number|no)?\s*[:.]/i.test(text);
+  }
+  /** Key points on one document: '' (OpenSafe decides), 'on' (always read) or 'off' (never). */
+  setPointsMode(id, mode) {
+    const { e } = this._libFind(id);
+    if (['on', 'off'].includes(mode)) e.pointsMode = mode; else delete e.pointsMode;
+    this._keyPoints(e);
+    e.updatedAt = nowIso(); this.save();
+    return e;
   }
   /** Hide (or show again) a key point that's wrong or doesn't matter. */
   setPointHidden(id, key, hide) {
@@ -2555,6 +2574,7 @@ class Store {
       status: PROJECT_STATUSES.includes(input.status) ? input.status : 'Active',
       assetIds: ids(input.assetIds, 200), docIds: ids(input.docIds, 300),
       plan: P.normPlan(input.plan !== undefined ? input.plan : existing.plan, name),
+      files: (Array.isArray(existing.files) ? existing.files : []).filter(f => f && f.id && f.file).slice(0, 500), // photos: only changed by add/remove
       createdAt: existing.createdAt || nowIso(), updatedAt: nowIso()
     };
   }
@@ -2580,6 +2600,42 @@ class Store {
     this.data.projects = (this.data.projects || []).filter(p => p.id !== id);
     if (this.data.projects.length === n) throw new Error('Project not found');
     this.save(); return true;
+  }
+  /** Photos (and videos) of a project: before, during and after. Each can be about a branch of the map or a step. */
+  addProjectFile(projectId, originalName, buffer) {
+    const p = (this.data.projects || []).find(x => x.id === projectId); if (!p) throw new Error('Project not found');
+    const ext = path.extname(originalName || '').toLowerCase();
+    const kind = VIDEO_EXT.has(ext) ? 'video' : IMAGE_EXT.has(ext) ? 'photo' : null;
+    if (!kind) throw new Error(`${originalName}: only photos (JPG, PNG, WebP, GIF) and videos can be added to a project.`);
+    if ((p.files || []).length >= 500) throw new Error('A project can have up to 500 photos and videos.');
+    const id = uid(), file = id + ext;
+    this._storeFile({ id: p.id }, file, buffer);
+    const rec = { id, file, name: safeFileName(originalName), kind, addedAt: nowIso(), caption: '', about: '' };
+    p.files = p.files || []; p.files.push(rec);
+    this.save();
+    return rec;
+  }
+  /** Change a photo's caption, or what it's about ('' the whole project, 'n:<branch id>' or 't:<step id>'). */
+  setProjectFile(projectId, fileId, patch) {
+    const p = (this.data.projects || []).find(x => x.id === projectId); if (!p) throw new Error('Project not found');
+    const f = (p.files || []).find(x => x.id === fileId); if (!f) throw new Error('Photo not found');
+    patch = patch || {};
+    if (patch.caption !== undefined) f.caption = cleanString(patch.caption, 300);
+    if (patch.about !== undefined) f.about = /^[nt]:[A-Za-z0-9_-]{1,40}$/.test(String(patch.about)) ? String(patch.about) : '';
+    this.save(); return f;
+  }
+  removeProjectFile(projectId, fileId) {
+    const p = (this.data.projects || []).find(x => x.id === projectId); if (!p) throw new Error('Project not found');
+    const i = (p.files || []).findIndex(x => x.id === fileId); if (i < 0) throw new Error('Photo not found');
+    const [f] = p.files.splice(i, 1);
+    try { fs.unlinkSync(this.attachmentPath(p.id, f.file)); } catch (_) { /* already gone */ }
+    this.save(); return true;
+  }
+  /** A deleted project's photos, once it can no longer be undone. */
+  removeProjectFolder(projectId) {
+    if ((this.data.projects || []).some(x => x.id === projectId)) return false;
+    try { fs.rmSync(this._assetDir(projectId), { recursive: true, force: true }); } catch (_) { /* nothing there */ }
+    return true;
   }
   /** Where a plan lives: { project: id } or { caseName }. A case gets its details entry if it hasn't one yet. */
   _planHost(target, make) {
@@ -2642,7 +2698,9 @@ class Store {
       for (const o of c.options) lines.push(`  Option "${o.name}" (score ${P.optionScore(o)})${c.picked === o.id ? ' — chosen' : ''}`, ...o.points.map(x => `    ${x.side === 'con' ? 'Con' : 'Pro'} (weight ${x.w}): ${x.text}`));
     }
     if (plan.tasks.length) { lines.push('', `Steps (${st.done} of ${st.tasks} done):`); for (const t of plan.tasks) lines.push(`  [${t.done ? 'x' : ' '}] ${t.text}${t.due ? `, by ${t.due}` : ''}${t.cost ? `, about ${gbp(t.cost)}` : ''}${t.who ? `, ${t.who}` : ''}`); }
-    lines.push('', `Money: budget ${st.budget ? gbp(st.budget) : 'not set'}, steps add up to ${gbp(st.estimate)}, spent ${gbp(st.spent)}.`);
+    const tx = target.project ? this.projectTransactions(host.id) : [];
+    const fromMoney = -tx.reduce((a, t) => a + t.amount, 0);
+    lines.push('', `Money: budget ${st.budget ? gbp(st.budget) : 'not set'}, steps add up to ${gbp(st.estimate)}, spent ${gbp(st.spent + fromMoney)}${tx.length ? ` (including ${gbp(fromMoney)} in ${tx.length} payment${tx.length === 1 ? '' : 's'} from the bank)` : ''}.`);
     if (plan.notes) lines.push('', 'Notes:', plan.notes.slice(0, 4000));
     return { title, text: lines.join('\n'), plan };
   }
@@ -2791,6 +2849,20 @@ class Store {
     for (const t of b.transactions) if (want.has(t.id)) { t.caseName = c; n++; }
     this.save();
     return n;
+  }
+  /** Payments for a project: they count as Spent on its Budget & notes. '' takes them off. */
+  setTransactionProject(ids, projectId) {
+    const b = this.budget(), want = new Set(ids || []);
+    const p = projectId ? (this.data.projects || []).find(x => x.id === String(projectId)) : null;
+    if (projectId && !p) throw new Error('Project not found');
+    let n = 0;
+    for (const t of b.transactions) if (want.has(t.id)) { t.projectId = p ? p.id : ''; n++; }
+    this.save();
+    return n;
+  }
+  /** A project's payments from Money: [{ id, date, description, amount (pence, minus = paid out) }]. */
+  projectTransactions(projectId) {
+    return (((this.data.budget || {}).transactions) || []).filter(t => t.projectId && t.projectId === projectId).map(t => ({ id: t.id, date: t.date, description: t.description, amount: t.amount }));
   }
   setTransactionNote(id, note) { const t = this.budget().transactions.find(x => x.id === id); if (!t) throw new Error('Transaction not found'); t.note = cleanString(note, 500); this.save(); }
   deleteTransactions(ids) { const b = this.budget(), want = new Set(ids || []); const before = b.transactions.length; b.transactions = b.transactions.filter(t => !want.has(t.id)); this.save(); return before - b.transactions.length; }
