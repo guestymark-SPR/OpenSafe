@@ -296,3 +296,9 @@ blockquote.pre{white-space:pre-wrap}
 .pphoto img,.pphoto video{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--surface2);cursor:zoom-in}
 .pphotofoot{display:flex;gap:6px;align-items:center}.pphotofoot select{flex:1;min-width:0;font-size:12px}
 .mmcount .ic{width:11px;height:11px;vertical-align:-1px}
+.habitshead{display:flex;align-items:center;gap:8px}
+.habittips{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin-bottom:10px}
+.habittip{display:flex;flex-direction:column;gap:6px}
+.habittop{display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+.habitacts{display:flex;gap:6px;margin-top:auto}
+.habitgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px;margin-bottom:6px}

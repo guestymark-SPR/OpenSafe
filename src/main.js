@@ -104,7 +104,8 @@ function budgetNow() {
   if (check.fees.list) { check.fees.list = check.fees.list.filter(f => !b.dismissed.includes('fee:' + f.id)); check.fees.total = check.fees.list.reduce((t, f) => t + f.amount, 0); check.fees.perYear = check.days ? Math.round(check.fees.total * 365 / check.days) : 0; if (!check.fees.list.length) check.fees = []; }
   check.potential = (check.fees.perYear || 0) + check.small.reduce((t, g) => t + Math.round(g.perYear / 2), 0) + check.rising.reduce((t, r) => t + r.perYear, 0) + check.doubles.reduce((t, d) => t + d.amount, 0);
   check.made = { list: b.savingsMade.slice().reverse(), perYear: b.savingsMade.reduce((t, x) => t + x.perYear, 0) };
-  return { today, nowKey, periods, months, carried, accounts, forecast: fc, found, check, sinking: B.sinking(b.regular, today), netWorth: nw, debts, alerts,
+  let habits = null; try { habits = require('./habits').habits(b, today, b.tipsHidden || {}); } catch (_) { habits = null; }
+  return { habits, today, nowKey, periods, months, carried, accounts, forecast: fc, found, check, sinking: B.sinking(b.regular, today), netWorth: nw, debts, alerts,
     flex: B.flexPlan(b, today, b.settings.flexLimit),
     plan: B.plan(b, today), goals: Object.fromEntries(b.goals.map(g => [g.id, B.goalStatus(g, b.transactions, today)])) };
 }
@@ -1018,6 +1019,10 @@ function registerIpc() {
       sources = hits.map((h, i) => ({ n: i + 1, id: h.id, title: h.title, from: h.from, date: h.date, where: h.where, passage: h.passage }))
         .concat(things.map((x, i) => ({ n: hits.length + i + 1, id: x.kind + ':' + x.id, title: x.title, from: x.kind === 'item' ? 'Item in OpenSafe' : 'Project in OpenSafe', date: '' })));
       messages = ai.askPrompt(String(args.q), hits, things);
+    } else if (kind === 'money') {
+      const bn = budgetNow(); const text = require('./habits').habitsText(bn && bn.habits, bn && bn.check);
+      if (!text) throw new Error('Import at least one whole month of bank statements first (Money → Import statement).');
+      messages = ai.moneyPrompt(text, String(args.q || '').slice(0, 300));
     } else if (ai.PLAN_KINDS.includes(kind)) {
       const t = args.target || {}, target = t.project ? { project: String(t.project) } : { caseName: String(t.caseName || '') };
       const b = store.planBrief(target);
@@ -1037,7 +1042,7 @@ function registerIpc() {
   const secWins = new Map(); // webContents id → { w, ac, done, id (letter), reply }
   h('ai:window', (req) => {
     req = req || {};
-    const kinds = ['explain', 'reply', 'caseBrief', 'caseNext', 'ask', 'planReview', 'planNext'];
+    const kinds = ['explain', 'reply', 'caseBrief', 'caseNext', 'ask', 'planReview', 'planNext', 'money'];
     if (!kinds.includes(req.kind)) throw new Error('Unknown request');
     const w = new BrowserWindow({
       width: 820, height: 860, minWidth: 520, minHeight: 420, title: String(req.title || 'Secretary').slice(0, 120) + ' · OpenSafe secretary',
@@ -1427,6 +1432,7 @@ function registerIpc() {
   h('budget:undo', (id) => { const n = store.undoImport(id); notifyChanged(); return n; });
   h('budget:categories', (list) => { const r = store.saveBudgetCategories(list); notifyChanged(); return r; });
   h('budget:txCategory', (ids, cat, rule) => { const r = store.setTransactionCategory(ids, cat, rule); notifyChanged(); return r; });
+  h('budget:tipHide', (key) => { const b = store.budget(); b.tipsHidden = b.tipsHidden || {}; const d = new Date(); d.setDate(d.getDate() + 90); b.tipsHidden[String(key).slice(0, 80)] = d.toISOString().slice(0, 10); store.save(); notifyChanged(); return true; });
   h('budget:txProject', (ids, id) => { const r = store.setTransactionProject(Array.isArray(ids) ? ids.map(String) : [], String(id || '')); notifyChanged(); return r; });
   h('budget:txCase', (ids, name) => { const r = store.setTransactionCase(ids, name); notifyChanged(); return r; });
   h('budget:txNote', (id, note) => { store.setTransactionNote(id, note); notifyChanged(); });

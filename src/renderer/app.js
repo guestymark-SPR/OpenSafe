@@ -1802,6 +1802,24 @@
         ${rows || `<tr><td colspan="5" class="muted">No spending in ${esc(monthName(state.bm))} yet.${b.categories.some(c => c.limit) ? '' : ' Set monthly limits under More → Categories and monthly limits.'}</td></tr>`}
         ${unc ? `<tr><td><a href="#" data-action="bCatTx" data-cat="none"><i>No category</i></a></td><td class="num">${gbp(unc)}</td><td></td><td></td><td></td></tr>` : ''}</tbody></table></div>`;
   }
+  /** Your spending habits, learned from your statements (src/habits.js), and tips that follow from them. */
+  function habitsHtml() {
+    const H = bCalc().habits;
+    const ask = `${dd('Ask the secretary', [{ label: 'Ideas for saving more', action: 'bAiMoney', icon: 'pound' }, { label: 'Ask about my spending…', action: 'bAiMoneyAsk', icon: 'search' }], { iconName: 'users', title: 'The secretary: an AI on this PC that reads these figures' })}`;
+    if (!H || !H.months) return `<div class="section-title" style="margin-top:18px">${icon('chart')} Your spending habits</div><p class="muted">Once you've imported at least one whole month of statements, OpenSafe learns your usual month, where the money goes and when, and gives tips from it.</p>`;
+    const mon = (k) => k ? new Date(k + '-01T00:00:00Z').toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
+    const live = H.categories.some(r => r.soFar != null);
+    return `<div class="section-title habitshead" style="margin-top:18px">${icon('chart')} Your spending habits <span class="spacer"></span>${ask}</div>
+      <p class="muted" style="margin:-4px 0 8px">Learned from ${H.months} whole month${H.months === 1 ? '' : 's'} of your statements (${mon(H.from)}${H.months > 1 ? ' to ' + mon(H.to) : ''}), everyday spending only: bills, transfers and savings are left out. It's worked out again with every import.</p>
+      ${H.tips.length ? `<div class="habittips">${H.tips.map(t => `<div class="card habittip"><div class="habittop"><b>${esc(t.title)}</b>${t.yearly ? `<span class="pill good">up to ${gbp(t.yearly)} a year</span>` : ''}</div><div>${esc(t.text)}</div>
+        <div class="habitacts">${t.category ? `<button class="btn small" data-action="bTab" data-t="overview">See this month</button>` : ''}<button class="btn small ghost" data-action="bTipHide" data-key="${esc(t.key)}" title="Hide this tip for three months">Not for me</button></div></div>`).join('')}</div>` : ''}
+      <div class="habitgrid"><div class="card" style="padding:0"><table class="list"><thead><tr><th>A usual month</th><th class="num">Usually</th>${live ? '<th class="num">This month</th>' : ''}</tr></thead><tbody>
+        ${H.categories.map(r => `<tr><td>${esc(r.name)}</td><td class="num">${gbp(r.usual)}</td>${live ? `<td class="num">${r.soFar != null ? gbp(r.soFar) : ''}${r.pace != null && r.pace > r.usual * 1.2 ? ` <span class="pill warn" title="On course for ${gbp(r.pace)}">▲</span>` : ''}</td>` : ''}</tr>`).join('')}
+        <tr><td><b>In all</b></td><td class="num"><b>${gbp(H.usualTotal)}</b></td>${live ? '<td></td>' : ''}</tr></tbody></table></div>
+      <div class="card" style="padding:0"><table class="list"><thead><tr><th>Where it goes</th><th class="num">A month</th><th class="num">Visits</th><th class="num">A time</th></tr></thead><tbody>
+        ${H.places.map(p => `<tr><td>${esc(p.name)}${p.category ? `<div class="meta">${esc(p.category)}</div>` : ''}</td><td class="num">${gbp(p.perMonth)}</td><td class="num">${p.visits}</td><td class="num">${gbp(p.average)}</td></tr>`).join('') || '<tr><td class="muted">Nothing over £10 a month yet.</td></tr>'}</tbody></table></div></div>
+      <p class="faint small">${[H.payday && `${H.payday.share}% of it is spent in the week after money comes in.`, H.weekend != null && `${H.weekend}% on weekends.`, H.eatingOut && H.eatingOut.times && `Eating out about ${H.eatingOut.times} times a month.`, H.groceries && H.groceries.trips && `About ${H.groceries.trips} food shops a month.`].filter(Boolean).join(' ')}</p>`;
+  }
   /** Ways to save: findings from your own statements, each with what it's worth a year and what to do. */
   function budgetSave() {
     const C = bCalc().check || { twice: [], fees: [], small: [], rising: [], doubles: [], bills: [], made: { list: [], perYear: 0 } }, b = bdata();
@@ -1812,6 +1830,7 @@
       <div class="card tile"><div class="lbl">Could save</div><div class="num">${gbp(C.potential)} <span style="font-size:14px;font-weight:400" class="muted">a year</span></div><div class="faint small">If you made every change below: no bank charges, half the small spending, categories back to where they were, and any double charges refunded. From ${C.days} days of your statements.</div></div>
       <div class="card tile"><div class="lbl">Savings you've made</div><div class="num">${gbp(C.made.perYear)} <span style="font-size:14px;font-weight:400" class="muted">a year</span></div><div class="faint small">${C.made.list.length ? `${C.made.list.length} change${C.made.list.length === 1 ? '' : 's'} so far. ` : ''}Cancel something below, or <a href="#" data-action="bMadeNew">note a saving you made</a> (a cheaper deal, say).</div></div></div>`;
     if (C.leftover) h += `<div class="note" style="margin-top:12px">${icon('check')} Over the last ${C.leftover.months} months you had about <b>${gbp(C.leftover.perMonth)} a month</b> left over. Moving it to savings on payday, before it gets spent, is the simplest saving of all. <a href="#" data-action="bLeftGoal" data-amt="${C.leftover.perMonth}">Start a savings goal with it</a></div>`;
+    h += habitsHtml();
     // double charges
     if ((C.twice || []).length) h += sec(`${icon('duplicate')} Paying twice?`, 'Things you may be paying for more than once: two regular payments to the same place, the same subscription from two accounts, or two services that do the same job. They may be on purpose: these are just worth a look.', `<div class="card" style="padding:0"><table class="list"><tbody>${C.twice.map(t => `<tr><td><b>${esc(t.title)}</b><div class="meta">${t.names.map((n, i) => esc(n) + (t.amounts ? ' ' + gbp(t.amounts[i]) : '')).join(' · ')}</div></td><td class="num nowrap">${t.perYear ? `up to ${gbp(t.perYear)} a year` : ''}</td></tr>`).join('')}</tbody></table></div>`);
     if (C.doubles.length) h += sec(`${icon('alert')} Possible double charges`, 'The same amount to the same place within a day. If one is a mistake, ask the shop or your bank for it back.', `<div class="card" style="padding:0"><table class="list"><tbody>${C.doubles.map(d => `<tr><td>${esc(d.description)}</td><td class="meta nowrap">${ukDate(d.date)}</td><td class="num">${gbp(d.amount)} twice</td><td style="text-align:right"><button class="btn small" data-action="bDismiss" data-key="dbl:${esc(d.b)}">It's fine</button></td></tr>`).join('')}</tbody></table></div>`);
@@ -3074,6 +3093,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.48.0', 'Your spending habits, and saving tips from them', ['<b>Money → Ways to save → Your spending habits</b>: your usual month for each category, where the money goes, how much goes in the week after payday and at weekends, and how this month is going, learned from your statements.', '<b>Tips</b> from your habits, each with what it could save a year. <b>Not for me</b> hides one for three months.', '<b>Ask the secretary → Ideas for saving more</b>: the AI on your PC reads the same figures and suggests savings, showing how each is worked out.']],
     ['2.47.2', 'Shopping gets its category on its own', ['Payments to well-known shops now get a category without a rule: Tesco, Sainsbury\'s, Asda, Morrisons, Aldi, Lidl and other supermarkets in <b>Groceries</b>; their petrol stations and Shell, BP and Esso in <b>Fuel and transport</b>; plus cafés and takeaways, phone, energy, water, DIY, clothes, pets, chemists and more.', 'Your own rules still come first, and a category you\'ve chosen is never changed. Payments already imported with no category are filled in once.']],
     ['2.47.1', 'Fix: bills and income not found in your statements', ['<b>Found in your statements</b> (Money → Bills &amp; income) missed most regular payments when your latest statement was a few weeks old, when the bank adds a reference that changes each time, when one payment moved because of a weekend or bank holiday, and for payments 30 days apart (wrongly tried as every 4 weeks). All four are fixed.']],
     ['2.47.0', 'Projects on your phone, and shortcuts', ['<b>OpenSafe Capture → Items → Projects</b>: tick steps, add steps and spending on the phone; they come back to the PC with your next Send (load a new inventory file on the phone first).', 'Long-press the Capture icon for shortcuts: Scan a label, Scan a letter, Spending receipt, Log a call.']],
@@ -5342,6 +5362,9 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'bDebtEdit': debtForm(bdata().debts.find(d => d.id === act.dataset.id)); break;
         case 'bBelongings': e.preventDefault(); await run(() => keep.budgetSettings({ belongings: (bdata().settings || {}).belongings === false })); await refresh(); break;
         case 'bSplit': splitForm(bdata().transactions.find(t => t.id === act.dataset.id)); break;
+        case 'bTipHide': await run(() => keep.budgetTipHide(act.dataset.key), 'Hidden for three months'); await refresh(); break;
+        case 'bAiMoney': aiWindow('Ideas for saving more', 'money', {}); break;
+        case 'bAiMoneyAsk': { const q = await promptText('Ask about my spending', 'Your question', '', []); if (q && q.trim()) aiWindow('Spending: ' + q.trim(), 'money', { q: q.trim() }); break; }
         case 'bFoundIgnore': await run(() => keep.budgetIgnoreFound(act.dataset.key)); await refresh(); break;
         case 'bFoundAdd': { const f = bCalc().found || []; const pick = [...document.querySelectorAll('[data-found]')].filter(x => x.checked).map(x => f[Number(x.dataset.found)]).filter(Boolean);
           if (!pick.length) break;

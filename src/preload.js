@@ -194,6 +194,7 @@ contextBridge.exposeInMainWorld('keep', {
   budgetTxCategory: (ids, cat, rule) => call('budget:txCategory', ids, cat, rule),
   budgetTxCase: (ids, name) => call('budget:txCase', ids, name),
   budgetTxProject: (ids, id) => call('budget:txProject', ids, id),
+  budgetTipHide: (key) => call('budget:tipHide', key),
   projectFilesPick: (id) => call('project:filesPick', id),
   projectFileSet: (id, fileId, patch) => call('project:fileSet', id, fileId, patch),
   projectFileRemove: (id, fileId) => call('project:fileRemove', id, fileId),

@@ -126,4 +126,15 @@ function planPrompt(kind, brief, args, extra) {
   return [{ role: 'system', content: planRules() }, { role: 'user', content: `Today is ${today()}.\n\nThe plan (from OpenSafe):\n${cut(brief, 14000)}${extra ? `\n\nWhat has happened in the case so far (oldest first):\n${cut(extra, 6000)}` : ''}\n\n${PLAN_ASK[kind](args || {})}` }];
 }
 
-module.exports = { planPrompt, PLAN_KINDS: Object.keys(PLAN_ASK), setName, BASE, MODELS, isCloud, status, pull, chat, explainPrompt, replyPrompt, casePrompt, askPrompt, cut, paper };
+/** Ideas for saving, from the habits OpenSafe worked out from the statements. */
+function moneyPrompt(summary, question) {
+  return [{ role: 'system', content: `You are a careful, practical helper looking at ${WHO}'s own spending, worked out from their bank statements.
+Rules:
+- Use UK English and plain, short sentences. Money as £1,234.
+- Use only the figures below. Never invent amounts, prices, interest rates, deals or products. Don't name or recommend banks, cards, loans, investments or other financial products.
+- Be specific: each idea should name the category or place and the sum it could save, worked out from the figures given (say how).
+- Be kind and realistic, not preachy. Essentials (food, energy, rent) can be trimmed, not cut.
+- You are not a financial adviser. For free, impartial money guidance, mention MoneyHelper (backed by the government); for debt worries, Citizens Advice or StepChange.` },
+    { role: 'user', content: `Today is ${today()}.\n\n${cut(summary, 9000)}\n\n${question ? `Question: ${question}\n\nAnswer it from the figures above, then add up to three ideas for saving.` : `Give ${WHO}:\n1. Three to five ideas for saving more, biggest saving first, each with the sum a year and how it was worked out.\n2. One habit that's already going well, if the figures show one.\n3. A realistic amount to move to savings each month, from what's left over, and when (for example on payday).`}` }];
+}
+module.exports = { moneyPrompt, planPrompt, PLAN_KINDS: Object.keys(PLAN_ASK), setName, BASE, MODELS, isCloud, status, pull, chat, explainPrompt, replyPrompt, casePrompt, askPrompt, cut, paper };
