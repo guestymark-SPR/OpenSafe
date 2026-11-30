@@ -11,6 +11,13 @@ async function call(ch, ...args) {
 
 contextBridge.exposeInMainWorld('keep', {
   lastError: () => lastError,
+  projectSave: (p) => call('project:save', p),
+  projectDelete: (id) => call('project:delete', id),
+  planGet: (t) => call('plan:get', t),
+  planSave: (t, plan) => call('plan:save', t, plan),
+  planOp: (t, op, a) => call('plan:op', t, op, a),
+  planText: (t) => call('plan:text', t),
+  planSuggest: (kind, args, job) => call('plan:suggest', kind, args, job),
   getData: () => call('data:get'),
   saveAsset: (a) => call('asset:save', a),
   deleteAsset: (id) => call('asset:delete', id),

@@ -105,4 +105,23 @@ function askPrompt(question, hits) {
   return [{ role: 'system', content: rules() }, { role: 'user', content: `Today is ${today()}.\n\nPassages from ${WHO}'s papers:\n${src}\n\nQuestion: ${question}\n\nAnswer in a few sentences using only these passages, with [numbers]. If they don't answer it, say so and suggest what to look for.` }];
 }
 
-module.exports = { setName, BASE, MODELS, isCloud, status, pull, chat, explainPrompt, replyPrompt, casePrompt, askPrompt, cut, paper };
+// ---------- plans: projects and the Plan tab on cases ----------
+const planRules = () => `You are a practical planning assistant helping ${WHO} think through their own project or problem.
+Rules:
+- Use UK English and plain, short sentences.
+- Work from the plan given below. You may add ideas from general knowledge, but never state prices, laws, regulations, grants or safety rules as facts: say what to check and who with (for example a surveyor, Building Control, a Gas Safe registered engineer, a qualified electrician, Citizens Advice).
+- Don't invent facts about ${WHO}, their things or their papers. If something isn't in the plan, say it isn't known.
+- Be specific to this project, not generic. Short items, no more than about 15 words each.`;
+const PLAN_ASK = {
+  planIdeas: (a) => `Suggest 5 to 8 sub-topics to add under "${a.node}" on the mind map${a.path ? ` (it sits under: ${a.path})` : ''}. Don't repeat anything already on the map.\nAnswer with ONLY a list, one per line, each line starting with "- ". No headings and no other text.`,
+  planSteps: (a) => `Break this into clear steps, in the order to do them: "${a.goal}". Between 4 and 12 steps. Leave out steps already on the plan.\nAnswer with ONLY a list, one per line, each line starting with "- ". No headings and no other text.`,
+  planProsCons: (a) => `The choice: "${a.q || 'which option'}". Option being weighed up: "${a.option}"${a.others ? ` (the other options are: ${a.others})` : ''}.\nList the pros and cons of this option for this project, and anything ${WHO} should check before deciding. Leave out points already written down.\nAnswer with ONLY lines in this form, one per line:\nPRO: …\nCON: …\nCHECK: …`,
+  planReview: () => `Look over the whole plan and tell ${WHO}, under these headings:\n1. What looks missing or not thought through yet.\n2. Risks, and things that could cost more or take longer than expected.\n3. The order to do things in, if the steps look out of order.\n4. What to check, and who with, before spending money.\nKeep it short and specific to this plan.`,
+  planNext: () => `Say what ${WHO} should do next on this plan: the 3 to 5 most useful next steps, in order, each with why. Take account of steps already done, dates and the money left.`
+};
+/** Ask about a plan. brief: the plan as text (store.planBrief), extra: a case's timeline when there is one. */
+function planPrompt(kind, brief, args, extra) {
+  return [{ role: 'system', content: planRules() }, { role: 'user', content: `Today is ${today()}.\n\nThe plan (from OpenSafe):\n${cut(brief, 14000)}${extra ? `\n\nWhat has happened in the case so far (oldest first):\n${cut(extra, 6000)}` : ''}\n\n${PLAN_ASK[kind](args || {})}` }];
+}
+
+module.exports = { planPrompt, PLAN_KINDS: Object.keys(PLAN_ASK), setName, BASE, MODELS, isCloud, status, pull, chat, explainPrompt, replyPrompt, casePrompt, askPrompt, cut, paper };

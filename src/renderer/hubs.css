@@ -203,3 +203,91 @@ body.sidepages .hubbar:not(.settingsbar){display:none}
 .aisrc{font-size:12px;text-decoration:none;font-weight:600}
 .aisrcrow{display:block;padding:4px 0;color:inherit;text-decoration:none}
 .aisrcrow:hover b{text-decoration:underline}
+
+/* ---------- 2.45 Projects and plans: mind map, pros and cons, steps, budget ---------- */
+.projgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;margin-bottom:16px}
+.projcard{cursor:pointer;display:flex;flex-direction:column;gap:6px}
+.projcard:hover{border-color:var(--accent)}
+.projtop{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.projtop b{font-size:16px}
+.projrow{display:flex;gap:10px;align-items:center}
+.clamp2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sect{margin:18px 0 8px;font-size:14px;color:var(--muted)}
+.projaim{margin-top:0}
+.projlinks{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line2);background:var(--surface);color:var(--ink);border-radius:999px;padding:4px 10px;font:inherit;font-size:13px;cursor:pointer;max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip:hover{border-color:var(--accent)}
+.chip .ic{width:14px;height:14px;flex:none}
+.pbar{display:inline-block;width:120px;height:8px;border-radius:99px;background:var(--line);overflow:hidden;flex:none;vertical-align:middle}
+.pbar i{display:block;height:100%;background:var(--good);border-radius:99px}
+.planstats{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:0 0 10px}
+.plantabs{margin:0 0 12px}
+.caseplan{display:flex;gap:8px;margin:0 0 10px}
+.planbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
+.planbar .meta{flex:1;min-width:240px}
+.planbar input{width:auto}
+.taskadd input[name=text]{flex:1;min-width:220px}
+.taskadd input[name=cost]{width:90px} .taskadd input[name=who]{width:110px}
+.x{border:0;background:none;color:var(--muted);font-size:18px;line-height:1;cursor:pointer;padding:2px 6px;border-radius:6px}
+.x:hover{color:var(--bad);background:var(--bad-bg)}
+.pill.ok{background:var(--good-bg);color:var(--good)}
+.projcard span.bad,.planmoney b.bad{color:var(--bad)} .planmoney b.good{color:var(--good)}
+.warnline{color:var(--warn);background:var(--warn-bg);padding:8px 12px;border-radius:8px}
+/* mind map */
+.mmtools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;min-height:34px;margin:0 0 8px}
+.mmsel{margin-right:6px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mm{position:relative;height:min(62vh,640px);overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface2);outline:none}
+.mm:focus-visible{box-shadow:0 0 0 2px var(--accent)}
+.mmin{position:relative;min-width:100%;min-height:100%}
+.mmlines{position:absolute;left:0;top:0;pointer-events:none}
+.mmlines line{stroke:var(--line2);stroke-width:2}
+.mmnode{position:absolute;transform:translate(-50%,-50%);background:var(--surface);border:1.5px solid var(--line2);border-radius:999px;padding:7px 14px;font-size:13px;max-width:220px;text-align:center;cursor:grab;user-select:none;touch-action:none;box-shadow:0 1px 3px rgba(0,0,0,.08);display:inline-flex;gap:6px;align-items:center;white-space:normal}
+.mmnode:active{cursor:grabbing}
+.mmnode.d0{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600;font-size:15px;padding:10px 18px}
+.mmnode.d1{border-color:var(--accent);font-weight:600}
+.mmnode.d3{font-size:12px;padding:5px 11px}
+.mmnode.sel{box-shadow:0 0 0 3px var(--accent-soft),0 0 0 5px var(--accent)}
+.mmnode.done{opacity:.7;text-decoration:line-through}
+.mmnode .ic{width:13px;height:13px}
+.mmcount{font-size:11px;background:var(--accent-soft);color:var(--accent-text);border-radius:99px;padding:0 6px;text-decoration:none}
+/* pros and cons */
+.pcchoice{margin-bottom:12px}
+.pcq{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+.pcq input{flex:1;font-weight:600;font-size:15px}
+.pcopts{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px}
+.pcopt{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.pcopt.best{border-color:var(--good)} .pcopt.picked{border-width:2px;border-color:var(--good);background:var(--good-bg)}
+.pchead{display:flex;gap:8px;align-items:center}
+.pchead input{flex:1;font-weight:600}
+.pcscore{font-weight:700;min-width:34px;text-align:center;border-radius:8px;padding:2px 6px;background:var(--surface2)}
+.pcscore.good{background:var(--good-bg)} .pcscore.bad{background:var(--bad-bg)}
+.pccols{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pccols h4{margin:0 0 4px;font-size:13px}
+.pccols ul{list-style:none;margin:0 0 6px;padding:0;display:flex;flex-direction:column;gap:4px}
+.pccols li{display:flex;gap:4px;align-items:center;font-size:13px;border-left:3px solid var(--good);padding-left:6px}
+.pccols li.pc-con{border-left-color:var(--bad)}
+.pccols li span{flex:1}
+.pccols li select{width:auto;font-size:12px;padding:1px 4px}
+.pcfoot{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto}
+/* steps */
+.tasklist{padding:4px 8px}
+.taskrow{display:flex;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)}
+.taskrow:last-child{border-bottom:0}
+.taskrow .tt{flex:1;min-width:180px;border-color:transparent;background:transparent}
+.taskrow .tt:hover,.taskrow .tt:focus{border-color:var(--line2);background:var(--surface)}
+.taskrow.done .tt{text-decoration:line-through;color:var(--muted)}
+.taskrow input[type=date]{width:auto}
+.taskrow input.late{color:var(--bad);border-color:var(--bad)}
+.taskrow .tcost{width:80px} .taskrow .twho{width:100px}
+/* budget */
+.planmoney{display:flex;gap:22px;align-items:end;flex-wrap:wrap;margin-bottom:10px}
+.planmoney > div{display:flex;flex-direction:column}
+.planmoney b{font-size:18px}
+.planmoney input{width:130px}
+blockquote.pre{white-space:pre-wrap}
+.pcopt > .pill{align-self:flex-start}
+.taskrow input{width:auto;flex:none;text-align:left}
+.taskrow input[type=checkbox]{width:18px;height:18px;margin:0 4px}
+.taskrow input.tt{flex:1 1 auto;min-width:180px}
+.planmoney .f{display:flex;flex-direction:column;gap:4px;margin:0}
+#spendAdd input[name=text]{flex:1;min-width:200px} #spendAdd input[name=amount]{width:110px}

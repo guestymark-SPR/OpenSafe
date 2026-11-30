@@ -348,7 +348,8 @@ const UNDOABLE = {
   'budget:txCategory': 'Category changed', 'budget:txDelete': 'Transactions deleted', 'budget:txCase': 'Case changed', 'budget:txSplits': 'Split changed', 'budget:txGoal': 'Goal changed',
   'budget:review': (id, a) => a === 'cancel' ? 'Bill marked cancelled' : 'Bill kept', 'budget:regularDelete': 'Bill deleted', 'budget:goalDelete': 'Goal deleted', 'budget:debtDelete': 'Debt deleted',
   'budget:otherDelete': 'Deleted', 'budget:categories': 'Categories changed', 'budget:ruleDelete': 'Rule deleted', 'budget:undo': 'Import taken back', 'budget:dismiss': 'Hidden', 'budget:ignoreFound': 'Hidden',
-  'budget:savingMadeRemove': 'Removed', 'budget:goalMoneyRemove': 'Removed'
+  'budget:savingMadeRemove': 'Removed', 'budget:goalMoneyRemove': 'Removed',
+  'project:delete': 'Project deleted', 'plan:op': (t, op) => op === 'removeNode' ? 'Branch removed' : null
 };
 let saveSeq = 0, lastUndo = null;
 function undoPoint() {
@@ -1012,6 +1013,13 @@ function registerIpc() {
       if (!hits.length) throw new Error('Nothing in your papers matches that question. Try other words.');
       sources = hits.map((h, i) => ({ n: i + 1, id: h.id, title: h.title, from: h.from, date: h.date, where: h.where, passage: h.passage }));
       messages = ai.askPrompt(String(args.q), hits);
+    } else if (ai.PLAN_KINDS.includes(kind)) {
+      const t = args.target || {}, target = t.project ? { project: String(t.project) } : { caseName: String(t.caseName || '') };
+      const b = store.planBrief(target);
+      let extra = '';
+      if (target.caseName && (kind === 'planReview' || kind === 'planNext')) { try { extra = caseMaterial(target.caseName).timeline; } catch (_) {} }
+      const a = {}; for (const k of ['node', 'path', 'goal', 'q', 'option', 'others']) a[k] = String(args[k] || '').replace(/\s+/g, ' ').slice(0, 300);
+      messages = ai.planPrompt(kind, b.text, a, extra);
     } else throw new Error('Unknown request');
     const text = await ai.chat({ model: st.model, messages, signal, onToken });
     return { text, sources, model: st.model };
@@ -1024,7 +1032,7 @@ function registerIpc() {
   const secWins = new Map(); // webContents id → { w, ac, done, id (letter), reply }
   h('ai:window', (req) => {
     req = req || {};
-    const kinds = ['explain', 'reply', 'caseBrief', 'caseNext', 'ask'];
+    const kinds = ['explain', 'reply', 'caseBrief', 'caseNext', 'ask', 'planReview', 'planNext'];
     if (!kinds.includes(req.kind)) throw new Error('Unknown request');
     const w = new BrowserWindow({
       width: 820, height: 860, minWidth: 520, minHeight: 420, title: String(req.title || 'Secretary').slice(0, 120) + ' · OpenSafe secretary',
@@ -1063,6 +1071,24 @@ function registerIpc() {
   // open a letter it read, or put the drafted reply into a new letter: in the main window
   ipcMain.handle('sec:open', (e, id) => { if (!secJob(e) || !win || win.isDestroyed()) return false; if (win.isMinimized()) win.restore(); win.focus(); win.webContents.send('nav:libOpen', String(id)); return true; });
   ipcMain.handle('sec:letter', (e) => { const j = secJob(e); if (!j || !j.done || !j.reply || !win || win.isDestroyed()) return false; if (win.isMinimized()) win.restore(); win.focus(); win.webContents.send('ai:toLetter', { id: j.id, text: j.done.text }); return true; });
+  // ---------- projects and plans ----------
+  const planTarget = (t) => { t = t || {}; return t.project ? { project: String(t.project) } : { caseName: String(t.caseName || '').slice(0, 120) }; };
+  h('project:save', (p) => store.saveProject(p));
+  h('project:delete', (id) => store.deleteProject(String(id)));
+  h('plan:get', (t) => store.getPlan(planTarget(t)));
+  h('plan:save', (t, plan) => store.savePlan(planTarget(t), plan));
+  h('plan:op', (t, op, a) => store.planOp(planTarget(t), String(op), a));
+  h('plan:text', (t) => store.planBrief(planTarget(t)).text);
+  // the secretary's suggestions, read into a list to tick (ideas, steps, pros and cons)
+  h('plan:suggest', async (kind, args, job) => {
+    if (!['planIdeas', 'planSteps', 'planProsCons'].includes(kind)) throw new Error('Unknown request');
+    const ac = new AbortController(); aiJobs.set(String(job), ac);
+    try {
+      const res = await aiAnswer(kind, args, ac.signal, null);
+      const P = require('./plan');
+      return kind === 'planProsCons' ? Object.assign({ text: res.text }, P.parseProsCons(res.text)) : { text: res.text, items: P.parseList(res.text) };
+    } finally { aiJobs.delete(String(job)); }
+  });
   h('lib:pointHide', (id, key, hide) => libNote(store.setPointHidden(String(id), String(key), !!hide)));
   h('lib:suggestion', (id, use, keys) => { const r = libNote(store.useSuggestion(String(id), !!use, Array.isArray(keys) ? keys.map(String) : null)); if (r && r.caseName) refreshSuggestionsSoon(); return r; });
   h('lib:get', (id) => store.getLibraryEntry(String(id)));

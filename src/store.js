@@ -50,6 +50,7 @@ const LIBRARY_DOC_TYPES = ['Letter', 'Phone call', 'Bill', 'Bank statement', 'Be
 // Never stored in Documents or Data: opening one of these could run a program.
 const BLOCKED_EXT = new Set(['.exe', '.com', '.bat', '.cmd', '.msi', '.msp', '.scr', '.pif', '.cpl', '.ps1', '.psm1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.wsh', '.hta', '.jar', '.lnk', '.reg', '.dll', '.sys', '.appx', '.msix', '.application', '.gadget', '.inf', '.url', '.scf']);
 const BIN_DAYS = 30;
+const PROJECT_STATUSES = ['Active', 'On hold', 'Done'];
 
 function uid() { return crypto.randomUUID(); }
 function nowIso() { return new Date().toISOString(); }
@@ -170,7 +171,8 @@ function emptyData() {
     bin: [], // deleted items, kept for BIN_DAYS: [{ asset, deletedAt }]
     library: [], // Documents and Data entries (see _normaliseLibrary)
     libBin: [], // deleted Documents and Data entries, kept for BIN_DAYS: [{ entry, deletedAt }]
-    caseList: [], // cases: [{ name, createdAt, aim, notes }] (a case can exist before anything is in it)
+    caseList: [], // cases: [{ name, createdAt, aim, notes, plan }] (a case can exist before anything is in it)
+    projects: [], // projects: [{ id, name, kind, aim, status, assetIds, docIds, plan }] (plan: src/plan.js)
     contacts: [], // organisations you deal with: [{ id, name, aliases, address, phone, phone2, email, website, myRef, person, hours, notes }]
     libFolderList: [], // folders made in Folders before anything is in them: [{ kind: 'document'|'data', path: 'Tax / 2026' }]
     categories: DEFAULT_CATEGORIES.slice(),
@@ -271,6 +273,8 @@ class Store {
     out.libBin = Array.isArray(out.libBin) ? out.libBin.filter(b => b && b.entry && b.entry.id) : [];
     out.libFolderList = Array.isArray(out.libFolderList) ? out.libFolderList.filter(f => f && LIBRARY_KINDS.includes(f.kind)).map(f => ({ kind: f.kind, path: libFolderPath(f.path) })).filter(f => f.path) : [];
     out.caseList = Array.isArray(out.caseList) ? out.caseList.filter(c => c && c.name) : [];
+    for (const c of out.caseList) if (c.plan) c.plan = require('./plan').normPlan(c.plan, c.name);
+    out.projects = Array.isArray(out.projects) ? out.projects.filter(p => p && p.id && p.name).map(p => this._normaliseProject(p, p)) : [];
     out.contacts = Array.isArray(out.contacts) ? out.contacts.filter(c => c && c.id && c.name) : [];
     out.docText = out.docText && typeof out.docText === 'object' && !Array.isArray(out.docText) ? out.docText : {};
     out.version = DATA_VERSION;
@@ -2259,6 +2263,11 @@ class Store {
       const n = diff(p.renewalDate);
       if (n <= days && n >= -60) out.push({ policyId: p.id, assetName: `${p.insurer || 'Insurance'}${p.type ? ' (' + p.type + ')' : ''}`, kind: 'Insurance renewal', date: p.renewalDate, daysLeft: n });
     }
+    { // steps with a date, on projects and on the Plan tab of cases
+      const add = (plan, base) => { for (const t of (plan && plan.tasks) || []) { if (t.done || !t.due) continue; const n = diff(t.due); if (n <= days) out.push(Object.assign({ assetName: `${t.text} (${base.label})`, kind: n < 0 ? 'Step overdue' : 'Step due', date: t.due, daysLeft: n }, base.ref)); } };
+      for (const p of this.data.projects || []) if (p.status !== 'Done') add(p.plan, { label: p.name, ref: { projectId: p.id } });
+      for (const m of this.data.caseList || []) if (m.plan) add(m.plan, { label: m.name, ref: { caseName: m.name, casePlan: true } });
+    }
     // The same thing twice (an MOT date on the vehicle and the MOT's next-due date in its service log): show it once.
     const seenR = new Set();
     return out.filter(r => { if (!r.assetId) return true; const k = r.assetId + '|' + r.kind.toLowerCase() + '|' + r.date; if (seenR.has(k)) return false; seenR.add(k); return true; })
@@ -2535,6 +2544,107 @@ class Store {
     b.phoneSpends = b.phoneSpends.slice(-5000);
     this.save();
     return res;
+  }
+  // ---------- projects (a boat restoration, house plans…) and the Plan tab on cases ----------
+  _normaliseProject(input, existing) {
+    const P = require('./plan');
+    const ids = (v, n) => [...new Set((Array.isArray(v) ? v : []).map(String).filter(x => /^[A-Za-z0-9_-]{1,64}$/.test(x)))].slice(0, n);
+    const name = cleanString(input.name, 120) || cleanString(existing.name, 120);
+    return {
+      id: existing.id || input.id || uid(), name, kind: cleanString(input.kind, 60), aim: cleanString(input.aim, 2000),
+      status: PROJECT_STATUSES.includes(input.status) ? input.status : 'Active',
+      assetIds: ids(input.assetIds, 200), docIds: ids(input.docIds, 300),
+      plan: P.normPlan(input.plan !== undefined ? input.plan : existing.plan, name),
+      createdAt: existing.createdAt || nowIso(), updatedAt: nowIso()
+    };
+  }
+  projects() { return this.data.projects || []; }
+  saveProject(input) {
+    input = input || {};
+    const list = this.data.projects = this.data.projects || [];
+    const name = cleanString(input.name, 120);
+    if (!name) throw new Error('Give the project a name.');
+    if (list.some(p => p.id !== input.id && p.name.toLowerCase() === name.toLowerCase())) throw new Error(`There's already a project called ${name}.`);
+    const old = input.id ? list.find(p => p.id === input.id) : null;
+    if (input.id && !old) throw new Error('Project not found');
+    const merged = Object.assign({}, old || {}, input);
+    if (old && input.plan === undefined) merged.plan = old.plan;
+    const p = this._normaliseProject(merged, old || {});
+    if (old && !input.plan && old.plan.map.nodes[0].text === old.name) p.plan.map.nodes[0].text = name; // the middle of the map follows the name
+    if (old) list[list.indexOf(old)] = p; else list.push(p);
+    this.save();
+    return p;
+  }
+  deleteProject(id) {
+    const n = (this.data.projects || []).length;
+    this.data.projects = (this.data.projects || []).filter(p => p.id !== id);
+    if (this.data.projects.length === n) throw new Error('Project not found');
+    this.save(); return true;
+  }
+  /** Where a plan lives: { project: id } or { caseName }. A case gets its details entry if it hasn't one yet. */
+  _planHost(target, make) {
+    target = target || {};
+    if (target.project) { const p = (this.data.projects || []).find(x => x.id === String(target.project)); if (!p) throw new Error('Project not found'); return { host: p, title: p.name }; }
+    const name = cleanString(target.caseName, 120); if (!name) throw new Error('Which plan?');
+    const list = this.data.caseList = this.data.caseList || [];
+    let m = list.find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (!m) {
+      if (!this.libraryCases().some(c => c.name.toLowerCase() === name.toLowerCase())) throw new Error('Case not found');
+      if (!make) return { host: { name, plan: null }, title: name };
+      m = { name, createdAt: nowIso() }; list.push(m);
+    }
+    return { host: m, title: m.name };
+  }
+  getPlan(target) { const { host, title } = this._planHost(target, false); return require('./plan').normPlan(host.plan, title); }
+  savePlan(target, plan) {
+    const { host, title } = this._planHost(target, true);
+    host.plan = require('./plan').normPlan(plan, title);
+    host.updatedAt = nowIso();
+    this.save(); return host.plan;
+  }
+  /** Small changes made on the server, so the money and the map stay right: tick, add branches, steps or points. */
+  planOp(target, op, a) {
+    const P = require('./plan'); a = a || {};
+    const plan = this.getPlan(target);
+    if (op === 'tick') P.tickTask(plan, String(a.task), !!a.done, today());
+    else if (op === 'addNodes') { for (const t of (a.texts || []).slice(0, 30)) P.addNode(plan, String(a.parent || ''), t); }
+    else if (op === 'removeNode') P.removeNode(plan, String(a.node));
+    else if (op === 'addTasks') { for (const t of (a.texts || []).slice(0, 50)) { const x = cleanString(t, 300); if (x) plan.tasks.push({ id: P.newId(), text: x, due: '', cost: 0, who: '', done: false, node: String(a.node || '') }); } }
+    else if (op === 'addPoints') {
+      const c = plan.choices.find(x => x.id === String(a.choice)); if (!c) throw new Error('Choice not found');
+      const o = c.options.find(x => x.id === String(a.option)); if (!o) throw new Error('Option not found');
+      for (const pt of (a.points || []).slice(0, 30)) { const x = cleanString(pt && pt.text, 300); if (x) o.points.push({ id: P.newId(), side: pt.side === 'con' ? 'con' : 'pro', text: x, w: 2 }); }
+    } else throw new Error('Unknown change');
+    return this.savePlan(target, plan);
+  }
+  /** What the secretary is given about a plan: the aim, notes, map, choices, steps, money, linked things. */
+  planBrief(target) {
+    const P = require('./plan');
+    const { host, title } = this._planHost(target, false);
+    const plan = P.normPlan(host.plan, title), st = P.planStats(plan, today());
+    const gbp = (p) => '£' + (p / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const lines = [];
+    if (target.project) {
+      lines.push(`Project: ${host.name}${host.kind ? ` (${host.kind})` : ''}`, `Status: ${host.status}`);
+      if (host.aim) lines.push(`Aim: ${host.aim}`);
+      const items = (host.assetIds || []).map(i => this.getAsset(i)).filter(Boolean);
+      if (items.length) lines.push('Linked items: ' + items.map(a => a.name + (a.brand || a.model ? ` (${[a.brand, a.model].filter(Boolean).join(' ')})` : '') + (a.details && a.details.year ? `, ${a.details.year}` : '')).join('; '));
+      const docs = (host.docIds || []).map(i => this._allLibrary().find(e => e.id === i)).filter(Boolean);
+      if (docs.length) lines.push('Linked papers: ' + docs.map(e => `"${e.title}"${e.from ? ` from ${e.from}` : ''}`).join('; '));
+    } else {
+      lines.push(`Case: ${title}`);
+      if (host.aim) lines.push(`What they want from it: ${host.aim}`);
+      if (host.notes) lines.push(`Case notes: ${host.notes.slice(0, 1500)}`);
+    }
+    lines.push('', 'Mind map:', P.outline(plan));
+    for (const c of plan.choices) {
+      lines.push('', `Choice: ${c.q || 'Untitled'}`);
+      for (const o of c.options) lines.push(`  Option "${o.name}" (score ${P.optionScore(o)})${c.picked === o.id ? ' — chosen' : ''}`, ...o.points.map(x => `    ${x.side === 'con' ? 'Con' : 'Pro'} (weight ${x.w}): ${x.text}`));
+    }
+    if (plan.tasks.length) { lines.push('', `Steps (${st.done} of ${st.tasks} done):`); for (const t of plan.tasks) lines.push(`  [${t.done ? 'x' : ' '}] ${t.text}${t.due ? `, by ${t.due}` : ''}${t.cost ? `, about ${gbp(t.cost)}` : ''}${t.who ? `, ${t.who}` : ''}`); }
+    lines.push('', `Money: budget ${st.budget ? gbp(st.budget) : 'not set'}, steps add up to ${gbp(st.estimate)}, spent ${gbp(st.spent)}.`);
+    if (plan.notes) lines.push('', 'Notes:', plan.notes.slice(0, 4000));
+    return { title, text: lines.join('\n'), plan };
   }
   // ---------- cases: New case, summary, chronology, Ask your paperwork ----------
   /** Make a case before anything is in it, or change what you want from it. */

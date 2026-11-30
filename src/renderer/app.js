@@ -96,7 +96,7 @@
     document.body.classList.toggle('anim', m === 'on' || (m === 'system' && !reduce));
   }
   // ---------- pick up where you left off: the page, and each list's sort and filters (saved on this PC) ----------
-  const RESUMABLE = ['dashboard', 'reminders', 'items', 'item', 'docs', 'cases', 'files', 'places', 'trips', 'budget', 'policies', 'reports', 'phone', 'data', 'help', 'settings'];
+  const RESUMABLE = ['dashboard', 'reminders', 'projects', 'items', 'item', 'docs', 'cases', 'files', 'places', 'trips', 'budget', 'policies', 'reports', 'phone', 'data', 'help', 'settings'];
   function resumePage() {
     const p = lsGet('lastPage', null);
     if (p && p.f && typeof p.f === 'object') state.f = Object.assign({}, state.f, p.f);
@@ -718,6 +718,425 @@
     return '';
   }
   /** Paperwork → Cases: every case on its own page, with New case at the top. */
+  // ---------- Projects (a boat restoration, house plans…) and the Plan tab on cases: mind map, pros and cons, steps, budget ----------
+  const PROJECT_KINDS = ['Boat', 'House or home', 'Vehicle', 'Garden', 'Money', 'Health', 'Work', 'Other'];
+  const planTargetHere = () => state.view === 'project' ? { project: state.projId } : { caseName: state.caseName };
+  // each plan remembers which of its tools was open
+  const planKey = (t) => t.project ? 'p:' + t.project : 'c:' + String(t.caseName || '').toLowerCase();
+  const planTabOf = (t) => (state.planTabs || {})[planKey(t)] || 'map';
+  const setPlanTab = (t, v) => { state.planTabs = state.planTabs || {}; state.planTabs[planKey(t)] = v; };
+  const projOf = (id) => (state.snap.data.projects || []).find(p => p.id === id) || null;
+  const caseMetaOf = (name) => (state.snap.data.caseList || []).find(x => x.name.toLowerCase() === String(name || '').toLowerCase()) || null;
+  function planOf(t) {
+    const host = t.project ? projOf(t.project) : caseMetaOf(t.caseName);
+    const title = t.project ? (host ? host.name : 'Plan') : t.caseName;
+    if (host && host.plan) return host.plan;
+    return { map: { nodes: [{ id: 'root', text: title || 'Plan', parent: '', x: 0, y: 0, done: false }] }, choices: [], tasks: [], budget: 0, spend: [], notes: '' };
+  }
+  function setPlan(t, plan) {
+    const d = state.snap.data;
+    if (t.project) { const p = projOf(t.project); if (p) p.plan = plan; return; }
+    let m = caseMetaOf(t.caseName);
+    if (!m) { d.caseList = d.caseList || []; m = { name: t.caseName }; d.caseList.push(m); }
+    m.plan = plan;
+  }
+  const sameTarget = (a, b) => (a.project || '') === (b.project || '') && String(a.caseName || '').toLowerCase() === String(b.caseName || '').toLowerCase();
+  const showingPlan = (t) => (state.view === 'project' || (state.view === 'case' && state.caseTab === 'plan')) && sameTarget(planTargetHere(), t);
+  // whole-plan saves, a moment after the last change, so typing and dragging don't save on every key
+  let planTimer = null, planPending = null;
+  function planSaveSoon(t, plan, now) {
+    setPlan(t, plan);
+    planPending = { t, plan };
+    clearTimeout(planTimer);
+    planTimer = setTimeout(planFlush, now ? 0 : 600);
+  }
+  async function planFlush() {
+    clearTimeout(planTimer);
+    const p = planPending; planPending = null; if (!p) return;
+    try { const saved = await keep.planSave(p.t, p.plan); if (!planPending) { setPlan(p.t, saved); planSnapSoon(); } } catch (e) { toast('⚠ ' + e.message, 5000); }
+  }
+  // steps with dates are reminders: fetch them again (quietly, without redrawing the page you're typing in)
+  let snapTimer = null;
+  function planSnapSoon() {
+    clearTimeout(snapTimer);
+    snapTimer = setTimeout(async () => {
+      if (planPending) return;
+      const sn = await keep.getData().catch(() => null);
+      if (!sn || sn.locked || planPending) return;
+      state.snap = sn;
+      const rem = sn.reminders.filter(r => r.daysLeft <= 7).length, b = $('#remBadge'); if (b) { b.textContent = rem; b.classList.toggle('hidden', !rem); }
+    }, 800);
+  }
+  async function planOpRun(t, op, a, msg) {
+    await planFlush();
+    const plan = await run(() => keep.planOp(t, op, a), msg);
+    if (plan) { setPlan(t, plan); planSnapSoon(); if (showingPlan(t)) { const sc = $('#view').scrollTop; render(); $('#view').scrollTop = sc; } }
+    return plan;
+  }
+  const rePlan = () => { const sc = $('#view').scrollTop; render(); $('#view').scrollTop = sc; };
+  const planBar = (pct) => `<span class="pbar" title="${pct}% of the steps done"><i style="width:${pct}%"></i></span>`;
+  // the same numbers as src/plan.js planStats (kept small here so the page doesn't wait for the main process)
+  function planNums(plan) {
+    const today = new Date().toISOString().slice(0, 10), tasks = plan.tasks || [];
+    const done = tasks.filter(t => t.done).length, spent = (plan.spend || []).reduce((a, s) => a + s.amount, 0);
+    const next = tasks.filter(t => !t.done && t.due).sort((a, b) => a.due.localeCompare(b.due))[0] || tasks.find(t => !t.done) || null;
+    return { tasks: tasks.length, done, pct: tasks.length ? Math.round(done * 100 / tasks.length) : 0, estimate: tasks.reduce((a, t) => a + (t.cost || 0), 0), spent, budget: plan.budget || 0, overdue: tasks.filter(t => !t.done && t.due && t.due < today).length, next, today };
+  }
+  const optScore = (o) => (o.points || []).reduce((a, x) => a + (x.side === 'con' ? -1 : 1) * (x.w || 2), 0);
+  function bestOpts(c) { const o = (c.options || []).filter(x => (x.points || []).length); if (o.length < 2) return []; const top = Math.max(...o.map(optScore)); return o.filter(x => optScore(x) === top).map(x => x.id); }
+  const pid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+  function viewProjects() {
+    const all = state.snap.data.projects || [];
+    const live = all.filter(p => p.status !== 'Done'), done = all.filter(p => p.status === 'Done');
+    const card = (p) => { const n = planNums(p.plan || planOf({ project: p.id }));
+      return `<div class="card projcard" data-action="projOpen" data-id="${esc(p.id)}" tabindex="0">
+        <div class="projtop"><b>${esc(p.name)}</b>${p.kind ? `<span class="pill">${esc(p.kind)}</span>` : ''}${p.status === 'On hold' ? '<span class="pill warn">On hold</span>' : ''}</div>
+        ${p.aim ? `<div class="meta clamp2">${esc(p.aim)}</div>` : ''}
+        <div class="projrow">${planBar(n.pct)}<span class="meta">${n.tasks ? `${n.done} of ${n.tasks} steps` : 'No steps yet'}</span></div>
+        ${n.next ? `<div class="meta">Next: ${esc(n.next.text)}${n.next.due ? ` · <span class="${n.next.due < n.today ? 'bad' : ''}">${ukDate(n.next.due)}</span>` : ''}</div>` : ''}
+        <div class="meta">${n.budget ? `${gbp(n.spent)} of ${gbp(n.budget)} spent` : n.spent ? `${gbp(n.spent)} spent` : ''}${n.overdue ? ` <span class="pill bad">${n.overdue} overdue</span>` : ''}</div></div>`; };
+    return `<div class="head"><h1>Projects</h1><span class="sub">${live.length ? `${live.length} on the go` : 'None yet'}</span><span class="spacer"></span>
+      <button class="btn primary" data-action="projNew" id="projNewBtn">${icon('plus')}New project…</button></div>
+      ${all.length ? '' : `<p class="lead">A project is anything you're working through: restoring a boat, house plans, a garden, a move, a big decision. Each one has a <b>mind map</b> to lay out the parts, <b>pros and cons</b> to weigh up choices, <b>steps</b> with dates and costs, and a <b>budget</b>. Link the items and documents that go with it. If the secretary is set up, it can suggest ideas, steps, pros and cons, and what you might be missing. Cases have the same tools on their <b>Plan</b> tab.</p>`}
+      ${live.length ? `<div class="projgrid">${live.map(card).join('')}</div>` : ''}
+      ${done.length ? `<h3 class="sect">Done</h3><div class="projgrid">${done.map(card).join('')}</div>` : ''}`;
+  }
+  function viewProject() {
+    const p = projOf(state.projId);
+    if (!p) return `<div class="backline"><button class="btn ghost" data-nav="projects">${icon('back')}Projects</button></div><div class="card empty">That project has been deleted.</div>`;
+    const t = { project: p.id };
+    const items = (p.assetIds || []).map(id => state.snap.data.assets.find(a => a.id === id)).filter(Boolean);
+    const docs = (p.docIds || []).map(id => libEntry(id)).filter(Boolean);
+    return `<div class="backline"><button class="btn ghost" data-nav="projects">${icon('back')}Projects</button></div>
+      <div class="head"><h1>${esc(p.name)}</h1><span class="sub">${esc([p.kind, p.status !== 'Active' ? p.status : ''].filter(Boolean).join(' · '))}</span><span class="spacer"></span>
+        ${dd('Secretary', [{ label: 'What am I missing?', action: 'planAiWin', data: { kind: 'planReview' }, icon: 'alert' }, { label: 'What should I do next?', action: 'planAiWin', data: { kind: 'planNext' }, icon: 'check' }], { iconName: 'users', title: 'Secretary: an AI on this PC' })}
+        ${dd('More', [{ label: 'Edit project…', action: 'projEdit', icon: 'edit' }, { label: 'Link items…', action: 'projLinkItems', icon: 'box' }, { label: 'Link documents…', action: 'projLinkDocs', icon: 'letter' }, '-',
+          p.status !== 'Done' ? { label: 'Mark as done', action: 'projStatus', data: { v: 'Done' }, icon: 'check' } : { label: 'Open it again', action: 'projStatus', data: { v: 'Active' }, icon: 'flag' },
+          p.status === 'Active' ? { label: 'Put on hold', action: 'projStatus', data: { v: 'On hold' }, icon: 'calendar' } : p.status === 'On hold' ? { label: 'Carry on with it', action: 'projStatus', data: { v: 'Active' }, icon: 'flag' } : null,
+          { label: 'Copy the plan as text', action: 'planCopy', icon: 'copy' }, '-', { label: 'Delete project…', action: 'projDelete', icon: 'trash' }].filter(Boolean), { iconName: 'more', title: 'More' })}</div>
+      ${p.aim ? `<p class="lead projaim">${esc(p.aim)}</p>` : ''}
+      ${items.length || docs.length ? `<div class="projlinks">${items.map(a => `<button class="chip" data-open="${esc(a.id)}" title="Open the item">${icon('box')}${esc(a.name)}</button>`).join('')}${docs.map(e => `<button class="chip" data-action="libOpen" data-lib="${esc(e.id)}" title="Open it">${icon(e.kind === 'document' ? 'letter' : 'sheet')}${esc(e.title)}</button>`).join('')}</div>` : ''}
+      ${planHtml(t, p.name)}`;
+  }
+
+  /** The four tools, on a project or a case's Plan tab. */
+  function planHtml(t, title) {
+    const plan = planOf(t), n = planNums(plan), tab = planTabOf(t);
+    const tabs = [['map', 'mindmap', 'Mind map'], ['choices', 'scale', 'Pros & cons'], ['tasks', 'check', `Steps${n.tasks ? ` (${n.done}/${n.tasks})` : ''}`], ['money', 'pound', 'Budget & notes']];
+    return `<div class="planstats">${planBar(n.pct)}<span>${n.tasks ? `<b>${n.pct}%</b> · ${n.done} of ${n.tasks} steps done` : 'No steps yet'}</span>
+        ${n.overdue ? `<span class="pill bad">${n.overdue} overdue</span>` : ''}${n.budget || n.spent ? `<span>${gbp(n.spent)} spent${n.budget ? ` of ${gbp(n.budget)}` : ''}</span>` : ''}
+        ${n.budget && n.spent > n.budget ? '<span class="pill bad">Over budget</span>' : ''}${n.next ? `<span class="meta">Next: ${esc(n.next.text)}${n.next.due ? ' · ' + ukDate(n.next.due) : ''}</span>` : ''}</div>
+      <div class="seg plantabs" role="tablist">${tabs.map(([k, ic, l]) => `<button class="${tab === k ? 'on' : ''}" data-action="planTab" data-v="${k}">${icon(ic)}${esc(l)}</button>`).join('')}</div>
+      ${tab === 'map' ? mindMapHtml(t, plan) : tab === 'choices' ? choicesHtml(t, plan) : tab === 'tasks' ? tasksHtml(t, plan) : moneyPlanHtml(t, plan)}`;
+  }
+
+  // --- mind map: drag to move, click to choose, double-click to rename; Tab adds a branch, Delete removes it ---
+  function mindMapHtml(t, plan) {
+    const nodes = plan.map.nodes, sel = nodes.find(x => x.id === state.mmSel) || null;
+    const xs = nodes.map(x => x.x), ys = nodes.map(x => x.y);
+    const minX = Math.min(...xs) - 160, minY = Math.min(...ys) - 70, w = Math.max(...xs) - minX + 160, h = Math.max(...ys) - minY + 70;
+    state.mmOff = { x: -minX, y: -minY };
+    const lines = nodes.filter(x => x.parent).map(x => { const p = nodes.find(y => y.id === x.parent); return p ? `<line data-from="${esc(p.id)}" data-to="${esc(x.id)}" x1="${p.x - minX}" y1="${p.y - minY}" x2="${x.x - minX}" y2="${x.y - minY}"/>` : ''; }).join('');
+    const depth = (x) => { let d = 0, c = x; while (c && c.parent && d < 10) { c = nodes.find(y => y.id === c.parent); d++; } return d; };
+    const steps = (id) => plan.tasks.filter(k => k.node === id);
+    return `<div class="mmtools">${sel ? `<b class="mmsel">${esc(sel.text)}</b>
+        <button class="btn small" data-action="planNodeAdd">${icon('plus')}Add branch</button>
+        <button class="btn small" data-action="planNodeEdit">${icon('edit')}Rename</button>
+        ${sel.parent ? `<button class="btn small" data-action="planNodeDone">${icon('check')}${sel.done ? 'Not done' : 'Done'}</button>` : ''}
+        <button class="btn small" data-action="planNodeSteps" title="Add steps for this part to the Steps list">${icon('check')}Add a step for it</button>
+        <button class="btn small" data-action="planAiIdeas" title="The secretary suggests branches to add under this one">${icon('users')}Suggest ideas</button>
+        <button class="btn small" data-action="planAiSteps" data-goal="${esc(sel.text)}" data-node="${esc(sel.id)}" title="The secretary breaks this part into steps">${icon('users')}Break into steps</button>
+        ${sel.parent ? `<button class="btn small ghost" data-action="planNodeDel">${icon('trash')}Remove</button>` : ''}`
+      : '<span class="meta">Click a bubble to choose it, then add branches. Drag bubbles to arrange them. Double-click to rename. Keys: Tab adds a branch, Enter renames, Delete removes.</span>'}</div>
+      <div class="mm" id="mm" tabindex="0" aria-label="Mind map"><div class="mmin" style="width:${w}px;height:${h}px"><svg class="mmlines" width="${w}" height="${h}">${lines}</svg>
+        ${nodes.map(x => `<div class="mmnode d${Math.min(depth(x), 3)}${x.id === state.mmSel ? ' sel' : ''}${x.done ? ' done' : ''}" data-node="${esc(x.id)}" style="left:${x.x - minX}px;top:${x.y - minY}px">${x.done ? icon('check') : ''}${esc(x.text)}${steps(x.id).length ? `<span class="mmcount" title="Steps for this part">${steps(x.id).filter(k => k.done).length}/${steps(x.id).length}</span>` : ''}</div>`).join('')}</div></div>`;
+  }
+  function wireMindMap() {
+    const mm = $('#mm'); if (!mm) return;
+    const t = planTargetHere();
+    let drag = null;
+    mm.onpointerdown = (e) => {
+      const el = e.target.closest('.mmnode'); if (!el || e.button !== 0) return;
+      const plan = planOf(t), n = plan.map.nodes.find(x => x.id === el.dataset.node); if (!n) return;
+      drag = { el, n, plan, sx: e.clientX, sy: e.clientY, ox: n.x, oy: n.y, moved: false }; // the plan as it was when the drag began, in case the page's copy is refreshed meanwhile
+      el.setPointerCapture(e.pointerId);
+    };
+    mm.onpointermove = (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+      if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+      drag.moved = true;
+      drag.n.x = Math.round(drag.ox + dx); drag.n.y = Math.round(drag.oy + dy);
+      drag.el.style.left = (drag.n.x + state.mmOff.x) + 'px'; drag.el.style.top = (drag.n.y + state.mmOff.y) + 'px';
+      for (const l of mm.querySelectorAll(`line[data-from="${CSS.escape(drag.n.id)}"]`)) { l.setAttribute('x1', drag.n.x + state.mmOff.x); l.setAttribute('y1', drag.n.y + state.mmOff.y); }
+      for (const l of mm.querySelectorAll(`line[data-to="${CSS.escape(drag.n.id)}"]`)) { l.setAttribute('x2', drag.n.x + state.mmOff.x); l.setAttribute('y2', drag.n.y + state.mmOff.y); }
+    };
+    mm.onpointerup = () => {
+      if (!drag) return;
+      const d = drag; drag = null;
+      if (d.moved) { planSaveSoon(t, d.plan); rePlan(); } // redrawn so the canvas grows to fit
+      else { state.mmSel = d.n.id; rePlan(); const m = $('#mm'); if (m) m.focus({ preventScroll: true }); }
+    };
+    mm.ondblclick = (e) => { const el = e.target.closest('.mmnode'); if (el) { state.mmSel = el.dataset.node; planNodeText('edit'); } };
+    mm.onkeydown = (e) => {
+      if (!state.mmSel) return;
+      if (e.key === 'Tab') { e.preventDefault(); planNodeText('add'); }
+      else if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); planNodeText('edit'); }
+      else if (e.key === 'Delete') { e.preventDefault(); fire('planNodeDel'); }
+      else if (e.key === 'Escape') { state.mmSel = ''; rePlan(); }
+    };
+  }
+  /** Add a branch under the chosen bubble, or rename it. */
+  function planNodeText(mode) {
+    const t = planTargetHere(), plan = planOf(t), n = plan.map.nodes.find(x => x.id === state.mmSel) || plan.map.nodes[0];
+    openModal(`<form class="dialog narrow" id="mmForm"><div class="dh"><h2>${mode === 'add' ? `Add a branch to "${esc(n.text)}"` : 'Rename'}</h2></div><div class="db">
+      <label class="f s3">${mode === 'add' ? 'One per line, to add several' : 'Text'}${mode === 'add' ? '<textarea name="t" rows="4" maxlength="2000" placeholder="e.g. Hull\nEngine\nElectrics"></textarea>' : `<input name="t" maxlength="200" value="${esc(n.text)}">`}</label></div>
+      <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">${mode === 'add' ? 'Add' : 'Save'}</button></div></form>`);
+    const f = $('#mmForm');
+    if (mode === 'add') f.elements.t.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !f.elements.t.value.includes('\n') && f.elements.t.value.trim()) { e.preventDefault(); f.requestSubmit(); } };
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const v = f.elements.t.value; closeModal();
+      if (mode === 'add') { const texts = v.split('\n').map(x => x.trim()).filter(Boolean); if (texts.length) await planOpRun(t, 'addNodes', { parent: n.id, texts }); }
+      else if (v.trim()) { n.text = v.trim().slice(0, 200); planSaveSoon(t, plan, true); rePlan(); }
+      const m = $('#mm'); if (m) m.focus({ preventScroll: true });
+    };
+  }
+
+  // --- pros and cons ---
+  function choicesHtml(t, plan) {
+    const W = [[1, 'Small'], [2, 'Medium'], [3, 'Big']];
+    const point = (c, o, x) => `<li class="pc-${x.side}"><span>${esc(x.text)}</span><select data-pe="pw" data-c="${esc(c.id)}" data-o="${esc(o.id)}" data-p="${esc(x.id)}" title="How much it matters">${W.map(([v, l]) => `<option value="${v}"${x.w === v ? ' selected' : ''}>${l}</option>`).join('')}</select><button class="x" data-action="planPointDel" data-c="${esc(c.id)}" data-o="${esc(o.id)}" data-p="${esc(x.id)}" title="Remove" aria-label="Remove">×</button></li>`;
+    const opt1 = (c, o, best) => { const sc = optScore(o);
+      return `<div class="pcopt${best.includes(o.id) ? ' best' : ''}${c.picked === o.id ? ' picked' : ''}">
+        <div class="pchead"><input data-pe="oname" data-c="${esc(c.id)}" data-o="${esc(o.id)}" value="${esc(o.name)}" placeholder="Option" maxlength="120" aria-label="Option name"><span class="pcscore ${sc > 0 ? 'good' : sc < 0 ? 'bad' : ''}" title="Pros add their weight, cons take it away">${sc > 0 ? '+' : ''}${sc}</span></div>
+        ${c.picked === o.id ? '<div class="pill ok">Chosen</div>' : best.includes(o.id) ? '<div class="pill">Best score so far</div>' : ''}
+        <div class="pccols"><div><h4>Pros</h4><ul>${o.points.filter(x => x.side === 'pro').map(x => point(c, o, x)).join('')}</ul><input data-pe="padd" data-side="pro" data-c="${esc(c.id)}" data-o="${esc(o.id)}" placeholder="Add a pro, press Enter" maxlength="300"></div>
+          <div><h4>Cons</h4><ul>${o.points.filter(x => x.side === 'con').map(x => point(c, o, x)).join('')}</ul><input data-pe="padd" data-side="con" data-c="${esc(c.id)}" data-o="${esc(o.id)}" placeholder="Add a con, press Enter" maxlength="300"></div></div>
+        <div class="pcfoot"><button class="btn small" data-action="planAiPros" data-c="${esc(c.id)}" data-o="${esc(o.id)}">${icon('users')}Suggest pros and cons</button>
+          <button class="btn small ghost" data-action="planPick" data-c="${esc(c.id)}" data-o="${esc(o.id)}">${c.picked === o.id ? 'Unchoose' : 'Choose this'}</button>
+          <button class="btn small ghost" data-action="planOptDel" data-c="${esc(c.id)}" data-o="${esc(o.id)}" title="Remove this option">${icon('trash')}</button></div></div>`; };
+    return `<div class="planbar"><button class="btn primary" data-action="planChoiceNew">${icon('plus')}Weigh up a choice…</button><span class="meta">e.g. "Repair the engine or replace it?", "Extend or move?". Give each option its pros and cons, and how much each matters: the score adds them up.</span></div>
+      ${plan.choices.length ? plan.choices.map(c => { const best = bestOpts(c);
+        return `<div class="card pcchoice"><div class="pcq"><input data-pe="cq" data-c="${esc(c.id)}" value="${esc(c.q)}" placeholder="The choice" maxlength="200" aria-label="The choice"><button class="btn small" data-action="planOptAdd" data-c="${esc(c.id)}">${icon('plus')}Add option</button><button class="btn small ghost" data-action="planChoiceDel" data-c="${esc(c.id)}">${icon('trash')}Remove</button></div>
+          <div class="pcopts">${c.options.map(o => opt1(c, o, best)).join('')}</div></div>`; }).join('')
+      : '<div class="card empty">No choices yet.</div>'}`;
+  }
+
+  // --- steps ---
+  function tasksHtml(t, plan) {
+    const today = new Date().toISOString().slice(0, 10), nodes = plan.map.nodes;
+    const order = plan.tasks.slice().sort((a, b) => (a.done - b.done) || (a.done ? (b.doneAt || '').localeCompare(a.doneAt || '') : ((a.due || '9999') .localeCompare(b.due || '9999'))));
+    return `<form class="planbar taskadd" id="taskAdd"><input name="text" maxlength="300" placeholder="Add a step, e.g. Book the lift-out" aria-label="New step"><input name="due" type="date" title="By when (optional)" aria-label="By when"><input name="cost" inputmode="decimal" placeholder="£ cost" title="About how much (optional)" aria-label="Cost"><input name="who" maxlength="80" placeholder="Who" title="Who's doing it (optional)" aria-label="Who">
+        <button class="btn primary" type="submit">${icon('plus')}Add</button><button type="button" class="btn" data-action="planAiSteps" data-goal="">${icon('users')}Break a goal into steps…</button></form>
+      ${order.length ? `<div class="card tasklist">${order.map(k => { const node = k.node && nodes.find(x => x.id === k.node);
+        return `<div class="taskrow${k.done ? ' done' : ''}"><input type="checkbox" data-pe="tick" data-t="${esc(k.id)}" ${k.done ? 'checked' : ''} aria-label="Done">
+          <input class="tt" data-pe="tt" data-t="${esc(k.id)}" value="${esc(k.text)}" maxlength="300" aria-label="Step">
+          ${node ? `<span class="pill" title="Part of the plan">${esc(node.text)}</span>` : ''}
+          <input type="date" data-pe="tdue" data-t="${esc(k.id)}" value="${esc(k.due)}" class="${!k.done && k.due && k.due < today ? 'late' : ''}" aria-label="By when">
+          <input class="tcost" data-pe="tcost" data-t="${esc(k.id)}" value="${k.cost ? (k.cost / 100).toFixed(2) : ''}" placeholder="£" inputmode="decimal" aria-label="Cost">
+          <input class="twho" data-pe="twho" data-t="${esc(k.id)}" value="${esc(k.who)}" placeholder="Who" maxlength="80" aria-label="Who">
+          <button class="x" data-action="planTaskDel" data-t="${esc(k.id)}" title="Remove" aria-label="Remove">×</button></div>`; }).join('')}</div>
+        <p class="faint small">Steps with a date show in Reminders. Ticking a step with a cost adds the cost to Spent on Budget &amp; notes.</p>` : '<div class="card empty">No steps yet. Add them above, or let the secretary break a goal into steps.</div>'}`;
+  }
+
+  // --- budget and notes ---
+  function moneyPlanHtml(t, plan) {
+    const n = planNums(plan), left = n.budget ? n.budget - n.spent : null;
+    const cases = t.caseName ? caseMoneyHtml(t.caseName) : '';
+    return `<div class="card"><div class="planmoney">
+        <label class="f">Budget<input data-pe="budget" inputmode="decimal" value="${n.budget ? (n.budget / 100).toFixed(2) : ''}" placeholder="£"></label>
+        <div><span class="meta">Steps add up to</span><b>${gbp(n.estimate)}</b></div><div><span class="meta">Spent</span><b>${gbp(n.spent)}</b></div>
+        ${left !== null ? `<div><span class="meta">Left</span><b class="${left < 0 ? 'bad' : 'good'}">${gbp(left)}</b></div>` : ''}</div>
+      ${n.budget && n.estimate > n.budget ? `<p class="warnline">The steps' costs come to ${gbp(n.estimate - n.budget)} more than the budget.</p>` : ''}
+      <h4>Spent</h4>${(plan.spend || []).length ? `<div class="rows">${plan.spend.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).map(s => `<div class="rowi"><span class="meta nowrap">${s.date ? ukDate(s.date) : ''}</span><span style="flex:1">${esc(s.text || '')}${s.task ? ' <span class="pill" title="Added when the step was ticked">Step</span>' : ''}</span><b>${gbp(s.amount)}</b>${s.task ? '' : `<button class="x" data-action="planSpendDel" data-s="${esc(s.id)}" aria-label="Remove">×</button>`}</div>`).join('')}</div>` : '<p class="meta">Nothing yet.</p>'}
+      <form class="planbar" id="spendAdd"><input name="text" maxlength="200" placeholder="What, e.g. Antifoul paint" aria-label="What"><input name="amount" inputmode="decimal" placeholder="£" aria-label="Amount"><input name="date" type="date" value="${n.today}" aria-label="Date"><button class="btn" type="submit">${icon('plus')}Add spending</button></form></div>
+      ${cases}
+      <div class="card"><h4>Notes</h4><textarea data-pe="notes" rows="10" maxlength="20000" placeholder="Measurements, ideas, phone numbers, what the surveyor said…">${esc(plan.notes || '')}</textarea><p class="faint small">Saved as you type.</p></div>`;
+  }
+
+  // edits typed on the page: saved a moment after the last change
+  function planEditInput(el, final) {
+    const t = planTargetHere(), plan = planOf(t), d = el.dataset, v = el.value;
+    const ch = d.c && plan.choices.find(c => c.id === d.c), op = ch && d.o && ch.options.find(o => o.id === d.o), task = d.t && plan.tasks.find(k => k.id === d.t);
+    const pounds = (s) => { const x = Math.round(parseFloat(String(s).replace(/[£,\s]/g, '')) * 100); return Number.isFinite(x) && x > 0 ? x : 0; };
+    switch (d.pe) {
+      case 'cq': if (ch) ch.q = v.slice(0, 200); break;
+      case 'oname': if (op) op.name = v.slice(0, 120); break;
+      case 'pw': if (op) { const x = op.points.find(p => p.id === d.p); if (x) x.w = Number(v) || 2; } planSaveSoon(t, plan, true); rePlan(); return;
+      case 'tt': if (task) task.text = v.slice(0, 300) || task.text; break;
+      case 'twho': if (task) task.who = v.slice(0, 80); break;
+      case 'tdue': if (task) task.due = v; if (final) { planSaveSoon(t, plan, true); rePlan(); return; } break;
+      case 'tcost': if (!final) return; if (task) task.cost = pounds(v); planSaveSoon(t, plan, true); rePlan(); return;
+      case 'budget': if (!final) return; plan.budget = pounds(v); planSaveSoon(t, plan, true); rePlan(); return;
+      case 'notes': plan.notes = v.slice(0, 20000); break;
+      default: return;
+    }
+    planSaveSoon(t, plan, !!final);
+  }
+  document.addEventListener('input', (e) => { const d = e.target.dataset; if (d && d.pe && !['tick', 'padd', 'pw', 'tcost', 'budget'].includes(d.pe)) planEditInput(e.target, false); });
+  document.addEventListener('change', async (e) => {
+    const el = e.target, d = el.dataset; if (!d || !d.pe) return;
+    if (d.pe === 'tick') { await planOpRun(planTargetHere(), 'tick', { task: d.t, done: el.checked }); return; }
+    if (d.pe !== 'padd') planEditInput(el, true);
+  });
+  document.addEventListener('keydown', (e) => {
+    const el = e.target, d = el.dataset || {};
+    if (d.pe === 'padd' && e.key === 'Enter') {
+      e.preventDefault(); const v = el.value.trim(); if (!v) return;
+      const t = planTargetHere(), plan = planOf(t), c = plan.choices.find(x => x.id === d.c), o = c && c.options.find(x => x.id === d.o); if (!o) return;
+      o.points.push({ id: pid(), side: d.side === 'con' ? 'con' : 'pro', text: v.slice(0, 300), w: 2 });
+      planSaveSoon(t, plan, true); rePlan();
+      const again = document.querySelector(`[data-pe="padd"][data-side="${d.side}"][data-o="${CSS.escape(d.o)}"]`); if (again) again.focus();
+    }
+  });
+  function wirePlan() {
+    if (state.view !== 'project' && !(state.view === 'case' && state.caseTab === 'plan')) return;
+    wireMindMap();
+    const ta = $('#taskAdd');
+    if (ta) ta.onsubmit = (ev) => {
+      ev.preventDefault();
+      const f = ev.target, text = f.elements.text.value.trim(); if (!text) { f.elements.text.focus(); return; }
+      const t = planTargetHere(), plan = planOf(t), c = Math.round(parseFloat(String(f.elements.cost.value).replace(/[£,\s]/g, '')) * 100);
+      plan.tasks.push({ id: pid(), text: text.slice(0, 300), due: f.elements.due.value || '', cost: Number.isFinite(c) && c > 0 ? c : 0, who: f.elements.who.value.trim().slice(0, 80), done: false, doneAt: '', node: '' });
+      planSaveSoon(t, plan, true); rePlan(); const n = $('#taskAdd'); if (n) n.elements.text.focus();
+    };
+    const sa = $('#spendAdd');
+    if (sa) sa.onsubmit = (ev) => {
+      ev.preventDefault();
+      const f = ev.target, a = Math.round(parseFloat(String(f.elements.amount.value).replace(/[£,\s]/g, '')) * 100);
+      if (!Number.isFinite(a) || a <= 0) { toast('Put in how much.'); f.elements.amount.focus(); return; }
+      const t = planTargetHere(), plan = planOf(t);
+      plan.spend.push({ id: pid(), date: f.elements.date.value || '', text: f.elements.text.value.trim().slice(0, 200), amount: a, task: '' });
+      planSaveSoon(t, plan, true); rePlan();
+    };
+  }
+
+  /** The secretary's suggestions, as a list to tick. It works while you carry on; the list opens when it's ready. */
+  async function planSuggest(kind, args, title, onAdd) {
+    if (!(await aiReady())) return;
+    const t = planTargetHere(); await planFlush();
+    const job = 'plan' + Date.now();
+    toast('The secretary is thinking about it. Carry on: the suggestions open here when they\'re ready.', 5000);
+    let r; try { r = await keep.planSuggest(kind, Object.assign({ target: t }, args), job); } catch (e) { toast('⚠ ' + e.message, 6000); return; }
+    for (let i = 0; i < 600 && !$('#modal').classList.contains('hidden'); i++) await new Promise(ok => setTimeout(ok, 1000)); // don't cover a form you're filling in
+    const groups = kind === 'planProsCons' ? [['pro', 'Pros', r.pros], ['con', 'Cons', r.cons], ['check', 'To check before deciding (tick to add as steps)', r.checks]] : [['item', '', r.items]];
+    const any = groups.some(g => (g[2] || []).length);
+    openModal(`<form class="dialog" id="sugForm"><div class="dh"><h2>${icon('users')}${esc(title)}</h2></div><div class="db" style="display:block">
+      ${any ? `<p class="muted" style="margin-top:0">Untick any you don't want. These are suggestions from an AI on this PC: check anything about costs, rules or safety with someone qualified.</p>
+        ${groups.filter(g => (g[2] || []).length).map(([k, l, list]) => `${l ? `<h4>${esc(l)}</h4>` : ''}<div class="rows">${list.map((x, i) => `<label class="rowi cprow"><input type="checkbox" name="${k}" value="${i}" ${k === 'check' ? '' : 'checked'}><span>${esc(x)}</span></label>`).join('')}</div>`).join('')}`
+      : `<p>The answer couldn't be read as a list. Here's what it wrote:</p><blockquote class="pre">${esc(r.text || '(nothing)')}</blockquote>`}</div>
+      <div class="df"><button type="button" class="btn" data-action="close">${any ? 'Cancel' : 'Close'}</button>${any ? '<button class="btn primary" type="submit">Add the ticked ones</button>' : ''}</div></form>`);
+    $('#sugForm').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const f = ev.target, pick = (k, list) => [...f.querySelectorAll(`input[name="${k}"]:checked`)].map(c => list[Number(c.value)]).filter(Boolean);
+      closeModal();
+      if (kind === 'planProsCons') await onAdd({ pros: pick('pro', r.pros), cons: pick('con', r.cons), checks: pick('check', r.checks) });
+      else await onAdd(pick('item', r.items));
+    };
+  }
+  function projectForm(p) {
+    openModal(`<form class="dialog" id="projForm"><div class="dh"><h2>${p ? 'Edit project' : 'New project'}</h2></div><div class="db">
+      <label class="f s2">Name<input name="name" maxlength="120" required value="${esc(p ? p.name : '')}" placeholder="e.g. Boat restoration, Kitchen extension"></label>
+      <label class="f">Kind<select name="kind"><option value="">—</option>${PROJECT_KINDS.map(k => opt(k, k, p ? p.kind : '')).join('')}</select></label>
+      <label class="f s3">What you want to end up with (optional)<textarea name="aim" rows="3" maxlength="2000" placeholder="e.g. The boat safe to live aboard and sail by June, for under £8,000">${esc(p ? p.aim : '')}</textarea></label></div>
+      <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">${p ? 'Save' : 'Make the project'}</button></div></form>`);
+    $('#projForm').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const v = Object.fromEntries(new FormData(ev.target).entries()); if (p) v.id = p.id;
+      const ok = await run(() => keep.projectSave(v), p ? '✓ Saved' : '✓ Project made');
+      if (ok) { closeModal(); await refresh(); go('project', { projId: ok.id }); }
+    };
+  }
+  /** Tick the items, or documents, that go with a project. */
+  function projectLinks(p, which) {
+    const docs = which === 'docs';
+    const all = docs ? libEntries('document').concat(libEntries('data')).map(e => ({ id: e.id, name: e.title, meta: [e.from, e.kind === 'data' ? e.folder : e.docType].filter(Boolean).join(' · ') }))
+      : state.snap.data.assets.map(a => ({ id: a.id, name: a.name, meta: [a.category, a.location].filter(Boolean).join(' · ') }));
+    const on = new Set(docs ? p.docIds : p.assetIds);
+    openModal(`<form class="dialog wide" id="plForm"><div class="dh"><h2>${docs ? 'Documents' : 'Items'} for ${esc(p.name)}</h2></div><div class="db" style="display:block">
+      <input id="plQ" placeholder="Search" autocomplete="off" aria-label="Search"><div class="rows" id="plList" style="max-height:50vh;overflow:auto;margin-top:8px"></div></div>
+      <div class="df"><span class="meta" id="plN" style="margin-right:auto"></span><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
+    const show = () => {
+      const q = $('#plQ').value.trim().toLowerCase();
+      const list = all.filter(x => !q || (x.name + ' ' + x.meta).toLowerCase().includes(q)).sort((a, b) => (on.has(b.id) - on.has(a.id)) || a.name.localeCompare(b.name)).slice(0, 300);
+      $('#plList').innerHTML = list.length ? list.map(x => `<label class="rowi cprow"><input type="checkbox" value="${esc(x.id)}" ${on.has(x.id) ? 'checked' : ''}><span><b>${esc(x.name)}</b> <span class="meta">${esc(x.meta)}</span></span></label>`).join('') : '<p class="meta">Nothing matches.</p>';
+      $('#plN').textContent = `${on.size} ticked`;
+    };
+    $('#plQ').oninput = show;
+    $('#plList').onchange = (ev) => { const c = ev.target; if (c.type !== 'checkbox') return; if (c.checked) on.add(c.value); else on.delete(c.value); $('#plN').textContent = `${on.size} ticked`; };
+    show();
+    $('#plForm').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const ok = await run(() => keep.projectSave(Object.assign({ id: p.id, name: p.name, kind: p.kind, aim: p.aim, status: p.status, assetIds: p.assetIds, docIds: p.docIds }, docs ? { docIds: [...on] } : { assetIds: [...on] })), '✓ Saved');
+      if (ok) { closeModal(); await refresh(); }
+    };
+  }
+  async function projAction(act) {
+    const a = act.dataset.action, d = act.dataset;
+    const t = planTargetHere(), p = state.view === 'project' ? projOf(state.projId) : null;
+    const plan = () => planOf(t);
+    switch (a) {
+      case 'projNew': projectForm(null); return;
+      case 'projOpen': state.mmSel = ''; go('project', { projId: d.id }); return;
+      case 'projEdit': if (p) projectForm(p); return;
+      case 'projLinkItems': if (p) projectLinks(p, 'items'); return;
+      case 'projLinkDocs': if (p) projectLinks(p, 'docs'); return;
+      case 'projStatus': if (p) { await planFlush(); const ok = await run(() => keep.projectSave({ id: p.id, name: p.name, status: d.v }), d.v === 'Done' ? '✓ Marked as done' : '✓ Saved'); if (ok) await refresh(); } return;
+      case 'projDelete': if (p && confirm(`Delete the project "${p.name}"? Its mind map, choices, steps and notes go too. (Linked items and documents stay.) You can undo for a minute.`)) { await planFlush(); const ok = await run(() => keep.projectDelete(p.id), 'Project deleted'); if (ok) { await refresh(); go('projects'); } } return;
+      case 'planCaseOpen': state.caseTab = 'plan'; setPlanTab({ caseName: d.case }, 'tasks'); go('case', { caseName: d.case }); return;
+      case 'planTab': await planFlush(); setPlanTab(t, d.v); rePlan(); return;
+      case 'planCopy': { await planFlush(); const txt = await run(() => keep.planText(t)); if (txt) { await keep.copyText(txt); toast('✓ Copied the plan as text'); } return; }
+      case 'planAiWin': await planFlush(); aiWindow((d.kind === 'planNext' ? 'Next on: ' : 'What am I missing: ') + (t.project ? (p && p.name) : t.caseName), d.kind, { target: t }); return;
+      case 'planNodeAdd': planNodeText('add'); return;
+      case 'planNodeEdit': planNodeText('edit'); return;
+      case 'planNodeDone': { const pl = plan(), n = pl.map.nodes.find(x => x.id === state.mmSel); if (n && n.parent) { n.done = !n.done; planSaveSoon(t, pl, true); rePlan(); } return; }
+      case 'planNodeDel': { const pl = plan(), n = pl.map.nodes.find(x => x.id === state.mmSel); if (!n || !n.parent) return; const kids = pl.map.nodes.filter(x => x.parent === n.id).length;
+        if (kids && !confirm(`Remove "${n.text}" and the ${kids} branch${kids === 1 ? '' : 'es'} under it? (Steps for them stay on the Steps list.)`)) return;
+        state.mmSel = n.parent; await planOpRun(t, 'removeNode', { node: n.id }); return; }
+      case 'planNodeSteps': { const pl = plan(), n = pl.map.nodes.find(x => x.id === state.mmSel); if (!n) return; await planOpRun(t, 'addTasks', { texts: [n.text], node: n.parent ? n.id : '' }, '✓ Added to Steps'); return; }
+      case 'planAiIdeas': { const pl = plan(), n = pl.map.nodes.find(x => x.id === state.mmSel) || pl.map.nodes[0]; const path = []; let c = pl.map.nodes.find(x => x.id === n.parent); while (c && path.length < 6) { path.unshift(c.text); c = pl.map.nodes.find(x => x.id === c.parent); }
+        planSuggest('planIdeas', { node: n.text, path: path.join(' › ') }, `Ideas for "${n.text}"`, async (list) => { if (list.length) await planOpRun(t, 'addNodes', { parent: n.id, texts: list }, `✓ ${list.length} added to the map`); }); return; }
+      case 'planAiSteps': {
+        const go2 = (goal, node) => planSuggest('planSteps', { goal }, `Steps for "${goal}"`, async (list) => { if (list.length) { await planOpRun(t, 'addTasks', { texts: list, node }, `✓ ${list.length} step${list.length === 1 ? '' : 's'} added`); setPlanTab(t, 'tasks'); rePlan(); } });
+        if (d.goal) { go2(d.goal, d.node || ''); return; }
+        const title = t.project ? (p && p.name) : t.caseName, aim = t.project ? (p && p.aim) : ((caseMetaOf(t.caseName) || {}).aim);
+        openModal(`<form class="dialog narrow" id="goalForm"><div class="dh"><h2>${icon('users')}Break a goal into steps</h2></div><div class="db"><label class="f s3">The goal<input name="g" maxlength="300" value="${esc(aim || title || '')}"></label></div>
+          <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Ask the secretary</button></div></form>`);
+        $('#goalForm').onsubmit = (ev) => { ev.preventDefault(); const g = ev.target.elements.g.value.trim(); if (!g) return; closeModal(); go2(g, ''); };
+        return;
+      }
+      case 'planChoiceNew': {
+        openModal(`<form class="dialog" id="chForm"><div class="dh"><h2>${icon('scale')}Weigh up a choice</h2></div><div class="db">
+          <label class="f s3">The choice<input name="q" maxlength="200" required placeholder="e.g. Repair the engine or replace it?"></label>
+          <label class="f s3">The options, one per line<textarea name="o" rows="4" maxlength="1000" placeholder="Repair it\nReplace it with a new one\nFit a reconditioned one"></textarea></label></div>
+          <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Add</button></div></form>`);
+        $('#chForm').onsubmit = (ev) => {
+          ev.preventDefault(); const f = ev.target, pl = plan();
+          let opts = f.elements.o.value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 8);
+          if (!opts.length) opts = ['Option 1', 'Option 2'];
+          pl.choices.push({ id: pid(), q: f.elements.q.value.trim().slice(0, 200), picked: '', options: opts.map(n => ({ id: pid(), name: n.slice(0, 120), points: [] })) });
+          closeModal(); setPlanTab(t, 'choices'); planSaveSoon(t, pl, true); rePlan();
+        };
+        return;
+      }
+      case 'planChoiceDel': { const pl = plan(), c = pl.choices.find(x => x.id === d.c); if (c && (!c.options.some(o => o.points.length) || confirm(`Remove "${c.q || 'this choice'}" and its pros and cons?`))) { pl.choices = pl.choices.filter(x => x !== c); planSaveSoon(t, pl, true); rePlan(); } return; }
+      case 'planOptAdd': { const pl = plan(), c = pl.choices.find(x => x.id === d.c); if (c && c.options.length < 8) { c.options.push({ id: pid(), name: `Option ${c.options.length + 1}`, points: [] }); planSaveSoon(t, pl, true); rePlan(); } return; }
+      case 'planOptDel': { const pl = plan(), c = pl.choices.find(x => x.id === d.c), o = c && c.options.find(x => x.id === d.o); if (o && (!o.points.length || confirm(`Remove "${o.name}" and its pros and cons?`))) { c.options = c.options.filter(x => x !== o); if (c.picked === o.id) c.picked = ''; planSaveSoon(t, pl, true); rePlan(); } return; }
+      case 'planPick': { const pl = plan(), c = pl.choices.find(x => x.id === d.c); if (c) { c.picked = c.picked === d.o ? '' : d.o; planSaveSoon(t, pl, true); rePlan(); } return; }
+      case 'planPointDel': { const pl = plan(), c = pl.choices.find(x => x.id === d.c), o = c && c.options.find(x => x.id === d.o); if (o) { o.points = o.points.filter(x => x.id !== d.p); planSaveSoon(t, pl, true); rePlan(); } return; }
+      case 'planAiPros': { const pl = plan(), c = pl.choices.find(x => x.id === d.c), o = c && c.options.find(x => x.id === d.o); if (!o) return;
+        planSuggest('planProsCons', { q: c.q, option: o.name, others: c.options.filter(x => x !== o).map(x => x.name).join('; ') }, `Pros and cons: ${o.name}`, async (r) => {
+          const pts = r.pros.map(x => ({ side: 'pro', text: x })).concat(r.cons.map(x => ({ side: 'con', text: x })));
+          if (pts.length) await planOpRun(t, 'addPoints', { choice: c.id, option: o.id, points: pts });
+          if (r.checks.length) await planOpRun(t, 'addTasks', { texts: r.checks.map(x => 'Check: ' + x) }, `✓ ${r.checks.length} added to Steps`);
+          else if (pts.length) toast(`✓ ${pts.length} added`);
+        }); return; }
+      case 'planTaskDel': { const pl = plan(), k = pl.tasks.find(x => x.id === d.t); if (k) { pl.tasks = pl.tasks.filter(x => x !== k); pl.spend = pl.spend.filter(s => s.task !== k.id); planSaveSoon(t, pl, true); rePlan(); } return; }
+      case 'planSpendDel': { const pl = plan(); pl.spend = pl.spend.filter(s => s.id !== d.s); planSaveSoon(t, pl, true); rePlan(); return; }
+    }
+  }
   function viewCases() {
     const cs = state.snap.data.libCases || [];
     return `<div class="head"><h1>Cases</h1><span class="sub">${cs.length ? `${cs.length} case${cs.length === 1 ? '' : 's'}` : 'None yet'}</span><span class="spacer"></span>
@@ -2003,11 +2422,12 @@
         ${dd('Print or PDF', [{ label: 'Bundle PDF of the case…', action: 'libBundle', data: { ids }, icon: 'printer' }, { label: 'Summary & chronology PDF…', action: 'libCasePdf', icon: 'file' }], { iconName: 'printer', title: 'Print or PDF' })}
         ${dd('More', [{ label: 'Edit case: name, aim and notes…', action: 'libCaseEdit', icon: 'edit' }, '-', { label: 'Start a complaint…', action: 'libComplaintNew', icon: 'alert' }, { label: 'Subject access request…', action: 'libSarNew', icon: 'mail' }, { label: 'Draft a statement…', action: 'libStatementNew', icon: 'file' }, { label: 'Write a letter in this case…', action: 'libLetterNew', icon: 'edit' }, { label: 'Log a phone call…', action: 'libCallNew', icon: 'phone' }, { label: 'Add documents to this case…', action: 'libCaseAdd', icon: 'plus' }, '-', { label: 'Rename case…', action: 'libCaseEdit', icon: 'edit' }, { label: 'Delete case…', action: 'libCaseDelete', icon: 'trash', danger: true }])}</div>
       ${caseSummaryHtml(name)}
-      <div class="seg casetabs" role="tablist"><button class="${state.caseTab !== 'chron' ? 'on' : ''}" data-action="caseTab" data-v="time">${icon('calendar')}Timeline</button><button class="${state.caseTab === 'chron' ? 'on' : ''}" data-action="caseTab" data-v="chron">${icon('sheet')}Chronology</button></div>
+      <div class="seg casetabs" role="tablist"><button class="${!['chron', 'plan'].includes(state.caseTab) ? 'on' : ''}" data-action="caseTab" data-v="time">${icon('calendar')}Timeline</button><button class="${state.caseTab === 'chron' ? 'on' : ''}" data-action="caseTab" data-v="chron">${icon('sheet')}Chronology</button><button class="${state.caseTab === 'plan' ? 'on' : ''}" data-action="caseTab" data-v="plan" title="Mind map, pros and cons, steps and budget for this case">${icon('mindmap')}Plan${(p => p && p.tasks.length ? ` (${p.tasks.filter(k => k.done).length}/${p.tasks.length})` : '')((caseMetaOf(name) || {}).plan)}</button></div>
+      ${state.caseTab === 'plan' ? `<div class="caseplan">${dd('Ask about the plan', [{ label: 'What am I missing?', action: 'planAiWin', data: { kind: 'planReview' }, icon: 'alert' }, { label: 'What should I do next on the plan?', action: 'planAiWin', data: { kind: 'planNext' }, icon: 'check' }], { iconName: 'users', title: 'Secretary: an AI on this PC' })}<button class="btn" data-action="planCopy">${icon('copy')}Copy the plan as text</button></div>${planHtml({ caseName: name }, name)}` : ''}
       ${state.caseTab === 'chron' ? caseChronHtml(name) : ''}
-      ${complaintsHtml(name)}
-      ${caseMoneyHtml(name)}
-      ${state.caseTab === 'chron' ? '' : !list.length ? '<div class="card empty">Nothing in this case yet. Add letters with <b>More → Add documents to this case…</b>, log a call, or write a letter in it.</div>' : `<div class="timeline">${list.map(e => {
+      ${state.caseTab === 'plan' ? '' : complaintsHtml(name)}
+      ${state.caseTab === 'plan' ? '' : caseMoneyHtml(name)}
+      ${['chron', 'plan'].includes(state.caseTab) ? '' : !list.length ? '<div class="card empty">Nothing in this case yet. Add letters with <b>More → Add documents to this case…</b>, log a call, or write a letter in it.</div>' : `<div class="timeline">${list.map(e => {
         const d = onDate(e), y = d.slice(0, 4);
         const yr = y !== lastYear ? `<div class="tyear">${esc(y)}</div>` : ''; lastYear = y;
         return `${yr}<div class="titem ${e.call ? 'call' : e.sent ? 'sent' : 'recv'}" data-action="libOpen" data-lib="${esc(e.id)}">
@@ -2608,6 +3028,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.45.0', 'Projects: mind maps, pros and cons, steps and a budget', ['<b>Home → Projects</b> (or <b>New → Project…</b>) is for anything you\'re working through: restoring a boat, house plans, a garden, a big decision. Link the items and documents that go with it.', 'Each project has a <b>mind map</b> (drag the bubbles, Tab adds a branch), <b>pros and cons</b> with how much each matters and a score, <b>steps</b> with dates, costs and who (dated steps show in Reminders), and a <b>budget</b> with spending and notes.', 'Every case has the same tools on a new <b>Plan</b> tab.', 'With the secretary set up, it can suggest branches, break a goal into steps, suggest pros and cons, and say what you might be missing or do next. You tick which suggestions to add.']],
     ['2.44.1', 'The secretary works in its own window', ['Explain, Draft a reply, Brief me, What next and Ask the secretary now open in their own window, so you can carry on using OpenSafe while it reads. Its taskbar button flashes when the answer is ready, and you can have more than one going.', 'In that window, click a [number] to open the letter in OpenSafe. A drafted reply has <b>Put it in a letter</b>, which opens it as a new letter in OpenSafe.']],
     ['2.44.0', 'Key points, and a secretary on your PC', ['<b>Key points</b>: when OpenSafe reads a letter, it picks out decisions, money, levels, what they want, dates, deadlines and your right to challenge it, with the letter\'s own sentence. They show on the letter, on the case\'s timeline, and in the case summary as <b>What they\'ve said</b>. Hide any that are wrong.', '<b>The secretary</b>: an AI that runs on this PC (through the free Ollama app), so your papers never leave it. <b>Explain this letter</b>, <b>Draft a reply…</b>, <b>Brief me on this case</b>, <b>What should I do next?</b> and <b>Ask the secretary</b>, each pointing to the letters it read. Set it up in Settings → Look &amp; layout → Secretary.']],
     ['2.43.1', 'Fix: menus closing by themselves', ['A menu (such as <b>More</b> on a letter) no longer closes by itself when OpenSafe finishes reading a file in the background.', 'Behind the scenes: the automatic checks that had stopped working (password protection and the vault, the document reader, letters) work again.']],
@@ -2997,6 +3418,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   /** What each page is for, in plain English (the "?" by the heading). */
   const PAGE_HELP = {
     dashboard: ['Home', 'An overview of everything. The four tiles are your areas: click one to go there. "Needs you" lists what\'s worth doing (overdue reminders, payments with no category, items with no receipt…); "Coming up" is what\'s due soonest. Below is a summary of your things.'],
+    projects: ['Projects', 'Anything you\'re working through: restoring a boat, house plans, a garden, a big decision. Each project has a mind map, pros and cons, steps with dates and costs, and a budget and notes. Link the items and documents that go with it. Steps with a date show in Reminders. If the secretary is set up (Settings → Secretary), it can suggest ideas, steps, pros and cons, and what you might be missing. Cases have the same tools on their Plan tab.'],
     reminders: ['Reminders', 'Warranties ending, services due, insurance renewals, documents with deadlines and letters waiting for a reply, soonest first. Set how far ahead you\'re reminded in Settings.'],
     items: ['Items', 'Everything you own that\'s worth recording. Add photos, receipts, serial numbers and where it is. Tick several to change or move them together; drag one onto a place to move it.'],
     item: ['An item', 'Everything about one thing you own: details, photos, documents and its service log. The value history shows how its value has changed.'],
@@ -3067,6 +3489,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     act('Check for updates', 'update new version upgrade', () => { state.stab = 'app'; go('settings'); setTimeout(() => { const u = $('#updMsg'); if (u) u.scrollIntoView({ block: 'center' }); fire('updCheck'); }, 50); }, 'download');
     act('Ask your paperwork', 'ask question find what did say', () => askDialog(''), 'search');
     act('New case', 'case new matter', () => fire('libCaseNew'), 'folder');
+    act('New project', 'project plan mind map pros cons boat house', () => fire('projNew'), 'flag');
+    (state.snap.data.projects || []).filter(p => p.status !== 'Done').forEach(p => list.push({ label: p.name, sub: 'Project', words: 'project plan ' + (p.kind || ''), run: () => go('project', { projId: p.id }), icon: 'flag' }));
     act('Add a savings goal', 'save goal', () => { state.btab = 'goals'; go('budget'); goalForm(null); }, 'pound');
     act('Find duplicate documents, files and folders', 'duplicates same copies twice', () => dupesDialog('paper'), 'duplicate');
     act('Find places with the same name', 'duplicates places rooms merge', () => dupesDialog('places'), 'duplicate');
@@ -3141,7 +3565,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- the five sections (hubs) and the pages inside each ----------
   // [view, label, icon, colour]; Money's pages are the tabs of Bills & budget.
   const HUBS = [
-    { id: 'home', label: 'Home', icon: 'home', c: 1, pages: [['dashboard', 'Overview', 'home', 1], ['reminders', 'Reminders', 'bell', 7]] },
+    { id: 'home', label: 'Home', icon: 'home', c: 1, pages: [['dashboard', 'Overview', 'home', 1], ['reminders', 'Reminders', 'bell', 7], ['projects', 'Projects', 'flag', 4]] },
     { id: 'things', label: 'Things', icon: 'box', c: 2, pages: [['places', 'Places', 'pin', 6], ['items', 'All items', 'box', 2], ['trips', 'Packing lists', 'bag', 4]] },
     { id: 'paperwork', label: 'Paperwork', icon: 'letter', c: 5, pages: [['folders', 'Folders', 'folder', 5], ['docs', 'Documents', 'letter', 7], ['cases', 'Cases', 'clipboard', 3], ['files', 'Data', 'sheet', 8], ['contacts', 'Contacts', 'users', 4], ['policies', 'Insurance', 'shield', 1], ['vault', 'Vault', 'lock', 5]] },
     { id: 'money', label: 'Money', icon: 'pound', c: 3, pages: [['budget:overview', 'This month', 'pound', 1], ['budget:tx', 'Transactions', 'sheet', 3], ['budget:regular', 'Bills & income', 'calendar', 2], ['budget:calendar', 'Coming up', 'bell', 4], ['budget:goals', 'Savings goals', 'check', 5], ['budget:save', 'Ways to save', 'pound', 6], ['budget:plan', 'Plan', 'chart', 7, 'adv'], ['budget:worth', 'Net worth', 'chart', 8, 'adv']] },
@@ -3152,6 +3576,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (view === 'item' || view === 'bin') return 'items';
     if (view === 'libitem') return libKindPage((libEntry(state.libId) || {}).kind);
     if (view === 'case') return 'cases';
+    if (view === 'project') return 'projects';
     if (view === 'budget') return 'budget:' + (state.btab || 'overview');
     return view;
   }
@@ -3177,8 +3602,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
 
   // ---------- getting about: back and forward, recently opened, the pages under each section ----------
   // Where you are: enough to come back to the same page.
-  const here = () => ({ view: state.view, itemId: state.itemId || null, libId: state.libId || null, caseName: state.caseName || null, btab: state.btab || null, tripId: state.tripId || null });
-  const sameHere = (a, b) => !!a && !!b && a.view === b.view && (a.view === 'item' ? a.itemId === b.itemId : a.view === 'libitem' ? a.libId === b.libId : a.view === 'case' ? a.caseName === b.caseName : a.view === 'budget' ? a.btab === b.btab : true);
+  const here = () => ({ view: state.view, projId: state.projId || null, itemId: state.itemId || null, libId: state.libId || null, caseName: state.caseName || null, btab: state.btab || null, tripId: state.tripId || null });
+  const sameHere = (a, b) => !!a && !!b && a.view === b.view && (a.view === 'item' ? a.itemId === b.itemId : a.view === 'libitem' ? a.libId === b.libId : a.view === 'case' ? a.caseName === b.caseName : a.view === 'project' ? a.projId === b.projId : a.view === 'budget' ? a.btab === b.btab : true);
   const hist = { back: [], fwd: [], cur: null, moving: false };
   function trackHere() {
     const h = here();
@@ -3189,13 +3614,14 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     let rec = null;
     if (h.view === 'item' && h.itemId) { const a = asset(h.itemId); if (a) rec = { k: 'i:' + a.id, view: 'item', id: a.id, label: a.name, icon: 'box' }; }
     else if (h.view === 'libitem' && h.libId) { const e = libEntry(h.libId); if (e) rec = { k: 'l:' + e.id, view: 'libitem', id: e.id, label: e.title, icon: e.kind === 'document' ? (e.call ? 'phone' : 'letter') : 'sheet' }; }
+    else if (h.view === 'project' && h.projId) { const p = projOf(h.projId); if (p) rec = { k: 'p:' + p.id, view: 'project', id: p.id, label: p.name, icon: 'flag' }; }
     else if (h.view === 'case' && h.caseName) rec = { k: 'c:' + h.caseName.toLowerCase(), view: 'case', id: h.caseName, label: h.caseName, icon: 'clipboard' };
     if (rec) { const R = (lsGet('recentOpen', []) || []).filter(x => x && x.k !== rec.k); R.unshift(rec); lsSet('recentOpen', R.slice(0, 12)); }
   }
   function goHere(h) {
     hist.moving = true;
     if (h.view === 'budget') state.btab = h.btab || 'overview';
-    go(h.view, { itemId: h.itemId, libId: h.libId, caseName: h.caseName, tripId: h.tripId || state.tripId });
+    go(h.view, { itemId: h.itemId, libId: h.libId, caseName: h.caseName, projId: h.projId, tripId: h.tripId || state.tripId });
     if (h.view === 'libitem' && !libEntry(h.libId)) go('dashboard');
   }
   function navBack() { while (hist.back.length) { const h = hist.back.pop(); if (!okHere(h)) continue; hist.fwd.push(hist.cur); goHere(h); return true; } toast('Nothing to go back to', 1200); return false; }
@@ -3210,10 +3636,10 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   }
   /** Recently opened, still there. */
   function recentOpen() {
-    return (lsGet('recentOpen', []) || []).filter(r => r && (r.view === 'item' ? !!asset(r.id) : r.view === 'libitem' ? !!libEntry(r.id) : r.view === 'case' ? (state.snap.data.libCases || []).some(c => c.name.toLowerCase() === String(r.id).toLowerCase()) : false))
+    return (lsGet('recentOpen', []) || []).filter(r => r && (r.view === 'item' ? !!asset(r.id) : r.view === 'libitem' ? !!libEntry(r.id) : r.view === 'case' ? (state.snap.data.libCases || []).some(c => c.name.toLowerCase() === String(r.id).toLowerCase()) : r.view === 'project' ? !!projOf(r.id) : false))
       .map(r => Object.assign({}, r, { label: r.view === 'item' ? asset(r.id).name : r.view === 'libitem' ? libEntry(r.id).title : r.label }));
   }
-  function openRecent(r) { if (r.view === 'item') go('item', { itemId: r.id }); else if (r.view === 'libitem') go('libitem', { libId: r.id }); else go('case', { caseName: r.id }); }
+  function openRecent(r) { if (r.view === 'item') go('item', { itemId: r.id }); else if (r.view === 'libitem') go('libitem', { libId: r.id }); else if (r.view === 'project') go('project', { projId: r.id }); else go('case', { caseName: r.id }); }
   function navButtons() {
     const b = $('#navBack'), f = $('#navFwd');
     if (b) b.disabled = !hist.back.some(okHere);
@@ -3251,13 +3677,14 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const pageKey = [state.view, state.itemId, state.libId, state.view === 'budget' ? state.btab : '', state.view === 'item' ? state.tab : ''].join('|');
     if (pageKey !== state.lastPageKey) { state.lastPageKey = pageKey; v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
     else v.classList.remove('enter');
-    const views = { dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, folders: viewFolders, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, cases: viewCases, budget: viewBudget, contacts: viewContacts };
+    const views = { projects: viewProjects, project: viewProject, dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, folders: viewFolders, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, cases: viewCases, budget: viewBudget, contacts: viewContacts };
     v.innerHTML = (hub ? hubBar(hub, cur) : '') + (views[state.view] || viewDashboard)();
     const h1 = $('.head h1', v);
     if (h1 && PAGE_HELP[state.view]) h1.insertAdjacentHTML('beforeend', `<button type="button" class="helpq" data-action="pageHelp" title="What's this page for?" aria-label="What's this page for?">?</button>`);
     markTerms(v); a11y(v);
     if (state.view === 'phone') { loadCapture(); loadPhone(); const d = $('#wifiDetails'); if (d) d.ontoggle = () => { state.wifiOpen = d.open; }; }
     if (state.view === 'item') wireDrop();
+    wirePlan();
     if (state.view === 'docs' || state.view === 'files') wireLibrary();
     if (state.view === 'libitem') loadLibItem();
     if (state.view === 'search' || state.view === 'folders') loadLibThumbs();
@@ -3280,7 +3707,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
 
   /** Home: the things you do most, one click each, and what you had open lately. */
   function quickHtml() {
-    const q = [['new', 'box', 'Add item', ''], ['libAdd', 'letter', 'Add document', 'data-kind="document"'], ['libCaseNew', 'clipboard', 'New case', ''], ['libCallNew', 'phone', 'Log a call', ''], ['bImportGo', 'upload', 'Import statement', ''], ['libAsk', 'search', 'Ask your paperwork', '']];
+    const q = [['new', 'box', 'Add item', ''], ['libAdd', 'letter', 'Add document', 'data-kind="document"'], ['libCaseNew', 'clipboard', 'New case', ''], ['projNew', 'flag', 'New project', ''], ['libCallNew', 'phone', 'Log a call', ''], ['bImportGo', 'upload', 'Import statement', ''], ['libAsk', 'search', 'Ask your paperwork', '']];
     const R = recentOpen().slice(0, 6);
     return `<div class="quickbar" role="group" aria-label="Quick actions">${q.map(([a, ic, l, x]) => `<button type="button" class="btn small quick" data-action="${a}" ${x}>${icon(ic)}${l}</button>`).join('')}</div>
       ${R.length ? `<div class="recentbar"><span class="meta">Recently opened</span>${R.map((r, i) => `<button type="button" class="chipbtn" data-action="openRecent" data-i="${i}" title="${esc(r.label)}">${icon(r.icon)}<span>${esc(r.label.length > 34 ? r.label.slice(0, 33) + '…' : r.label)}</span></button>`).join('')}</div>` : ''}`;
@@ -3346,7 +3773,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       <div class="card" style="--page:var(--c3)"><h2>${icon('check')}Needs you${need.length ? ` <span class="pill warn">${need.length}</span>` : ''}</h2>
         ${need.length ? `<div class="rows">${need.map(([cls, ic, t, attr]) => `<div class="rowi need ${cls}" ${attr}>${icon(ic)}<span style="flex:1">${t}</span>${icon('chevron')}</div>`).join('')}</div>` : `<div class="muted">${icon('check')} Nothing needs you right now.</div>`}</div>
       <div class="card" style="--page:var(--c7)"><h2>${icon('bell')}Coming up<span class="spacer"></span><a href="#" class="meta" data-nav="reminders" style="font-weight:500">All reminders</a></h2>
-        ${rem.length ? `<div class="rows">${rem.map(r => `<div class="rowi" ${r.regularId ? 'data-action="bOpenRegular" data-id="' + esc(r.regularId) + '"' : r.libraryId ? `data-action="libOpen" data-lib="${esc(r.libraryId)}"` : r.policyId ? 'data-nav="policies"' : `data-open="${r.assetId}"`}>
+        ${rem.length ? `<div class="rows">${rem.map(r => `<div class="rowi" ${r.projectId ? `data-action="projOpen" data-id="${esc(r.projectId)}"` : r.casePlan ? `data-action="planCaseOpen" data-case="${esc(r.caseName)}"` : r.regularId ? 'data-action="bOpenRegular" data-id="' + esc(r.regularId) + '"' : r.libraryId ? `data-action="libOpen" data-lib="${esc(r.libraryId)}"` : r.policyId ? 'data-nav="policies"' : `data-open="${r.assetId}"`}>
             <span class="pill ${r.daysLeft < 0 ? 'bad' : 'warn'}">${esc(r.kind)}</span>
             <span style="flex:1">${esc(r.assetName)}</span><span class="meta nowrap">${dueText(r.daysLeft)}</span></div>`).join('')}</div>`
           : '<div class="muted">Nothing due in the next ' + d.settings.reminderDays + ' days.</div>'}</div>
@@ -3840,7 +4267,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const r = state.snap.reminders;
     const over = r.filter(x => x.daysLeft < 0), soon = r.filter(x => x.daysLeft >= 0);
     const block = (title, list, cls) => `<div class="card" style="margin-bottom:16px"><h2>${title}</h2>${list.length ? `<div class="rows">${list.map(x => `
-      <div class="rowi" ${x.regularId ? 'data-action="bOpenRegular" data-id="' + esc(x.regularId) + '"' : x.complaintId ? `data-action="libCaseOpen" data-case="${esc(x.caseName || '')}"` : x.libraryId ? `data-action="libOpen" data-lib="${esc(x.libraryId)}"` : x.policyId ? 'data-nav="policies"' : `data-open="${x.assetId}" data-opentab="${x.source === 'item' ? 'overview' : 'service'}"`}><span class="pill ${cls}">${esc(x.kind)}</span><span style="flex:1"><b>${esc(x.assetName)}</b></span>
+      <div class="rowi" ${x.projectId ? `data-action="projOpen" data-id="${esc(x.projectId)}"` : x.casePlan ? `data-action="planCaseOpen" data-case="${esc(x.caseName)}"` : x.regularId ? 'data-action="bOpenRegular" data-id="' + esc(x.regularId) + '"' : x.complaintId ? `data-action="libCaseOpen" data-case="${esc(x.caseName || '')}"` : x.libraryId ? `data-action="libOpen" data-lib="${esc(x.libraryId)}"` : x.policyId ? 'data-nav="policies"' : `data-open="${x.assetId}" data-opentab="${x.source === 'item' ? 'overview' : 'service'}"`}><span class="pill ${cls}">${esc(x.kind)}</span><span style="flex:1"><b>${esc(x.assetName)}</b></span>
       <span class="meta">${ukDate(x.date)}</span><span class="nowrap" style="width:130px;text-align:right">${dueText(x.daysLeft)}</span></div>`).join('')}</div>` : '<div class="muted">None.</div>'}</div>`;
     return `<div class="head"><h1>Reminders</h1><span class="sub">Warranties, service and MOT dates, things lent or borrowed, insurance renewals and letters to reply to, looking ${state.snap.data.settings.reminderDays} days ahead</span><span class="spacer"></span><button class="btn" data-action="remIcs" title="A calendar file for Outlook, Google Calendar or your phone">${icon('calendar')}Add to my calendar…</button></div>
       ${block('Overdue', over, 'bad')}${block('Coming up', soon, 'warn')}`;
@@ -4683,6 +5110,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       const d = lsGet('checks', {}); if (act.checked) d[act.dataset.id] = true; else delete d[act.dataset.id]; lsSet('checks', d);
       const sc = $('#view').scrollTop; render(); $('#view').scrollTop = sc; return;
     }
+    if (act && /^(proj|plan)[A-Z]/.test(act.dataset.action)) { e.preventDefault(); await projAction(act); return; }
     if (act && act.dataset.action.startsWith('lib')) { e.preventDefault(); if (!(await viewerAction(act))) await libAction(act); return; }
     if (act) {
       const a = state.itemId && asset(state.itemId);
@@ -4971,7 +5399,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'findDupes': duplicatesView(); break;
         case 'findDupes2': dupesDialog(act.dataset.scope); break;
         case 'sortDlg': sortDialog(); break;
-        case 'caseTab': state.caseTab = act.dataset.v; render(); break;
+        case 'caseTab': await planFlush(); state.caseTab = act.dataset.v; render(); break;
         case 'caseSumToggle': state.sumOpen = state.sumOpen === false; render(); break;
         case 'ctNew': contactForm({}); break;
         case 'ctEdit': contactForm(state.cv.contacts[Number(act.dataset.i)]); break;
