@@ -84,6 +84,12 @@ function budgetNow() {
     fc.mixedDates = inF.some(a => a.date !== from);
   }
   const found = B.findRegular(b.transactions, b.categories, b.regular, today).filter(f => !b.ignored.includes(f.key));
+  // a found bill with no category gets a guess from its name (rent, council tax, a gym, a known shop…): it can be changed
+  for (const f of found) if (!f.categoryId) { const n = require('./shops').guessCategory(f.name, f.kind); const c = n && b.categories.find(x => x.name.toLowerCase() === n.toLowerCase() && (f.kind === 'income' ? x.kind === 'income' : x.kind === 'spend')); if (c) { f.categoryId = c.id; f.guessed = true; } }
+  // Today: safe to spend until payday, and what's due this week
+  let safe = null;
+  if (fc) { try { safe = B.safeToSpend({ start: fc.start, from: fc.from, regular: b.regular, daily: fc.daily, buffer: b.settings.buffer, today }); } catch (_) { safe = null; } }
+  const week = B.dueSoon(b.regular, today, 7);
   // net worth: accounts, other savings and assets, belongings (if counted), minus debts
   const rates = store.data.settings.depreciation || {};
   const belongings = b.settings.belongings ? store.allAssets().filter(a => !['Sold', 'Disposed', 'Lost / Stolen', 'Given back', 'Borrowed'].includes(a.status)).reduce((t, a) => t + Math.round(valueNow(a, rates) * 100), 0) : 0;
@@ -105,7 +111,7 @@ function budgetNow() {
   check.potential = (check.fees.perYear || 0) + check.small.reduce((t, g) => t + Math.round(g.perYear / 2), 0) + check.rising.reduce((t, r) => t + r.perYear, 0) + check.doubles.reduce((t, d) => t + d.amount, 0);
   check.made = { list: b.savingsMade.slice().reverse(), perYear: b.savingsMade.reduce((t, x) => t + x.perYear, 0) };
   let habits = null; try { habits = require('./habits').habits(b, today, b.tipsHidden || {}); } catch (_) { habits = null; }
-  return { habits, today, nowKey, periods, months, carried, accounts, forecast: fc, found, check, sinking: B.sinking(b.regular, today), netWorth: nw, debts, alerts,
+  return { safe, week, habits, today, nowKey, periods, months, carried, accounts, forecast: fc, found, check, sinking: B.sinking(b.regular, today), netWorth: nw, debts, alerts,
     flex: B.flexPlan(b, today, b.settings.flexLimit),
     plan: B.plan(b, today), goals: Object.fromEntries(b.goals.map(g => [g.id, B.goalStatus(g, b.transactions, today)])) };
 }

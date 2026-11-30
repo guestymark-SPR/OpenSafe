@@ -74,7 +74,7 @@ function habits(b, today, hidden) {
   if (out.weekend != null && out.weekend >= 50) add({ key: 'weekend', title: 'Weekends cost the most', text: `${out.weekend}% of your everyday spending is on Saturdays and Sundays (two days out of seven would be about 29%). Deciding a weekend amount in advance is one way to keep it in check.`, yearly: 0 });
   for (const r of out.categories) if (r.pace != null && r.usual >= 2000 && r.pace > r.usual * 1.2 && r.pace - r.usual >= 3000) add({ key: 'pace:' + r.id + ':' + nowKey, title: `${r.name} is running high this month`, text: `${gbpS(r.soFar)} so far, on course for about ${gbpS(r.pace)} against your usual ${gbpS(r.usual)}.`, yearly: 0, category: r.id });
   const top = out.places[0];
-  if (top && out.usualTotal && top.perMonth * 100 / out.usualTotal >= 20) add({ key: 'top:' + payeeKey(top.name), title: `${top.name} takes ${Math.round(top.perMonth * 100 / out.usualTotal)}% of your everyday spending`, text: `About ${gbpS(top.perMonth)} a month over ${top.visits} visits (${gbpS(top.average)} a time). Spending 10% less there would save about ${gbpS(Math.round(top.perMonth * 0.1 * 12))} a year.`, yearly: Math.round(top.perMonth * 0.1 * 12) });
+  if (top && out.places.length >= 3 && out.usualTotal && top.perMonth * 100 / out.usualTotal >= 20) add({ key: 'top:' + payeeKey(top.name), title: `${top.name} takes ${Math.round(top.perMonth * 100 / out.usualTotal)}% of your everyday spending`, text: `About ${gbpS(top.perMonth)} a month over ${top.visits} visits (${gbpS(top.average)} a time). Spending 10% less there would save about ${gbpS(Math.round(top.perMonth * 0.1 * 12))} a year.`, yearly: Math.round(top.perMonth * 0.1 * 12) });
   out.tips = tips;
   return out;
 }

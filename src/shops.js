@@ -28,4 +28,19 @@ function shopCategory(desc) {
   for (const [name, re] of SHOPS) if (re.test(d)) return name;
   return '';
 }
-module.exports = { shopCategory, SHOPS };
+/** A category for a regular bill or income found in statements, by its name: rent, council tax, a gym… then the shops above. */
+const BILLS = [
+  ['Rent or mortgage', W('rent|landlord|lettings?|letting agent|estate agents?|mortgage|housing association|homes? ltd')],
+  ['Council tax', W('council tax|council|borough|district council|city council')],
+  ['Insurance', W('insurance|assurance|insure|admiral|aviva|direct line|lv=|hastings|churchill|axa|zurich|legal ?& ?general|vitality|petplan')],
+  ['Hobbies', W('gym|fitness|puregym|pure gym|the gym group|david lloyd|nuffield health|anytime fitness|leisure centre|bannatyne|everyone active')],
+  ['Car and bike', W('car finance|motor finance|black horse|close brothers|santander consumer|vehicle tax|rac|green flag|the aa')],
+  ['Children', W('nursery|childcare|school meals|parentpay|child maintenance|cms')]
+];
+function guessCategory(name, kind) {
+  if (kind === 'income') return 'Income'; // there's one income category as standard
+  const d = String(name || '');
+  for (const [n, re] of BILLS) if (re.test(d)) return n;
+  return shopCategory(d);
+}
+module.exports = { shopCategory, guessCategory, SHOPS };

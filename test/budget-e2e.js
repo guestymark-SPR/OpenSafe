@@ -81,7 +81,7 @@ app.on('browser-window-created', (_e, win) => {
       await js(`(() => { const f = document.getElementById('ptForm'); f.elements.v.value = 'AFCS appeal'; f.requestSubmit(); })()`); await wait(1000);
       await shot('b5-tx');
       // overview
-      await js(`document.querySelector('[data-action=bTab][data-t=overview]').click()`); await wait(600);
+      await js(`document.querySelector('[data-action=bTab][data-t=today]').click()`); await wait(600);
       R.overview = await js(`document.querySelector('.bstats').innerText.replace(/\\s+/g, ' ')`);
       R.groceriesRow = await js(`[...document.querySelectorAll('#view table.list tr')].map(r => r.innerText.replace(/\\s+/g, ' ')).filter(t => /Groceries|Energy/.test(t))`);
       await shot('b6-overview');
@@ -89,7 +89,7 @@ app.on('browser-window-created', (_e, win) => {
       await js(`document.querySelector('[data-action=bTab][data-t=regular]').click()`); await wait(500);
       R.billRow = await js(`document.querySelector('[data-action=bRegEdit]').innerText.replace(/\\s+/g, ' ')`);
       await shot('b7-bills');
-      await js(`document.querySelector('[data-action=bTab][data-t=calendar]').click()`); await wait(500);
+      await js(`document.querySelector('[data-action=bTab][data-t=regular]').click()`); await wait(500);
       R.calendar = await js(`document.querySelector('#view table.list tbody').innerText.replace(/\\s+/g, ' ')`);
       // wrong bank: NatWest file with Nationwide chosen
       nextFile = natwest;
@@ -117,7 +117,7 @@ app.on('browser-window-created', (_e, win) => {
       await shot('b9-case');
       // ---- savings goal and plan
       await js(`(b => { b.dataset.nav = 'budget'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
-      await js(`(() => { const b = [...document.querySelectorAll('[data-action=bTab]')].find(x => x.dataset.t === 'goals'); b.click(); })()`); await wait(400);
+      await js(`(() => { const b = [...document.querySelectorAll('[data-action=bTab]')].find(x => x.dataset.t === 'budgets'); b.click(); })()`); await wait(400);
       await js(`document.querySelector('[data-action=bGoalNew]').click()`); await wait(400);
       const by = new Date(Date.UTC(Y, M - 1 + 11, 15)).toISOString().slice(0, 10); // 12 months counting this one
       await js(`(() => { const el = document.getElementById('goalForm').elements; el.name.value = 'Boat deposit'; el.target.value = '6000'; el.by.value = '${by}'; el.start.value = '1200'; })()`);
@@ -137,7 +137,7 @@ app.on('browser-window-created', (_e, win) => {
       await js(`document.querySelector('#view .head [data-action=bCats]').click()`); await wait(500);
       await js(`(() => { const tr = [...document.querySelectorAll('#bcForm tbody tr')].find(r => r.querySelector('[data-k=name]').value === 'Groceries'); tr.querySelector('[data-k=limit]').value = '250'; })()`);
       await js(`document.querySelector('#bcForm [type=submit]').click()`); await wait(800);
-      await js(`(() => { const b = [...document.querySelectorAll('[data-action=bTab]')].find(x => x.dataset.t === 'plan'); b.click(); })()`); await wait(600);
+      await js(`(() => { const b = [...document.querySelectorAll('[data-action=bTab]')].find(x => x.dataset.t === 'reports'); b.click(); })()`); await wait(600);
       R.planTiles = await js(`document.querySelector('.bstats').innerText.replace(/\\s+/g, ' ')`);
       R.planRows = await js(`[...document.querySelectorAll('#view table.list')[0].querySelectorAll('tr')].map(r => r.innerText.replace(/\\s+/g, ' '))`);
       R.byMonth = await js(`document.querySelectorAll('#view table.list')[1] ? document.querySelectorAll('#view table.list')[1].innerText.replace(/\\s+/g, ' ') : ''`);

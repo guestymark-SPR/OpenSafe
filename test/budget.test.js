@@ -198,3 +198,23 @@ test('2.47.2: payments to well-known shops get a category (your rules first; mon
   assert.equal(s2.budget().categories.find(c => c.id === t2[0].categoryId).name, 'Groceries');
   assert.equal(t2[1].categoryId, 'c99'); // one he'd already chosen isn't changed
 });
+
+test('2.49: safe to spend until payday, due this week, and categories for found bills', () => {
+  const B = require('../src/budget');
+  const regular = [{ id: 'i', kind: 'income', amount: 145000, every: 'month', next: '2026-12-28', name: 'Veterans UK' }, { id: 'r', kind: 'bill', amount: 65000, every: 'month', next: '2026-12-01', name: 'Rent' }, { id: 'n', kind: 'bill', amount: 1299, every: 'month', next: '2026-12-03', name: 'Netflix' }];
+  const s = B.safeToSpend({ start: 250000, from: '2026-11-28', regular, daily: 353, buffer: 10000, today: '2026-11-30' });
+  assert.equal(s.payday, '2026-12-28'); assert.equal(s.days, 28);
+  assert.equal(s.billsTotal, 66299);
+  assert.equal(s.left, 250000 - 66299 - 10000 - 353); // one whole day since the statement
+  assert.equal(s.perDay, Math.floor(s.left / 28));
+  const noPay = B.safeToSpend({ start: 50000, from: '2026-11-30', regular: regular.slice(1), today: '2026-11-30' });
+  assert.ok(noPay.untilEnd); assert.equal(noPay.payday, '2026-12-01');
+  assert.deepEqual(B.dueSoon(regular, '2026-11-30', 7).map(x => x.name), ['Rent', 'Netflix']);
+  const { guessCategory } = require('../src/shops');
+  assert.equal(guessCategory('Landlord', 'bill'), 'Rent or mortgage');
+  assert.equal(guessCategory('BIRMINGHAM CITY COUNCIL', 'bill'), 'Council tax');
+  assert.equal(guessCategory('PureGym', 'bill'), 'Hobbies');
+  assert.equal(guessCategory('Octopus Energy', 'bill'), 'Energy');
+  assert.equal(guessCategory('Veterans UK', 'income'), 'Income');
+  assert.equal(guessCategory('Somebody', 'bill'), '');
+});

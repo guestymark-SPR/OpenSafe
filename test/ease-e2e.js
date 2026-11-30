@@ -71,10 +71,10 @@ app.on('browser-window-created', (_e, win) => {
       R.afterUndo = await js(`document.getElementById('toast').innerText`);
       { const s = new Store(dir); s.load(); R.itemBack = s.data.assets.some(a => a.id === itemId) && !s.data.bin.some(b => b.asset.id === itemId); }
       // ---- Ctrl+Z after changing a category
-      const st0 = new Store(dir); st0.load(); const tx = st0.data.budget.transactions[0], groc = st0.data.budget.categories.find(c => c.name === 'Groceries').id;
+      const st0 = new Store(dir); st0.load(); const tx = st0.data.budget.transactions[0], was = tx.categoryId, groc = st0.data.budget.categories.find(c => c.name === (tx.categoryId === st0.data.budget.categories.find(x => x.name === 'Other').id ? 'Gifts' : 'Other')).id; // a category it isn't in already (well-known shops get one on import)
       await js(`keep.budgetTxCategory([${JSON.stringify(tx.id)}], ${JSON.stringify(groc)}, '').then(() => 1)`); await wait(400);
       win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'z', modifiers: ['control'] }); await wait(900);
-      { const s = new Store(dir); s.load(); R.ctrlZ = s.data.budget.transactions[0].categoryId === ''; }
+      { const s = new Store(dir); s.load(); R.ctrlZ = s.data.budget.transactions[0].categoryId === was; }
       // ---- refused when something else changed in between
       await js(`keep.budgetTxCategory([${JSON.stringify(tx.id)}], ${JSON.stringify(groc)}, '').then(() => 1)`); await wait(300);
       await js(`keep.budgetSettings({ buffer: 100 }).then(() => 1)`); await wait(300);
@@ -88,7 +88,7 @@ app.on('browser-window-created', (_e, win) => {
       await shot('g4-docs');
       // ---- reopen where you left off: Bills & budget, Plan tab; restart the window
       await js(`(b => { b.dataset.nav = 'budget'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
-      await js(`[...document.querySelectorAll('[data-action=bTab]')].find(x => x.dataset.t === 'plan').click()`); await wait(500);
+      await js(`[...document.querySelectorAll('[data-action=bTab]')].find(x => x.dataset.t === 'reports').click()`); await wait(500);
       win.webContents.reload(); await new Promise(r => win.webContents.once('did-finish-load', r)); await wait(1800);
       R.afterRestart = await js(`[document.querySelector('#view h1').textContent, (document.querySelector('.tabs button.on') || {}).textContent]`);
       R.orderAfterRestart = await navOrder();

@@ -47,7 +47,7 @@ app.on('browser-window-created', (_e, win) => {
     const js = (code) => win.webContents.executeJavaScript(code).catch(e => { throw new Error('Step failed: ' + code.slice(0, 160) + ' :: ' + e.message); });
     const shot = async (name) => { await wait(600); fs.writeFileSync(path.join(OUT, name + '.png'), (await win.webContents.capturePage()).toPNG()); };
     const txt = (sel) => js(`(document.querySelector(${JSON.stringify(sel)}) || {}).innerText || ''`).then(t => t.replace(/\s+/g, ' ').trim());
-    const tab = (t) => js(`[...document.querySelectorAll('[data-action=bTab]')].find(x => x.dataset.t === '${t}').click()`).then(() => wait(600));
+    const tab = (t) => js(`[...document.querySelectorAll('[data-action=bTab]')].find(x => x.dataset.t === ({ overview: 'today', calendar: 'regular', goals: 'budgets', plan: 'reports', worth: 'reports' }['${t}'] || '${t}')).click()`).then(() => wait(600));
     const more = (a) => js(`document.querySelector('#view .head [data-action=moreMenu]').click()`).then(() => wait(200)).then(() => js(`document.querySelector('#view .head [data-action=${a}]').click()`)).then(() => wait(500));
     const R = {};
     try {

@@ -48,7 +48,7 @@ app.on('browser-window-created', (_e, win) => {
   win.webContents.once('did-finish-load', async () => {
     const js = (code) => win.webContents.executeJavaScript(code).catch(e => { throw new Error('Step failed: ' + code.slice(0, 160) + ' :: ' + e.message); });
     const shot = async (name) => { await wait(600); fs.writeFileSync(path.join(OUT, name + '.png'), (await win.webContents.capturePage()).toPNG()); };
-    const tab = (t) => js(`[...document.querySelectorAll('[data-action=bTab]')].find(x => x.dataset.t === '${t}').click()`).then(() => wait(600));
+    const tab = (t) => js(`[...document.querySelectorAll('[data-action=bTab]')].find(x => x.dataset.t === ({ overview: 'today', calendar: 'regular', goals: 'budgets', plan: 'reports', worth: 'reports' }['${t}'] || '${t}')).click()`).then(() => wait(600));
     const sect = (title) => js(`(() => { const t = [...document.querySelectorAll('.section-title')].find(x => x.textContent.includes(${JSON.stringify(title)})); if (!t) return ''; let n = t.nextElementSibling; while (n && !n.classList.contains('card')) n = n.nextElementSibling; return n ? n.innerText.replace(/\\s+/g, ' ') : ''; })()`);
     const R = {};
     try {

@@ -2958,6 +2958,7 @@ class Store {
     if (ex && ex.amount && ex.amount !== r.amount) r.history = r.history.concat([{ date: todayIso(), from: ex.amount, to: r.amount, typed: true }]).slice(-50);
     if (ex) Object.assign(ex, r); else b.regular.push(r);
     if (r.match) for (const t of b.transactions) if (!t.billId && B.matchesRegular(t, r)) { t.billId = r.id; if (!t.categoryId && r.categoryId) t.categoryId = r.categoryId; }
+    if (r.categoryId) for (const t of b.transactions) if (t.billId === r.id && !t.categoryId) t.categoryId = r.categoryId; // its payments with no category get the bill's
     this.save();
     return ex || r;
   }

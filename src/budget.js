@@ -281,6 +281,36 @@ function forecast({ start, from, to, regular, daily = 0, buffer = 0, today = '' 
   }
   return { start, from, to, days, low: Math.round(low), lowDate, short: firstShort };
 }
+/**
+ * Safe to spend until payday: the balance at the end of your latest statement, plus income and minus bills due before
+ * the next payday, minus your buffer, and minus the everyday spending that has probably happened since the statement
+ * (your daily average for the days it doesn't cover). Shared over the days left. Without regular income, until the
+ * end of the month.
+ */
+function safeToSpend({ start, from, regular, daily = 0, buffer = 0, today }) {
+  const incomes = (regular || []).filter(r => r.kind === 'income');
+  let payday = '';
+  for (const r of incomes) for (const d of occurrences(r, addDays(today, 1), addDays(today, 62))) { if (!payday || d < payday) payday = d; break; }
+  const untilEnd = !payday;
+  if (!payday) { const d = new Date(today + 'T00:00:00Z'); payday = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString().slice(0, 10); }
+  const eve = addDays(payday, -1);
+  const fc = forecast({ start, from, to: eve > from ? eve : from, regular, daily: 0, today });
+  const atEve = fc.days.length ? fc.days[fc.days.length - 1].balance : start;
+  const gap = Math.max(0, Math.round((Date.parse(today) - Date.parse(from)) / 864e5) - 1); // whole days since the statement, before today
+  const since = daily * gap;
+  const days = Math.max(1, Math.round((Date.parse(payday) - Date.parse(today)) / 864e5));
+  const left = atEve - buffer - since;
+  const bills = [];
+  for (const r of regular || []) if (r.kind !== 'income') for (const d of occurrences(r, today, eve)) bills.push({ date: d, name: r.name, amount: r.amount, id: r.id });
+  bills.sort((a, b) => a.date.localeCompare(b.date));
+  return { payday, untilEnd, days, left, perDay: Math.floor(left / days), billsTotal: bills.reduce((t, x) => t + x.amount, 0), bills, since, gap, from, buffer };
+}
+/** Regular bills and income due in the next `n` days (today included). */
+function dueSoon(regular, today, n = 7) {
+  const out = [];
+  for (const r of regular || []) for (const d of occurrences(r, today, addDays(today, n - 1))) out.push({ date: d, name: r.name, amount: r.amount, kind: r.kind, id: r.id });
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
 function addDays(s, n) { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 /** Average everyday spending a day over the last `days` days: spending not matched to a regular bill, not transfers or savings. */
 function dailySpend(txs, categories, today, days = 90) {
@@ -532,4 +562,4 @@ function checkup(b, today, { periods, months, nowKey }) {
 
 const pounds = (p) => (p < 0 ? '-' : '') + '£' + (Math.abs(p) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-module.exports = { payeeKey, payingTwice, checkup, debtPlan, unusual, netWorth, flexPlan, flexSpent, PER_YEAR, parts, inPeriod, period, periodOf, periodStart, nextKey, carried, accountBalances, forecast, dailySpend, findRegular, sinking, addDays, goalStatus, plan, DEFAULT_CATEGORIES, EVERY, step, occurrences, monthly, categorise, ruleText, matchesRegular, monthSummary, priceChange, pounds };
+module.exports = { safeToSpend, dueSoon, payeeKey, payingTwice, checkup, debtPlan, unusual, netWorth, flexPlan, flexSpent, PER_YEAR, parts, inPeriod, period, periodOf, periodStart, nextKey, carried, accountBalances, forecast, dailySpend, findRegular, sinking, addDays, goalStatus, plan, DEFAULT_CATEGORIES, EVERY, step, occurrences, monthly, categorise, ruleText, matchesRegular, monthSummary, priceChange, pounds };
