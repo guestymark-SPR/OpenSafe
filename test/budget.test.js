@@ -149,3 +149,26 @@ test('a goal started this month is "just started", and "saved already" is not co
   const later = B.goalStatus(Object.assign({}, g, { money: g.money.concat([{ date: '2026-12-05', amount: 5000 }]) }), [], '2027-01-10');
   assert.strictEqual(later.avgMonths, 1); assert.strictEqual(later.avg3, 5000); // only December counts, not the starting £500
 });
+
+test('2.47.1: Found in your statements: older statements, references that change, a late payment, 30-day gaps', () => {
+  const B = require('../src/budget');
+  const mk = (desc, dates, amt, acc = 'Starling') => dates.map((d, i) => ({ id: desc + i, date: d, description: desc, amount: amt, account: acc }));
+  const t = [].concat(
+    mk('OCTOPUS ENERGY — A-12AB34', ['2026-07-01', '2026-08-01', '2026-09-01', '2026-10-01'], -8500),
+    mk('COUNCIL TAX', ['2026-07-01', '2026-08-03', '2026-09-01', '2026-10-01'], -15000),
+    mk('O2 MOBILE', ['2026-07-20', '2026-08-19', '2026-09-25', '2026-10-20'], -2000),
+    mk('VETERANS UK GIP', ['2026-07-31', '2026-08-29', '2026-09-30', '2026-10-31'], 120000),
+    mk('TESCO STORES 2231', ['2026-07-02', '2026-07-05', '2026-07-19', '2026-08-01', '2026-08-30', '2026-09-11', '2026-10-03'], -2310),
+    mk('OLD SUB', ['2026-03-05', '2026-04-05', '2026-05-05'], -999)
+  );
+  ['2026-07-05', '2026-08-05', '2026-09-05', '2026-10-05'].forEach((d, i) => t.push({ id: 'sky' + i, date: d, description: 'SKY DIGITAL REF X' + (i + 3) + 'Y', amount: -4500, account: 'Starling' }));
+  const f = B.findRegular(t, [], [], '2026-11-30'); // statements end on 31 October; today is a month later
+  const names = f.map(x => x.name).sort();
+  assert.deepEqual(names, ['COUNCIL TAX', 'O2 MOBILE', 'OCTOPUS ENERGY', 'SKY DIGITAL REF', 'VETERANS UK GIP']);
+  assert.ok(f.every(x => x.every === 'month'));
+  assert.equal(f.find(x => x.name === 'VETERANS UK GIP').kind, 'income');
+  // the text it matches is in every one of the payments, so future ones are picked up
+  for (const x of f) assert.ok(t.filter(y => B.payeeKey(y.description) === x.key).every(y => y.description.toLowerCase().includes(x.match.toLowerCase())), x.name);
+  // once added as a bill, it isn't suggested again
+  assert.ok(!B.findRegular(t, [], [{ match: 'SKY DIGITAL REF', kind: 'bill' }], '2026-11-30').some(x => x.name === 'SKY DIGITAL REF'));
+});

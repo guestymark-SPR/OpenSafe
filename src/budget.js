@@ -301,15 +301,35 @@ const EVERY_DAYS = [['week', 7, 1], ['2weeks', 14, 2], ['4weeks', 28, 2], ['mont
  * Payments that repeat but aren't one of your regular bills or income yet. Groups by payee, then looks for a steady gap.
  * Needs 3 payments (2 for yearly ones, which are seen less often). Ignores transfers and savings.
  */
+/** Who a payment is to or from, for grouping: the payee part, without numbers or references that change each time
+ *  ("SKY DIGITAL REF X3Y" and "SKY DIGITAL REF X4Y" are the same bill). */
+function payeeKey(desc) {
+  return String(desc || '').split(' — ')[0].replace(/••••\d{4}/g, ' ').toLowerCase().split(/\s+/).filter(w => w && !/\d/.test(w)).join(' ').replace(/[^a-z& ]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+/** The words every one of these payments starts with (stopping at the first word with a number in it), to match future ones. */
+function commonStart(list) {
+  const words = list.map(t => String(t.description || '').split(' — ')[0].replace(/••••\d{4}/g, ' ').split(/\s+/).filter(Boolean));
+  const out = [];
+  for (let i = 0; i < 12; i++) {
+    const w = words[0][i]; if (!w || /\d/.test(w)) break;
+    if (!words.every(x => (x[i] || '').toLowerCase() === w.toLowerCase())) break;
+    out.push(w);
+  }
+  return out.join(' ').slice(0, 40);
+}
 function findRegular(txs, categories, regular, today) {
   const kind = Object.fromEntries(categories.map(c => [c.id, c.kind]));
-  const known = (regular || []).filter(r => r.match).map(r => r.match.toLowerCase());
+  const known = (regular || []).filter(r => r.match).map(r => payeeKey(r.match)).filter(k => k.length >= 3);
+  // how far each account's statements go: a bill isn't "stopped" just because the latest statement is a few weeks old
+  const upTo = {}; let latest = '';
+  for (const t of txs) { const a = t.account || ''; if (!upTo[a] || t.date > upTo[a]) upTo[a] = t.date; if (t.date > latest) latest = t.date; }
   const groups = {};
   for (const t of txs) {
     if (t.billId || kind[t.categoryId] === 'transfer' || kind[t.categoryId] === 'savings' || t.goalId) continue;
-    const key = ruleText(t.description).toLowerCase();
+    const key = payeeKey(t.description);
     if (key.length < 3 || known.some(k => key.includes(k) || k.includes(key))) continue;
-    const g = groups[key + (t.amount > 0 ? '+' : '-')] = groups[key + (t.amount > 0 ? '+' : '-')] || { key, income: t.amount > 0, list: [] };
+    const gk = key + (t.amount > 0 ? '+' : '-');
+    const g = groups[gk] = groups[gk] || { key, income: t.amount > 0, list: [] };
     g.list.push(t);
   }
   const out = [];
@@ -320,26 +340,37 @@ function findRegular(txs, categories, regular, today) {
     if (dates.length < 2) continue;
     const gaps = dates.slice(1).map((d, i) => Math.round((Date.parse(d) - Date.parse(dates[i])) / 864e5));
     const med = gaps.slice().sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
-    const fit = EVERY_DAYS.find(([, n, tol]) => Math.abs(med - n) <= tol + (n === 30.4 ? 0 : 0));
+    // the nearest of weekly, fortnightly, four-weekly, monthly…: a 30-day gap is monthly, not four-weekly
+    const fit = EVERY_DAYS.filter(([, n, tol]) => Math.abs(med - n) <= tol).sort((a, b) => Math.abs(med - a[1]) / a[1] - Math.abs(med - b[1]) / b[1])[0];
     if (!fit) continue;
     const [every, n, tol] = fit;
     if (dates.length < (every === 'year' || every === 'half' ? 2 : 3)) continue;
-    if (!gaps.every(x => Math.abs(x - n) <= tol + (every === 'month' ? 0 : 0))) continue;
-    // monthly ones should land on about the same day of the month
-    if (every === 'month') { const ds = dates.map(d => Number(d.slice(8, 10))); const spread = Math.max(...ds) - Math.min(...ds); if (spread > 6 && spread < 25) continue; }
+    // a payment moved by a weekend or bank holiday, or one month missed, is allowed once (with four or more payments)
+    let off;
+    if (every === 'month') {
+      // monthly ones land on about the same day of the month (the 31st and the 1st are a day apart); a gap may be 24–38 days
+      const ds = dates.map(d => Number(d.slice(8, 10))), mid = ds.slice().sort((a, b) => a - b)[Math.floor(ds.length / 2)];
+      const away = (d) => { const x = Math.abs(d - mid); return Math.min(x, 31 - x); };
+      const bad = new Set(ds.map((d, i) => away(d) > 6 ? i : -1).filter(i => i >= 0));
+      gaps.forEach((x, i) => { if ((x < 24 || x > 38) && !bad.has(i) && !bad.has(i + 1)) bad.add(i + 1); });
+      off = bad.size;
+    } else off = gaps.filter(x => Math.abs(x - n) > tol).length;
+    if (off > (dates.length >= 4 ? 1 : 0)) continue;
     const last = list[list.length - 1];
     const amounts = list.map(t => Math.abs(t.amount));
     const same = amounts.every(a => a === amounts[0]);
-    // still going? the next one shouldn't be long overdue
     let next = last.date; const day = Number(last.date.slice(8, 10)); let guard = 0;
     do { next = step(next, every, day); } while (next < today && guard++ < 400);
-    const overdueBy = Math.round((Date.parse(today) - Date.parse(step(last.date, every, day))) / 864e5);
+    // still going? judged at the end of that account's statements, not today
+    const asOf = [upTo[last.account || ''] || latest, today].sort()[0];
+    const overdueBy = Math.round((Date.parse(asOf) - Date.parse(step(last.date, every, day))) / 864e5);
     if (overdueBy > Math.max(10, n * 0.5)) continue;
     const cats = {}; for (const t of list) if (t.categoryId) cats[t.categoryId] = (cats[t.categoryId] || 0) + 1;
     const categoryId = Object.entries(cats).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
-    const name = ruleText(last.description);
+    const match = commonStart(list) || ruleText(last.description);
+    const name = match || ruleText(last.description);
     out.push({ key: g.key, name, kind: g.income ? 'income' : 'bill', every, amount: Math.abs(last.amount), same, low: Math.min(...amounts), high: Math.max(...amounts),
-      count: dates.length, first: dates[0], last: last.date, next, match: name.slice(0, 40), categoryId, yearly: Math.abs(last.amount) * PER_YEAR[every] });
+      count: dates.length, first: dates[0], last: last.date, next, match: match.slice(0, 40), categoryId, yearly: Math.abs(last.amount) * PER_YEAR[every] });
   }
   return out.sort((a, b) => b.yearly - a.yearly);
 }
@@ -501,4 +532,4 @@ function checkup(b, today, { periods, months, nowKey }) {
 
 const pounds = (p) => (p < 0 ? '-' : '') + '£' + (Math.abs(p) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-module.exports = { payingTwice, checkup, debtPlan, unusual, netWorth, flexPlan, flexSpent, PER_YEAR, parts, inPeriod, period, periodOf, periodStart, nextKey, carried, accountBalances, forecast, dailySpend, findRegular, sinking, addDays, goalStatus, plan, DEFAULT_CATEGORIES, EVERY, step, occurrences, monthly, categorise, ruleText, matchesRegular, monthSummary, priceChange, pounds };
+module.exports = { payeeKey, payingTwice, checkup, debtPlan, unusual, netWorth, flexPlan, flexSpent, PER_YEAR, parts, inPeriod, period, periodOf, periodStart, nextKey, carried, accountBalances, forecast, dailySpend, findRegular, sinking, addDays, goalStatus, plan, DEFAULT_CATEGORIES, EVERY, step, occurrences, monthly, categorise, ruleText, matchesRegular, monthSummary, priceChange, pounds };
