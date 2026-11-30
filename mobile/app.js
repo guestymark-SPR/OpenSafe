@@ -13,6 +13,7 @@
   const FORMAT_VERSION_V6 = 6;       // vehicle details, services, spending receipts, packing ticks (needs OpenSafe 2.31 or later)
   const NEEDS_V6 = '2.31';
   const FORMAT_VERSION_V7 = 7;       // phone calls (needs OpenSafe 2.36 or later)
+  const FORMAT_VERSION_V9 = 9;       // appointments added, changed or deleted (needs OpenSafe 2.57 or later)
   const FORMAT_VERSION_V8 = 8;       // project steps ticked or added, and project spending (needs OpenSafe 2.47 or later)
   // Vehicle and boat details: the same boxes as on the PC (src/store.js DETAIL_FIELDS)
   const DET = { vehicle: ['reg', 'mileage', 'vin', 'engineNo', 'fuel', 'motDue', 'taxDue', 'serviceDue', 'colour'], boat: ['boatName', 'engineHours', 'hin', 'mmsi', 'callSign', 'mooring', 'serviceDue'] };
@@ -57,6 +58,8 @@
   async function kvGet(k) { const d = await db(); return new Promise((res, rej) => { const r = d.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
   async function kvSet(k, v) { const d = await db(); return new Promise((res, rej) => { const t = d.transaction('kv', 'readwrite'); if (v === undefined) t.objectStore('kv').delete(k); else t.objectStore('kv').put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); }
 
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition; // speaking instead of typing (see voiceWay)
+  let voiceOn = null;
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = crypto.getRandomValues(new Uint8Array(1))[0] % 16; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ukDate = (s) => s ? new Date(s + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
@@ -69,7 +72,7 @@
     clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), ms);
   }
   function drawIcons(root) { if (window.icon) for (const el of root.querySelectorAll('[data-icon]')) if (!el.firstChild) el.innerHTML = icon(el.dataset.icon); }
-  function sheet(html) { $('sheetBody').innerHTML = html; drawIcons($('sheetBody')); $('sheet').classList.remove('hidden'); }
+  function sheet(html) { if (voiceOn) voiceOn.r.stop(); $('sheetBody').innerHTML = html; drawIcons($('sheetBody')); addMics($('sheetBody')); $('sheet').classList.remove('hidden'); }
   function closeSheet() { $('sheet').classList.add('hidden'); $('sheetBody').innerHTML = ''; }
   const urls = [];
   function blobUrl(b) { const u = URL.createObjectURL(b); urls.push(u); return u; }
@@ -172,16 +175,17 @@
     const pendC = calls.filter(x => !x.exportedAt);
     const pendTicks = await ticksPending();
     const pendP = await projPending();
+    const pendA = await apptPending();
     const pending = items.filter(i => !i.exportedAt);
     const pendU = updates.filter(u => !u.exportedAt);
     const pendD = docs.filter(d => !d.exportedAt);
     const pendS = spends.filter(x => !x.exportedAt);
-    $('pendingCount').textContent = whatText(pending.length, pendU.length, pendD.length, pendS.length, pendTicks.length, true, pendC.length, pendP.length);
-    const anyPending = pending.length || pendU.length || pendD.length || pendS.length || pendTicks.length || pendC.length || pendP.length;
-    $('pendingText').textContent = anyPending ? 'ready to send' : ((items.length || updates.length || docs.length || spends.length || calls.length || (await projAll()).length) ? 'everything has been sent' : 'nothing to send yet');
+    $('pendingCount').textContent = whatText(pending.length, pendU.length, pendD.length, pendS.length, pendTicks.length, true, pendC.length, pendP.length, pendA.length);
+    const anyPending = pending.length || pendU.length || pendD.length || pendS.length || pendTicks.length || pendC.length || pendP.length || pendA.length;
+    $('pendingText').textContent = anyPending ? 'ready to send' : ((items.length || updates.length || docs.length || spends.length || calls.length || (await projAll()).length || (await apptAll()).length) ? 'everything has been sent' : 'nothing to send yet');
     $('exportBtn').disabled = !anyPending;
-    const waiting = pending.length + pendU.length + pendD.length + pendS.length + pendC.length + (pendTicks.length ? 1 : 0);
-    $('dashSend').textContent = waiting; $('dashSendSub').textContent = waiting ? (pendU.length || pendD.length || pendS.length || pendTicks.length || pendC.length ? $('pendingCount').textContent : 'Tap to send them') : 'Nothing waiting';
+    const waiting = pending.length + pendU.length + pendD.length + pendS.length + pendC.length + pendP.length + pendA.length + (pendTicks.length ? 1 : 0);
+    $('dashSend').textContent = waiting; $('dashSendSub').textContent = waiting ? (pendU.length || pendD.length || pendS.length || pendTicks.length || pendC.length || pendP.length || pendA.length ? $('pendingCount').textContent : 'Tap to send them') : 'Nothing waiting';
     $('sendBadge').textContent = waiting; $('sendBadge').classList.toggle('hidden', !waiting);
     { // not sent for a while: say so on Home, so nothing is lost if the phone is lost or reset
       const ages = [...pending.map(x => x.createdAt), ...pendU.map(x => x.at), ...pendD.map(x => x.createdAt), ...pendS.map(x => x.createdAt), ...pendC.map(x => x.createdAt)].filter(Boolean).sort();
@@ -332,9 +336,9 @@
 
   // Does this export need OpenSafe 2.31 or later on the PC?
   const needsV6 = (list, ups, slist, ticks) => slist.length > 0 || ticks.length > 0 || ups.some(u => u.kind === 'service') || list.some(i => i.details && i.details.kind);
-  async function buildExport(list, ups, dlist = [], slist = [], ticks = [], clist = [], plist = []) {
+  async function buildExport(list, ups, dlist = [], slist = [], ticks = [], clist = [], plist = [], alist = []) {
     const hasFiles = ups.some(u => (u.photos && u.photos.length) || (u.documents && u.documents.length));
-    const out = { format: FORMAT, version: plist.length ? FORMAT_VERSION_V8 : clist.length ? FORMAT_VERSION_V7 : needsV6(list, ups, slist, ticks) ? FORMAT_VERSION_V6 : dlist.some(d => d.files && d.files.length) ? FORMAT_VERSION_SHARED : dlist.length ? FORMAT_VERSION_DOCS : hasFiles ? FORMAT_VERSION_FILES : ups.length ? FORMAT_VERSION_CHANGES : FORMAT_VERSION, app: 'OpenSafe Capture', exportedAt: new Date().toISOString(), device: navigator.userAgent.slice(0, 200), items: [] };
+    const out = { format: FORMAT, version: alist.length ? FORMAT_VERSION_V9 : plist.length ? FORMAT_VERSION_V8 : clist.length ? FORMAT_VERSION_V7 : needsV6(list, ups, slist, ticks) ? FORMAT_VERSION_V6 : dlist.some(d => d.files && d.files.length) ? FORMAT_VERSION_SHARED : dlist.length ? FORMAT_VERSION_DOCS : hasFiles ? FORMAT_VERSION_FILES : ups.length ? FORMAT_VERSION_CHANGES : FORMAT_VERSION, app: 'OpenSafe Capture', exportedAt: new Date().toISOString(), device: navigator.userAgent.slice(0, 200), items: [] };
     if (slist.length) {
       out.spending = [];
       for (const x of slist) {
@@ -345,6 +349,7 @@
     }
     if (ticks.length) out.tripTicks = ticks;
     if (plist.length) out.projectChanges = plist.map(x => ({ id: x.id, kind: x.kind, projectId: x.projectId, taskId: x.taskId, done: x.done, text: x.text, due: x.due, amount: x.amount, date: x.date, at: x.at }));
+    if (alist.length) out.appointments = alist.map(x => ({ id: x.id, created: !!x.created, deleted: !!x.deleted, at: x.at, date: x.date, time: x.time, endTime: x.endTime, title: x.title, where: x.where, notes: x.notes, questions: x.questions, bring: x.bring, caseName: x.caseName, remind: x.remind !== false }));
     if (clist.length) out.calls = clist.map(c => ({ id: c.id, createdAt: c.createdAt, from: c.from, caseName: c.caseName, direction: c.direction, date: c.date, time: c.time, phone: c.phone, person: c.person, ref: c.ref, minutes: c.minutes, notes: c.notes, promise: c.promise, promiseBy: c.promiseBy, title: c.title }));
     if (dlist.length) {
       out.documents = [];
@@ -389,21 +394,22 @@
     const ticks = all ? await ticksAll() : await ticksPending();
     const clist = all ? calls : calls.filter(x => !x.exportedAt);
     const plist = all ? await projAll() : await projPending();
-    if (!list.length && !ups.length && !dlist.length && !slist.length && !ticks.length && !clist.length && !plist.length) { toast('Nothing to send'); return; }
+    const alist = all ? await apptAll() : await apptPending();
+    if (!list.length && !ups.length && !dlist.length && !slist.length && !ticks.length && !clist.length && !plist.length && !alist.length) { toast('Nothing to send'); return; }
     const btn = $('exportBtn'); btn.disabled = true; btn.textContent = 'Preparing…';
     let data;
-    try { data = JSON.stringify(await buildExport(list, ups, dlist, slist, ticks, clist, plist)); }
+    try { data = JSON.stringify(await buildExport(list, ups, dlist, slist, ticks, clist, plist, alist)); }
     catch (ex) { toast('Export failed: ' + ex.message, 5000); btn.disabled = false; btn.textContent = 'Send to PC'; return; }
     btn.textContent = 'Send to PC'; btn.disabled = false;
     const base = `OpenSafe-${stamp()}`;
     const mb = data.length < 1048576 ? Math.max(1, Math.round(data.length / 1024)) + ' KB' : (data.length / 1048576).toFixed(1) + ' MB';
-    pendingExport = { list, ups, dlist, slist, ticks, clist, plist, data, base };
+    pendingExport = { list, ups, dlist, slist, ticks, clist, plist, alist, data, base };
     const canShareFile = (name, type) => { try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], name, { type })] })); } catch (_) { return false; } };
     shareName = canShareFile(base + '.opensafe', 'application/octet-stream') ? [base + '.opensafe', 'application/octet-stream']
       : canShareFile(base + '.opensafe.txt', 'text/plain') ? [base + '.opensafe.txt', 'text/plain'] : null;
-    const what = whatText(list.length, ups.length, dlist.length, slist.length, ticks.length, false, clist.length, plist.length);
+    const what = whatText(list.length, ups.length, dlist.length, slist.length, ticks.length, false, clist.length, plist.length, alist.length);
     sheet(`<h2>Send ${what} to your PC</h2>
-      <p class="muted">One file with everything, photos included (${mb}).</p>${needsV6(list, ups, slist, ticks) ? `<p class="muted small">Vehicle details, services, spending receipts and packing ticks need OpenSafe ${NEEDS_V6} or later on the PC.</p>` : ''}${plist.length ? '<p class="muted small">Project updates need OpenSafe 2.47 or later on the PC.</p>' : ''}${clist.length ? '<p class="muted small">Phone calls need OpenSafe 2.36 or later on the PC.</p>' : ''}${dlist.length ? `<p class="muted small">${dlist.some(d => d.files && d.files.length) ? 'Files shared from other apps need OpenSafe 2.15 or later on the PC.' : 'Scanned documents need OpenSafe 2.6 or later on the PC.'}</p>` : ''}${ups.length ? `<p class="muted small">Changes from scanning labels need OpenSafe ${ups.some(u => (u.photos && u.photos.length) || (u.documents && u.documents.length)) ? '1.8' : '1.6'} or later on the PC.</p>` : ''}
+      <p class="muted">One file with everything, photos included (${mb}).</p>${needsV6(list, ups, slist, ticks) ? `<p class="muted small">Vehicle details, services, spending receipts and packing ticks need OpenSafe ${NEEDS_V6} or later on the PC.</p>` : ''}${alist.length ? '<p class="muted small">Appointments need OpenSafe 2.57 or later on the PC.</p>' : ''}${plist.length ? '<p class="muted small">Project updates need OpenSafe 2.47 or later on the PC.</p>' : ''}${clist.length ? '<p class="muted small">Phone calls need OpenSafe 2.36 or later on the PC.</p>' : ''}${dlist.length ? `<p class="muted small">${dlist.some(d => d.files && d.files.length) ? 'Files shared from other apps need OpenSafe 2.15 or later on the PC.' : 'Scanned documents need OpenSafe 2.6 or later on the PC.'}</p>` : ''}${ups.length ? `<p class="muted small">Changes from scanning labels need OpenSafe ${ups.some(u => (u.photos && u.photos.length) || (u.documents && u.documents.length)) ? '1.8' : '1.6'} or later on the PC.</p>` : ''}
       ${shareName ? '<button class="btn primary" data-act="share">Send to PC…</button><p class="muted mtn4">Pick Quick Share, Bluetooth, email, Google Drive or OneDrive.</p>' : ''}
       <button class="btn ${shareName ? '' : 'primary'}" data-act="download">Save to Downloads</button>
       <p class="muted">Then on your PC, double-click the file, or in OpenSafe choose <b>Tools → Phone app → Import from phone…</b>.</p>
@@ -411,13 +417,14 @@
   }
   let pendingExport = null, shareName = null;
 
-  async function markExported(list, ups, dlist = [], slist = [], ticks = [], clist = [], plist = []) {
+  async function markExported(list, ups, dlist = [], slist = [], ticks = [], clist = [], plist = [], alist = []) {
     const now = new Date().toISOString();
     for (const it of list) { it.exportedAt = now; await putItem(it); }
     for (const d of dlist) { d.exportedAt = now; await putDoc(d); }
     if (slist.length) { const all = await spendsAll(); for (const x of all) if (slist.some(y => y.id === x.id)) x.exportedAt = now; await kvSet('spends', all); }
     if (ticks.length) await kvSet('ticksSentAt', now);
     if (plist.length) { const allP = await projAll(), ids = new Set(plist.map(x => x.id)); for (const x of allP) if (ids.has(x.id)) x.exportedAt = now; await kvSet('projChanges', allP); }
+    if (alist.length) { const allA = await apptAll(), ids = new Set(alist.map(x => x.key)); for (const x of allA) if (ids.has(x.key)) x.exportedAt = now; await kvSet('appts', allA); }
     if (clist.length) { const all = await callsAll(); for (const x of all) if (clist.some(y => y.id === x.id)) x.exportedAt = now; await kvSet('calls', all); }
     if (ups.length) {
       await loadUpdates();
@@ -427,8 +434,8 @@
     }
   }
   async function finishExport(how) {
-    const { list, ups, dlist, slist, ticks, clist, plist } = pendingExport;
-    await markExported(list, ups, dlist, slist, ticks, clist, plist);
+    const { list, ups, dlist, slist, ticks, clist, plist, alist } = pendingExport;
+    await markExported(list, ups, dlist, slist, ticks, clist, plist, alist);
     pendingExport = null;
     closeSheet();
     renderList();
@@ -814,7 +821,7 @@
   for (const id of ['invSort', 'invCat', 'invPlace']) $(id).onchange = () => renderInv();
 
   // home-screen shortcuts (long-press the app icon): ./#do=scanItem and so on, from manifest.webmanifest
-  const SHORTCUTS = new Set(['scanItem', 'docScan', 'spend', 'callNew']);
+  const SHORTCUTS = new Set(['scanItem', 'docScan', 'spend', 'callNew', 'calendar']);
   function openFromHash() {
     const dm = location.hash.match(/do=([A-Za-z]+)/);
     if (dm) { history.replaceState(null, '', location.pathname); if (SHORTCUTS.has(dm[1])) { const b = document.createElement('button'); b.dataset.act = dm[1]; b.hidden = true; document.body.appendChild(b); b.click(); b.remove(); } return; }
@@ -1960,9 +1967,9 @@
     return out;
   }
   async function ticksPending() { const sent = (await kvGet('ticksSentAt')) || ''; return (await ticksAll()).filter(t => t.at > sent); }
-  function whatText(nItems, nChanges, nDocs, nSpends, nTicks, alwaysItems, nCalls = 0, nProj = 0) {
+  function whatText(nItems, nChanges, nDocs, nSpends, nTicks, alwaysItems, nCalls = 0, nProj = 0, nAppt = 0) {
     const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-    return [(alwaysItems || nItems) && pl(nItems, 'item'), nChanges && pl(nChanges, 'change'), nDocs && pl(nDocs, 'document'), nSpends && pl(nSpends, 'receipt'), nCalls && pl(nCalls, 'call'), nTicks && pl(nTicks, 'packing tick'), nProj && pl(nProj, 'project update')].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
+    return [(alwaysItems || nItems) && pl(nItems, 'item'), nChanges && pl(nChanges, 'change'), nDocs && pl(nDocs, 'document'), nSpends && pl(nSpends, 'receipt'), nCalls && pl(nCalls, 'call'), nTicks && pl(nTicks, 'packing tick'), nAppt && pl(nAppt, 'appointment change'), nProj && pl(nProj, 'project update')].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
   }
 
   // ---------- spending receipts for Bills & budget ----------
@@ -2113,6 +2120,140 @@
     sheet(`<h2>📅 Coming up</h2><div class="comingcard">${all.length ? all.map(comingRow).join('') : '<p class="muted">Nothing in the next year.</p>'}</div>
       <p class="muted small">From the inventory file you saved on the PC on ${inv ? new Date(inv.exportedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''}, plus services logged on this phone. Send a new inventory file to bring it up to date.</p>
       <button class="btn" data-act="closeSheet">Close</button>`);
+  }
+
+  // ---------- the Calendar: appointments (from the PC, and added here), what's coming up, and bills ----------
+  // Changes made here are kept as a list (kv 'appts'): { key, id, created, deleted, at, exportedAt, ...fields }.
+  // They go to the PC with the next Send; once a newer inventory file from the PC has them, they're shown from that.
+  const apptAll = async () => (await kvGet('appts').catch(() => null)) || [];
+  const apptPending = async () => (await apptAll()).filter(x => !x.exportedAt);
+  const APPT_F = ['date', 'time', 'endTime', 'title', 'where', 'notes', 'questions', 'bring', 'caseName', 'remind'];
+  async function apptsNow() {
+    const since = (inv && inv.exportedAt) || '', map = new Map();
+    for (const a of (inv && inv.appointments) || []) map.set(a.id, Object.assign({}, a));
+    for (const x of (await apptAll()).sort((a, b) => a.at.localeCompare(b.at))) {
+      if (x.exportedAt && x.at <= since) continue; // the PC's file already has it
+      if (x.deleted) { map.delete(x.id); continue; }
+      const a = map.get(x.id) || { id: x.id }; for (const k of APPT_F) a[k] = x[k]; a.mine = true; map.set(x.id, a);
+    }
+    return [...map.values()];
+  }
+  let calState = null;
+  async function calEvents() {
+    const out = [];
+    for (const a of await apptsNow()) out.push({ date: a.date, time: a.time || '', kind: 'appt', title: a.title, sub: [a.where, a.caseName].filter(Boolean).join(' · '), id: a.id });
+    for (const r of comingList()) if (!/^appointment$/i.test(r.kind)) out.push({ date: r.date, time: '', kind: 'rem', title: `${r.kind}: ${r.name}`, sub: '' });
+    const m = inv && inv.money; for (const d of (m && m.due) || []) out.push({ date: d.date, time: '', kind: d.kind === 'income' ? 'in' : 'bill', title: `${d.name} ${d.kind === 'income' ? '+' : '−'}${mgbp(d.amount)}`, sub: '' });
+    return out.sort((x, y) => (x.date + (x.time || '99')).localeCompare(y.date + (y.time || '99')));
+  }
+  const CALK = { appt: ['Appointment', 'k2'], rem: ['Reminder', 'k7'], bill: ['Bill', 'k4'], in: ['Income', 'k6'] };
+  async function showCalendar(day) {
+    const today = todayLocal(); calState = calState || { month: today.slice(0, 7), day: today };
+    if (day) { calState.day = day; calState.month = day.slice(0, 7); }
+    const c = calState, ev = await calEvents(), by = {};
+    for (const x of ev) (by[x.date] = by[x.date] || []).push(x);
+    const first = new Date(c.month + '-01T00:00:00Z'), lead = (first.getUTCDay() + 6) % 7, dim = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+    const cells = []; for (let i = 0; i < lead; i++) cells.push('<span class="cd blank"></span>');
+    for (let d = 1; d <= dim; d++) { const iso = c.month + '-' + String(d).padStart(2, '0'), L = by[iso] || [];
+      cells.push(`<button type="button" class="cd${iso === today ? ' today' : ''}${iso === c.day ? ' sel' : ''}" data-act="calDay" data-d="${iso}"><span>${d}</span><i>${[...new Set(L.map(x => x.kind))].slice(0, 3).map(k => `<b class="${CALK[k][1]}"></b>`).join('')}</i></button>`); }
+    const title = first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const L = by[c.day] || [], upcoming = ev.filter(x => x.kind === 'appt' && x.date >= today).slice(0, 5);
+    const row = (x) => `<li ${x.kind === 'appt' ? `data-act="apptEdit" data-id="${esc(x.id)}"` : ''} class="calrow ${CALK[x.kind][1]}">${x.time ? `<b>${esc(x.time)}</b> ` : ''}${esc(x.title)}<small>${esc([x.date !== c.day ? ukDate(x.date) : '', x.sub].filter(Boolean).join(' · ') || CALK[x.kind][0])}</small></li>`;
+    sheet(`<h2><span data-icon="calendar"></span> Calendar</h2>
+      <div class="calnav"><button class="btn" data-act="calMove" data-n="-1" aria-label="Previous month">‹</button><b>${esc(title)}</b><button class="btn" data-act="calMove" data-n="1" aria-label="Next month">›</button><button class="btn" data-act="calMove" data-n="0">Today</button></div>
+      <div class="calg">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(w => `<span class="cw">${w}</span>`).join('')}${cells.join('')}</div>
+      <h3>${esc(new Date(c.day + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }))}</h3>
+      ${L.length ? `<ul class="stocklist">${L.map(row).join('')}</ul>` : '<p class="muted">Nothing on this day.</p>'}
+      <button class="btn primary" data-act="apptNew" data-d="${c.day}"><span data-icon="plus"></span>Add an appointment</button>
+      ${upcoming.length ? `<h3>Next appointments</h3><ul class="stocklist">${upcoming.map(row).join('')}</ul>` : ''}
+      <p class="muted small">${inv ? 'Appointments and dates from the inventory file you saved on the PC, plus what you add here.' : 'Load the inventory file from your PC to see its appointments, reminders and bills here.'} New and changed appointments go to the PC with your next Send. Bills show for the next two weeks only.</p>
+      <button class="btn" data-act="closeSheet">Close</button>`);
+  }
+  async function apptForm(id, date) {
+    const a = id ? (await apptsNow()).find(x => x.id === id) : null, isNew = !a;
+    const v = a || { date: date || todayLocal(), remind: true }, cases = (inv && inv.cases) || [];
+    sheet(`<h2>${isNew ? 'Add an appointment' : 'Appointment'}</h2>
+      <form id="apptForm" autocomplete="off">
+        <label>What<input name="title" maxlength="160" required value="${esc(v.title || '')}" placeholder="e.g. PIP assessment, dentist"></label>
+        <label>Day<input name="date" type="date" required value="${esc(v.date || '')}"></label>
+        <div class="row2"><label>From<input name="time" type="time" value="${esc(v.time || '')}"></label><label>To<input name="endTime" type="time" value="${esc(v.endTime || '')}"></label></div>
+        <label>Where<input name="where" maxlength="200" value="${esc(v.where || '')}"></label>
+        ${cases.length ? `<label>Case<select name="caseName"><option value="">(none)</option>${cases.map(c => `<option${c === v.caseName ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : ''}
+        <label>Notes<textarea name="notes" rows="2" maxlength="2000">${esc(v.notes || '')}</textarea></label>
+        <label>My questions (one a line)<textarea name="questions" rows="3" maxlength="4000">${esc(v.questions || '')}</textarea></label>
+        <label>To bring (one a line)<textarea name="bring" rows="2" maxlength="2000">${esc(v.bring || '')}</textarea></label>
+        <label class="check"><input type="checkbox" name="remind" ${v.remind !== false ? 'checked' : ''}> Remind me the week before (on the PC)</label>
+        <div id="apptErr" class="error hidden"></div>
+        <button class="btn primary" type="submit">Save</button>
+      </form>
+      ${isNew ? '' : `<button class="btn danger" data-act="apptDel" data-id="${esc(v.id)}"><span data-icon="trash"></span>Delete</button>`}
+      <button class="btn" data-act="calendar">Back</button>`);
+    $('apptForm').onsubmit = async (e) => {
+      e.preventDefault(); const f = e.target.elements, err = (m) => { $('apptErr').textContent = m; $('apptErr').classList.remove('hidden'); };
+      if (!f.title.value.trim()) return err('Say what it is.');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date.value)) return err('Choose the day.');
+      if (f.endTime.value && (!f.time.value || f.endTime.value <= f.time.value)) return err('The end time must be after the start time.');
+      const x = { key: uid(), id: isNew ? uid() : v.id, created: isNew || !!(v.mine && (await apptAll()).some(y => y.id === v.id && y.created)), at: new Date().toISOString(), exportedAt: null,
+        date: f.date.value, time: f.time.value, endTime: f.endTime.value, title: f.title.value.trim().slice(0, 160), where: f.where.value.trim().slice(0, 200), caseName: f.caseName ? f.caseName.value : (v.caseName || ''),
+        notes: f.notes.value.slice(0, 2000), questions: f.questions.value.slice(0, 4000), bring: f.bring.value.slice(0, 2000), remind: f.remind.checked };
+      const all = await apptAll(); all.push(x);
+      try { await kvSet('appts', all); } catch (ex) { return err('Couldn\'t save on this phone: ' + (ex.message || ex)); }
+      await renderList(); toast('✓ Saved. It goes to the PC with your next Send.'); showCalendar(x.date);
+    };
+  }
+  async function apptDelete(id) {
+    if (!confirm('Delete this appointment? It will be deleted on the PC too, with your next Send.')) return;
+    const all = await apptAll(), mine = all.filter(x => x.id === id);
+    // made here and never sent: just forget it
+    if (mine.length && mine.every(x => !x.exportedAt) && mine.some(x => x.created) && !((inv && inv.appointments) || []).some(a => a.id === id)) await kvSet('appts', all.filter(x => x.id !== id));
+    else { all.push({ key: uid(), id, deleted: true, at: new Date().toISOString(), exportedAt: null }); await kvSet('appts', all); }
+    await renderList(); toast('Deleted'); showCalendar();
+  }
+
+  // ---------- talk instead of typing: a microphone button on each box for writing ----------
+  // The Web Speech API. Where the browser can do it on the phone itself (processLocally, after a one-time download of
+  // English), that's used. Otherwise Chrome sends the sound to an online service to turn it into words: that is only
+  // used after you've said yes to it (MDN: "Some browsers perform speech recognition using an online service").
+  async function voiceWay() {
+    if (!SR) return 'none';
+    const chosen = localStorage.getItem('voice') || '';
+    if (typeof SR.available === 'function') {
+      let st = 'unavailable'; try { st = await SR.available({ langs: ['en-GB'], processLocally: true }); } catch (_) {}
+      if (st === 'available') return 'local';
+      if (st === 'downloadable' || st === 'downloading') {
+        if (chosen === 'online') return 'online';
+        if (confirm('To turn speech into words on this phone itself, it needs to download English once (it then works offline, and nothing you say leaves the phone). Download it now?')) {
+          toast('Downloading English for speaking…', 6000);
+          let ok = false; try { ok = await SR.install({ langs: ['en-GB'], processLocally: true }); } catch (_) {}
+          if (ok) return 'local';
+          toast('The download didn\'t work.', 4000);
+        }
+      }
+    }
+    if (chosen === 'online') return 'online';
+    if (confirm('This phone can\'t turn speech into words by itself. Chrome can do it by sending what you say to an online speech service (Google\'s, for Chrome), which then sends back the words. Use that?')) { localStorage.setItem('voice', 'online'); return 'online'; }
+    return 'no';
+  }
+  async function voiceStart(btn) {
+    const ta = btn.parentElement.querySelector('textarea, input[type=text]'); if (!ta) return;
+    if (voiceOn) { const was = voiceOn.btn; voiceOn.r.stop(); if (was === btn) return; }
+    const way = await voiceWay(); if (way !== 'local' && way !== 'online') { if (way === 'none') toast('Speaking isn\'t available in this browser.'); return; }
+    const r = new SR(); r.lang = 'en-GB'; r.interimResults = true; r.continuous = true; if (way === 'local') r.processLocally = true;
+    const before = ta.value; let done = '';
+    r.onresult = (e) => { let interim = ''; for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) done += t; else interim += t; }
+      const add = (done + interim).trim(); ta.value = before + (before && add && !/\s$/.test(before) ? ' ' : '') + add; };
+    r.onerror = (e) => { toast(e.error === 'not-allowed' ? 'Allow the microphone for this app to speak.' : e.error === 'no-speech' ? 'Nothing heard.' : e.error === 'network' ? 'No internet for speaking.' : e.error === 'service-not-allowed' && way === 'local' ? 'English for speaking isn\'t installed on this phone yet.' : 'Speaking stopped: ' + e.error, 4000); };
+    r.onend = () => { btn.classList.remove('on'); btn.setAttribute('aria-pressed', 'false'); if (voiceOn && voiceOn.r === r) voiceOn = null; ta.dispatchEvent(new Event('input', { bubbles: true })); };
+    try { r.start(); } catch (ex) { toast('Couldn\'t start: ' + (ex.message || ex)); return; }
+    voiceOn = { r, btn }; btn.classList.add('on'); btn.setAttribute('aria-pressed', 'true'); toast(way === 'local' ? 'Listening (on this phone)… tap the microphone again to stop' : 'Listening… tap the microphone again to stop', 3000);
+  }
+  function addMics(root) {
+    if (!SR || !root) return;
+    for (const ta of root.querySelectorAll('textarea')) {
+      if (ta.nextElementSibling && ta.nextElementSibling.classList.contains('micbtn')) continue;
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'micbtn'; b.dataset.act = 'voice'; b.setAttribute('aria-label', 'Speak instead of typing'); b.setAttribute('aria-pressed', 'false');
+      b.innerHTML = window.icon ? icon('mic') : '🎤'; ta.after(b);
+    }
   }
 
   // ---------- phone calls: log one for your cases ----------
@@ -2347,6 +2488,13 @@
       case 'grabFilter': grabOnly = !grabOnly; renderInv(); break;
       case 'trips': showTrips(); break;
       case 'projects': showProjects(); break;
+      case 'calendar': showCalendar(); break;
+      case 'calDay': showCalendar(a.dataset.d); break;
+      case 'calMove': { const n = +a.dataset.n; if (!calState || !n) calState = null; else { const d = new Date(calState.month + '-01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); calState.month = d.toISOString().slice(0, 7); calState.day = calState.month + '-01'; } showCalendar(); break; }
+      case 'apptNew': apptForm(null, a.dataset.d); break;
+      case 'apptEdit': apptForm(a.dataset.id); break;
+      case 'apptDel': apptDelete(a.dataset.id); break;
+      case 'voice': voiceStart(a); break;
       case 'money': showMoney(); break;
       case 'project': showProject(a.dataset.id); break;
       case 'projTick': projTick(a.dataset.id, a.dataset.task); break;
@@ -2396,14 +2544,16 @@
         const doneS = (await spendsAll()).filter(x => x.exportedAt);
         const doneC = (await callsAll()).filter(x => x.exportedAt);
         const doneP = (await projAll()).filter(x => x.exportedAt);
-        if (!done.length && !doneU.length && !doneS.length && !doneC.length && !doneP.length) { toast('Nothing sent to remove'); break; }
-        const what = [done.length && `${done.length} sent item${done.length === 1 ? '' : 's'}`, doneU.length && `${doneU.length} sent change${doneU.length === 1 ? '' : 's'}`, doneS.length && `${doneS.length} sent receipt${doneS.length === 1 ? '' : 's'}`, doneC.length && `${doneC.length} sent call${doneC.length === 1 ? '' : 's'}`, doneP.length && `${doneP.length} sent project update${doneP.length === 1 ? '' : 's'}`].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
+        const doneA = (await apptAll()).filter(x => x.exportedAt);
+        if (!done.length && !doneU.length && !doneS.length && !doneC.length && !doneP.length && !doneA.length) { toast('Nothing sent to remove'); break; }
+        const what = [done.length && `${done.length} sent item${done.length === 1 ? '' : 's'}`, doneU.length && `${doneU.length} sent change${doneU.length === 1 ? '' : 's'}`, doneS.length && `${doneS.length} sent receipt${doneS.length === 1 ? '' : 's'}`, doneC.length && `${doneC.length} sent call${doneC.length === 1 ? '' : 's'}`, doneP.length && `${doneP.length} sent project update${doneP.length === 1 ? '' : 's'}`, doneA.length && `${doneA.length} sent appointment change${doneA.length === 1 ? '' : 's'}`].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
         if (confirm(`Remove ${what} from this device? Only do this once they're safely imported on your PC.`)) {
           for (const it of done) await delItem(it.id);
           if (doneU.length) await kvSet('updates', updates.filter(u => !u.exportedAt));
           if (doneS.length) await kvSet('spends', (await spendsAll()).filter(x => !x.exportedAt));
           if (doneC.length) await kvSet('calls', (await callsAll()).filter(x => !x.exportedAt));
           if (doneP.length) await kvSet('projChanges', (await projAll()).filter(x => !x.exportedAt));
+          if (doneA.length) await kvSet('appts', (await apptAll()).filter(x => !x.exportedAt));
           toast('Removed'); renderList();
         }
         break;
@@ -2485,6 +2635,7 @@
   }
 
   for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = window.icon ? icon(el.dataset.icon) : '';
+  addMics($('form'));
   lockOn().then(on => { if (on) { showLock(true); unlockApp(); } lockMenuText(); });
   autoOpen().finally(async () => { showHome(); openFromHash(); await showShared(); });
 })();

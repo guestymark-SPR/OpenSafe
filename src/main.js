@@ -514,6 +514,7 @@ async function importFromPath(file) {
   if (res.docs.added) lines.push(`${res.docs.added} scanned document${res.docs.added === 1 ? '' : 's'} added to Documents.`);
   if (res.services) lines.push(`${res.services} service${res.services === 1 ? '' : 's'} added to service logs.`);
   if (res.ticks) lines.push(`${res.ticks} packing-list tick${res.ticks === 1 ? '' : 's'} updated.`);
+  if (res.appointments && (res.appointments.added || res.appointments.changed || res.appointments.deleted)) { const x = res.appointments; lines.push(`Appointments: ${[x.added && `${x.added} added`, x.changed && `${x.changed} changed`, x.deleted && `${x.deleted} deleted`].filter(Boolean).join(', ')}.`); }
   if (res.projects && (res.projects.ticks || res.projects.steps || res.projects.spend)) lines.push(`Projects (${res.projects.names.join(', ')}): ${[res.projects.ticks && `${res.projects.ticks} step${res.projects.ticks === 1 ? '' : 's'} ticked or unticked`, res.projects.steps && `${res.projects.steps} new step${res.projects.steps === 1 ? '' : 's'}`, res.projects.spend && `${res.projects.spend} spending added`].filter(Boolean).join(', ')}.`);
   const sp = res.spend;
   if (sp.cash) lines.push(`${sp.cash} cash receipt${sp.cash === 1 ? '' : 's'} added to Bills & budget (account "Cash").`);

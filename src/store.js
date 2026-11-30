@@ -1930,7 +1930,7 @@ class Store {
     if (!obj || obj.format !== 'opensafe-export' || !Array.isArray(obj.items)) {
       throw new Error('This file isn\'t an OpenSafe export. Export it from OpenSafe Capture on your phone or tablet.');
     }
-    if (Number(obj.version) > 8) throw new Error('This file was made by a newer version of OpenSafe Capture. Update OpenSafe on this PC and try again.');
+    if (Number(obj.version) > 9) throw new Error('This file was made by a newer version of OpenSafe Capture. Update OpenSafe on this PC and try again.');
     const res = { added: 0, updated: 0, unchanged: 0, photos: 0, documents: 0, errors: [], names: [], changes: 0, changeLines: [], skippedChanges: [], services: 0, ticks: 0 };
     const touched = new Map(); // item id -> when it was last edited before this import (null for new items)
     for (const it of obj.items.slice(0, 10000)) {
@@ -1986,10 +1986,31 @@ class Store {
     if (Array.isArray(obj.updates)) this._applyPhoneUpdates(obj.updates, res, touched);
     if (Array.isArray(obj.tripTicks)) res.ticks = this._applyPhoneTicks(obj.tripTicks);
     if (Array.isArray(obj.projectChanges)) res.projects = this._applyPhoneProjects(obj.projectChanges);
+    if (Array.isArray(obj.appointments)) res.appointments = this._applyPhoneAppointments(obj.appointments);
     this.save();
     return res;
   }
 
+  /** Appointments added, changed or deleted on the phone (export version 9). New ones keep the phone's id, so the
+   *  same file twice adds nothing twice; a change only wins if it was made after the last change on this PC; a change
+   *  to an appointment that's since been deleted here is left out. */
+  _applyPhoneAppointments(list) {
+    const out = { added: 0, changed: 0, deleted: 0, skipped: 0 }, all = this.data.appointments = this.data.appointments || [];
+    for (const x of list.slice(0, 1000)) {
+      try {
+        if (!x || !/^[0-9a-f-]{36}$/i.test(String(x.id))) { out.skipped++; continue; }
+        const id = String(x.id).toLowerCase(), at = String(x.at || ''), old = all.find(a => a.id === id);
+        if (old && at && at <= (old.updatedAt || old.createdAt || '')) { out.skipped++; continue; }
+        if (x.deleted) { if (old) { this.data.appointments = all.filter(a => a !== old); out.deleted++; } else out.skipped++; continue; }
+        if (!old && !x.created) { out.skipped++; continue; }
+        const v = { date: x.date, time: x.time, endTime: x.endTime, title: x.title, where: x.where, notes: x.notes, questions: x.questions, bring: x.bring, caseName: x.caseName, remind: x.remind !== false };
+        const a = old ? this.saveAppointment(Object.assign({ id, libraryId: old.libraryId }, v)) : this.saveAppointment(v);
+        a.id = id; if (at) a.updatedAt = at; // the phone's time, so the same change sent again is skipped
+        if (old) out.changed++; else out.added++;
+      } catch (_) { out.skipped++; }
+    }
+    return out;
+  }
   /** Project changes made on the phone (export version 8): steps ticked, steps added, spending added.
    *  Each added step or spending keeps the phone's id, so sending the same file twice adds nothing twice. */
   _applyPhoneProjects(list) {
@@ -2659,7 +2680,7 @@ class Store {
     const title = cleanString(input.title, 160); if (!title) throw new Error('Say what it is.');
     const tm = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || '')) ? String(v) : '';
     const a = { id: old ? old.id : uid(), date, time: tm(input.time), endTime: tm(input.endTime), title, where: cleanString(input.where, 200), notes: cleanString(input.notes, 2000), questions: cleanString(input.questions, 4000), bring: cleanString(input.bring, 2000),
-      caseName: cleanString(input.caseName, 120), libraryId: cleanString(input.libraryId, 60), remind: input.remind !== false, createdAt: old ? old.createdAt : nowIso() };
+      caseName: cleanString(input.caseName, 120), libraryId: cleanString(input.libraryId, 60), remind: input.remind !== false, createdAt: old ? old.createdAt : nowIso(), updatedAt: nowIso() };
     if (old) Object.assign(old, a); else list.push(a);
     this.save(); return old || a;
   }

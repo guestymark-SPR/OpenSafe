@@ -94,7 +94,10 @@ function buildView(store, { includeVault = false, makeThumb, makePhoto = null, d
         choices: p.plan.choices.map(c => ({ q: c.q, picked: (c.options.find(o => o.id === c.picked) || {}).name || '', options: c.options.map(o => ({ name: o.name, score: P.optionScore(o) })) })) };
     });
   } catch (_) { projects = []; }
-  const out = { exportedAt: new Date().toISOString(), count: items.length, items, trips, coming, budgetCats, contacts, cases, projects };
+  // appointments (from 60 days ago on): shown in the phone's Calendar, and can be changed there
+  const since = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+  const appointments = (store.data.appointments || []).filter(a => a.date >= since).map(a => ({ id: a.id, date: a.date, time: a.time, endTime: a.endTime, title: a.title, where: a.where, notes: a.notes, questions: a.questions, bring: a.bring, caseName: a.caseName, remind: a.remind !== false }));
+  const out = { exportedAt: new Date().toISOString(), count: items.length, items, trips, coming, budgetCats, contacts, cases, projects, appointments };
   if (money) out.money = money;
   if (makePhoto) { out.bigPhotos = true; out.photosLeftOut = photosLeftOut; }
   if (docs && docs.length) out.docs = docs.map(d => Object.assign({}, d, { assetIds: (d.assetIds || []).filter(id => ids.has(id)) }));

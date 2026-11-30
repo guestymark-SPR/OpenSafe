@@ -65,3 +65,24 @@ test('appointment pack front page: questions with space, tick list, letter point
   assert.match(h, /In this pack/);
   assert.match(h, /default-src 'none'/);
 });
+
+test('appointments from the phone: new ones once, later changes win, deletes, edits of ones deleted here are left out', () => {
+  const s = mk();
+  const a = s.saveAppointment({ date: '2026-12-03', title: 'PC one' });
+  const gone = s.saveAppointment({ date: '2026-12-09', title: 'Gone' }); s.deleteAppointment(gone.id);
+  const nid = '11111111-2222-4333-8444-555555555555', later = '2099-01-01T00:00:00.000Z';
+  const r = s._applyPhoneAppointments([
+    { id: nid, created: true, date: '2026-12-04', time: '09:30', title: 'Tribunal', where: 'Birmingham', at: later },
+    { id: a.id, date: '2026-12-05', title: 'PC one moved', at: later },
+    { id: gone.id, date: '2026-12-10', title: 'Gone edited', at: later },
+    { id: 'not-a-uuid', created: true, date: '2026-12-04', title: 'x' }
+  ]);
+  assert.deepEqual(r, { added: 1, changed: 1, deleted: 0, skipped: 2 });
+  assert.deepEqual(s.data.appointments.map(x => `${x.date} ${x.title}`).sort(), ['2026-12-04 Tribunal', '2026-12-05 PC one moved']);
+  assert.equal(s.data.appointments.find(x => x.title === 'Tribunal').id, nid);
+  // the same again: nothing; an older change: skipped; a delete
+  assert.deepEqual(s._applyPhoneAppointments([{ id: nid, created: true, date: '2026-12-04', title: 'Tribunal', at: later }]), { added: 0, changed: 0, deleted: 0, skipped: 1 });
+  assert.equal(s._applyPhoneAppointments([{ id: a.id, title: 'Old', date: '2026-12-01', at: '2000-01-01T00:00:00Z' }]).skipped, 1);
+  assert.equal(s._applyPhoneAppointments([{ id: nid, deleted: true, at: '2099-02-01T00:00:00Z' }]).deleted, 1);
+  assert.equal(s.data.appointments.length, 1);
+});
