@@ -1423,6 +1423,30 @@ function registerIpc() {
   h('calendar:events', (from, to) => store.calendarEvents(String(from), String(to), budgetNow().today));
   h('appt:save', (a) => { const r = store.saveAppointment(a); notifyChanged(); return r; });
   h('appt:delete', (id) => { const r = store.deleteAppointment(String(id)); notifyChanged(); return r; });
+  // an appointment pack: a front page, then the letters chosen, in one PDF
+  h('appt:pack', async (id, opts) => {
+    opts = opts || {};
+    const a = (store.data.appointments || []).find(x => x.id === String(id)); if (!a) throw new Error('Appointment not found');
+    const today = budgetNow().today, me = store.data.settings.letterFrom || {};
+    const letter = a.libraryId ? store._allLibrary().find(e => e.id === a.libraryId) || null : null;
+    let rows = [];
+    if (a.caseName && opts.timeline !== false) { try { rows = store.caseSummary(a.caseName, today).rows.slice(-12); } catch (_) {} }
+    const entries = (Array.isArray(opts.attach) ? opts.attach : []).map(String).map(i => { try { return store.getLibraryEntry(i); } catch (_) { return null; } }).filter(e => e && (e.files || []).length);
+    const attached = bundle.orderEntries(entries, 'oldest').map(e => ({ title: e.title, from: e.from, date: e.docDate || e.textDate || '' }));
+    const front = require('./apptpack').frontHtml({ a, letter, rows, attached, me, today });
+    const safe = (s) => s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const r = await dialog.showSaveDialog(win, { title: 'Save appointment pack', defaultPath: path.join(app.getPath('documents'), `${safe(a.title) || 'Appointment'} ${a.date} pack.pdf`), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    if (r.canceled || !r.filePath) return null;
+    let bytes, pages, skipped = [];
+    if (entries.length) {
+      const res = await bundle.buildBundle({ entries, viewer, title: a.title + ' — appointment pack', order: 'oldest', contents: false, numbers: true, readFile: (eid, fid) => store.readLibraryFile(eid, fid), renderHtml: renderHtmlToPdf, frontHtml: front });
+      bytes = res.bytes; pages = res.pages; skipped = res.skipped;
+    } else { bytes = Buffer.from(await renderHtmlToPdf(front)); pages = null; }
+    fs.writeFileSync(r.filePath, bytes);
+    if (skipped.length) await dialog.showMessageBox(win, { type: 'warning', title: 'Appointment pack', message: 'Saved, but some files weren\'t included', detail: skipped.join('\n') });
+    shell.openPath(r.filePath);
+    return { path: r.filePath, pages, documents: entries.length };
+  });
   // the calendar as a file for Google, Outlook or the phone: the next 12 months of what you choose
   h('calendar:ics', async (kinds) => {
     const want = new Set(Array.isArray(kinds) && kinds.length ? kinds : ['appt', 'letter', 'reminder', 'bill', 'income']);

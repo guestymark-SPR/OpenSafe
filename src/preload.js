@@ -205,6 +205,7 @@ contextBridge.exposeInMainWorld('keep', {
   calendarIcs: (kinds) => call('calendar:ics', kinds),
   apptSave: (a) => call('appt:save', a),
   apptDelete: (id) => call('appt:delete', id),
+  apptPack: (id, opts) => call('appt:pack', id, opts),
   inboxDone: (ids) => call('inbox:done', ids),
   inboxReread: (id) => call('inbox:reread', id),
   inboxRun: () => call('inbox:run'),

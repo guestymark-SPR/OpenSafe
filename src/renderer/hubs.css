@@ -370,3 +370,21 @@ blockquote.pre{white-space:pre-wrap}
 .calside h2{margin:0 0 4px}
 .calside .calchip{white-space:normal;font-size:13px;padding:5px 8px}
 .calside .calchip small{display:block;opacity:.75;font-size:12px}
+.seg{display:inline-flex;margin-left:6px}.seg .btn{border-radius:0}.seg .btn:first-child{border-radius:8px 0 0 8px}.seg .btn:last-child{border-radius:0 8px 8px 0;margin-left:-1px}
+.seg .btn.on{background:var(--page);color:#fff;border-color:var(--page)}
+.wkgrid{display:grid;grid-template-columns:48px repeat(7,minmax(0,1fr));gap:3px;align-items:start}
+.wkcol{display:flex;flex-direction:column;gap:3px;min-width:0}
+.wkhead{font-size:12.5px;padding:4px 6px;border-radius:8px;cursor:pointer;min-height:26px}
+.wkhead b{font-size:14px}
+.wkcol.today .wkhead b{background:var(--page);color:#fff;border-radius:999px;padding:0 6px}
+.wkcol.sel .wkhead{outline:2px solid var(--page);outline-offset:-1px}
+.wkall{min-height:24px;display:flex;flex-direction:column;gap:2px}
+.wktimes .wkall{min-height:24px}
+.wkhours{position:relative;border:1px solid var(--line,rgba(127,127,127,.25));border-radius:8px;cursor:copy;background:repeating-linear-gradient(to bottom,transparent 0,transparent 43px,var(--line,rgba(127,127,127,.18)) 43px,var(--line,rgba(127,127,127,.18)) 44px);overflow:hidden}
+.wktimes .wkhours{border:0;background:none;cursor:default;overflow:visible}
+.wktimes .wkhours span{position:absolute;right:4px;font-size:11px;opacity:.65;transform:translateY(-1px)}
+.wkev{position:absolute;padding:1px}
+.wkev .calchip{height:100%;white-space:normal;overflow:hidden;font-size:11.5px;padding:2px 5px}
+.wkev .calchip small{display:block;opacity:.75}
+.calwrap.wide{grid-template-columns:1fr}
+.calside .btn{align-self:flex-start;font-size:12.5px;padding:4px 10px;min-height:0}

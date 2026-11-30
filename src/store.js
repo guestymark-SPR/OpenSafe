@@ -2658,7 +2658,7 @@ class Store {
     const date = cleanDate(input.date); if (!date) throw new Error('Choose the day.');
     const title = cleanString(input.title, 160); if (!title) throw new Error('Say what it is.');
     const tm = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || '')) ? String(v) : '';
-    const a = { id: old ? old.id : uid(), date, time: tm(input.time), endTime: tm(input.endTime), title, where: cleanString(input.where, 200), notes: cleanString(input.notes, 2000),
+    const a = { id: old ? old.id : uid(), date, time: tm(input.time), endTime: tm(input.endTime), title, where: cleanString(input.where, 200), notes: cleanString(input.notes, 2000), questions: cleanString(input.questions, 4000), bring: cleanString(input.bring, 2000),
       caseName: cleanString(input.caseName, 120), libraryId: cleanString(input.libraryId, 60), remind: input.remind !== false, createdAt: old ? old.createdAt : nowIso() };
     if (old) Object.assign(old, a); else list.push(a);
     this.save(); return old || a;

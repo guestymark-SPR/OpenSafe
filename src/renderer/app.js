@@ -1360,8 +1360,24 @@
     const end = new Date(last); end.setUTCDate(last.getUTCDate() + (7 - ((last.getUTCDay() + 6) % 7) - 1));
     return [isoD(start), isoD(end)];
   }
+  const weekOf = (d) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); const e = new Date(x); e.setUTCDate(x.getUTCDate() + 6); return [isoD(x), isoD(e)]; };
+  const calSpan = (c) => c.mode === 'week' ? weekOf(c.day) : calRange(c.month);
+  const HOUR0 = 7, HOUR1 = 22, HPX = 44; // the week grid: 7am to 10pm, 44px an hour
+  const mins = (t) => { const m = /^(\d\d):(\d\d)$/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
+  function weekHtml(c, byDay, today) {
+    const [from] = weekOf(c.day), days = [...Array(7)].map((_, i) => { const d = new Date(from + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + i); return isoD(d); });
+    const top = (m) => Math.max(0, Math.min((HOUR1 - HOUR0) * 60, m - HOUR0 * 60)) / 60 * HPX;
+    const col = (d) => { const L = byDay[d] || [], timed = L.filter(x => mins(x.time) != null), allDay = L.filter(x => mins(x.time) == null);
+      // side by side when they overlap
+      const lanes = []; const placed = timed.map(x => { const s0 = mins(x.time), e0 = Math.max(s0 + 30, mins(x.endTime) || s0 + 60); let lane = lanes.findIndex(end => end <= s0); if (lane < 0) { lane = lanes.length; lanes.push(e0); } else lanes[lane] = e0; return { x, s0, e0, lane }; });
+      const n = Math.max(1, lanes.length);
+      return `<div class="wkcol${d === today ? ' today' : ''}${d === c.day ? ' sel' : ''}"><div class="wkhead" data-action="calDay" data-d="${d}"><span>${new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })}</span> <b>${+d.slice(8)}</b></div>
+        <div class="wkall">${allDay.map(x => calChip(x)).join('')}</div>
+        <div class="wkhours" data-action="calSlot" data-d="${d}" style="height:${(HOUR1 - HOUR0) * HPX}px">${placed.map(({ x, s0, e0, lane }) => `<div class="wkev" style="top:${top(s0)}px;height:${Math.max(20, top(e0) - top(s0) - 2)}px;left:${lane / n * 100}%;width:${100 / n}%">${calChip(x, true)}</div>`).join('')}</div></div>`; };
+    return `<div class="wkgrid"><div class="wkcol wktimes"><div class="wkhead"></div><div class="wkall"></div><div class="wkhours" style="height:${(HOUR1 - HOUR0) * HPX}px">${[...Array(HOUR1 - HOUR0)].map((_, i) => `<span style="top:${i * HPX}px">${String(HOUR0 + i).padStart(2, '0')}:00</span>`).join('')}</div></div>${days.map(col).join('')}</div>`;
+  }
   async function calLoad() {
-    const c = state.cal; const [from, to] = calRange(c.month), key = from + to + '|' + state.calGen;
+    const c = state.cal; const [from, to] = calSpan(c), key = from + to + '|' + state.calGen;
     if (c.key === key && c.events) return;
     c.key = key; const ev = await keep.calendarEvents(from, to).catch(() => null);
     if (c.key !== key) return; c.events = ev || []; if (state.view === 'calendar') render();
@@ -1376,21 +1392,23 @@
   function viewCalendar() {
     const today = calToday();
     state.cal = state.cal || { month: today.slice(0, 7), day: today, hide: lsGet('calHide', []) || [] };
-    const c = state.cal, [from, to] = calRange(c.month); calLoad();
+    const c = state.cal; c.mode = c.mode || lsGet('calMode', 'month'); const [from, to] = calRange(c.month); calLoad();
     const ev = (c.events || []).filter(x => !c.hide.includes(x.kind)), byDay = {};
     for (const x of ev) (byDay[x.date] = byDay[x.date] || []).push(x);
     const days = []; for (let d = new Date(from + 'T00:00:00Z'); isoD(d) <= to; d.setUTCDate(d.getUTCDate() + 1)) days.push(isoD(d));
-    const title = new Date(c.month + '-01T00:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const wk = weekOf(c.day), fmt = (d, o) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', Object.assign({ timeZone: 'UTC' }, o));
+    const title = c.mode === 'week' ? `${fmt(wk[0], { day: 'numeric', month: wk[0].slice(5, 7) === wk[1].slice(5, 7) ? undefined : 'short' })} – ${fmt(wk[1], { day: 'numeric', month: 'short', year: 'numeric' })}` : new Date(c.month + '-01T00:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
     const cell = (d) => { const L = byDay[d] || [], more = L.length - 4;
       return `<div class="calday${d.slice(0, 7) !== c.month ? ' other' : ''}${d === today ? ' today' : ''}${d === c.day ? ' sel' : ''}" data-action="calDay" data-d="${d}"><span class="calnum">${+d.slice(8)}</span>${L.slice(0, 4).map(x => calChip(x)).join('')}${more > 0 ? `<span class="calmore">+${more} more</span>` : ''}</div>`; };
     const dayL = byDay[c.day] || [];
     return `<div class="head"><h1>Calendar</h1><span class="sub">Everything with a date in one place: your appointments, dates in letters, reminders, and bills and income</span><span class="spacer"></span>
       <button class="btn" data-action="calIcs" title="A calendar file for Google Calendar, Outlook or your phone">${icon('download')}Export…</button><button class="btn primary" data-action="apptNew" data-d="${esc(c.day)}">${icon('plus')}Add appointment</button></div>
-      <div class="calbar"><button class="btn" data-action="calMove" data-n="-1" aria-label="Previous month">‹</button><h2 class="calt">${esc(title)}</h2><button class="btn" data-action="calMove" data-n="1" aria-label="Next month">›</button><button class="btn" data-action="calMove" data-n="0">Today</button>
+      <div class="calbar"><button class="btn" data-action="calMove" data-n="-1" aria-label="Previous ${c.mode}">‹</button><h2 class="calt">${esc(title)}</h2><button class="btn" data-action="calMove" data-n="1" aria-label="Next ${c.mode}">›</button><button class="btn" data-action="calMove" data-n="0">Today</button>
+        <span class="seg"><button type="button" class="btn${c.mode === 'month' ? ' on' : ''}" data-action="calMode" data-m="month">Month</button><button type="button" class="btn${c.mode === 'week' ? ' on' : ''}" data-action="calMode" data-m="week">Week</button></span>
         <span class="spacer"></span>${Object.entries(CAL_KINDS).map(([k, [l, n]]) => `<label class="calkind k${n}"><input type="checkbox" data-action="calKind" data-k="${k}" ${c.hide.includes(k) ? '' : 'checked'}> ${esc(l)}</label>`).join('')}</div>
-      <div class="calwrap"><div class="calgrid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(w => `<div class="calwd">${w}</div>`).join('')}${days.map(cell).join('')}</div>
+      <div class="calwrap${c.mode === 'week' ? ' wide' : ''}">${c.mode === 'week' ? weekHtml(c, byDay, today) : `<div class="calgrid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(w => `<div class="calwd">${w}</div>`).join('')}${days.map(cell).join('')}</div>`}
       <div class="card calside"><h2>${esc(new Date(c.day + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }))}</h2>
-        ${c.events ? dayL.length ? dayL.map(x => calChip(x, true) + (x.kind === 'letter' ? `<button type="button" class="btn sm" data-action="apptFromLetter" data-lib="${esc(x.ref.libraryId)}" data-d="${esc(x.date)}" data-t="${esc(x.title)}">${icon('plus')}Make it an appointment</button>` : '')).join('') : '<p class="meta">Nothing on this day.</p>' : '<p class="meta">Loading…</p>'}
+        ${c.events ? dayL.length ? dayL.map(x => calChip(x, true) + (x.kind === 'appt' ? `<button type="button" class="btn sm" data-action="apptPack" data-id="${esc(x.ref.appointmentId)}">${icon('download')}Appointment pack…</button>` : '') + (x.kind === 'letter' ? `<button type="button" class="btn sm" data-action="apptFromLetter" data-lib="${esc(x.ref.libraryId)}" data-d="${esc(x.date)}" data-t="${esc(x.title)}">${icon('plus')}Make it an appointment</button>` : '')).join('') : '<p class="meta">Nothing on this day.</p>' : '<p class="meta">Loading…</p>'}
         <button class="btn" data-action="apptNew" data-d="${esc(c.day)}">${icon('plus')}Add an appointment on this day</button></div></div>`;
   }
   function calIcsForm() {
@@ -1405,6 +1423,24 @@
       closeModal(); toast(`✓ Saved ${r.count} date${r.count === 1 ? '' : 's'} to the calendar file`, 6000);
     };
   }
+  /** Choose what goes in an appointment pack: the front page, then the letters ticked. */
+  function packForm(a) {
+    const lib = state.snap.data.library || [], k = (a.caseName || '').toLowerCase();
+    const inCase = k ? lib.filter(e => (e.caseName || '').toLowerCase() === k && (e.files || []).length) : [];
+    const list = [...new Map([...(a.libraryId ? lib.filter(e => e.id === a.libraryId) : []), ...inCase.sort((x, y) => onDate(y).localeCompare(onDate(x)))].map(e => [e.id, e])).values()].slice(0, 25);
+    openModal(`<form class="dialog" id="pkForm"><div class="dh"><h2>Appointment pack: ${esc(a.title)}</h2></div><div class="db">
+      <p class="s3 muted" style="margin:0">One PDF to take with you: a front page with when and where, your questions with space for answers, a tick list of what to bring${a.libraryId ? ', the key points of the letter about it' : ''}${a.caseName ? ' and the latest events in the case' : ''}, then the letters you tick below, with page numbers.</p>
+      ${a.caseName ? `<label class="switch s3"><input type="checkbox" name="timeline" checked> The latest events in ${esc(a.caseName)}</label>` : ''}
+      <div class="section-title s3">Letters to put in</div>
+      ${list.length ? `<div class="rows s3" style="max-height:40vh;overflow:auto">${list.map(e => `<label class="rowi"><input type="checkbox" name="att" value="${esc(e.id)}" ${e.id === a.libraryId ? 'checked' : ''}><span style="flex:1;min-width:0"><b>${esc(e.title)}</b> <span class="meta">${esc([e.from, ukDate(onDate(e))].filter(Boolean).join(' · '))}</span></span></label>`).join('')}</div>` : `<p class="s3 meta">${a.caseName ? 'No documents in this case have files yet.' : 'Choose a case for the appointment to pick its letters here.'}</p>`}
+      </div><div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">${icon('download')}Make the PDF…</button></div></form>`);
+    $('#pkForm').onsubmit = async (ev) => {
+      ev.preventDefault(); const f = ev.target;
+      const attach = [...f.querySelectorAll('input[name=att]:checked')].map(x => x.value);
+      const r = await run(() => keep.apptPack(a.id, { attach, timeline: f.elements.timeline ? f.elements.timeline.checked : false })); if (!r) return;
+      closeModal(); toast(`✓ Pack saved${r.documents ? ` with ${r.documents} letter${r.documents === 1 ? '' : 's'}` : ''}`, 5000);
+    };
+  }
   function apptForm(a, date) {
     a = a || { date: date || calToday(), remind: true };
     const cases = (state.snap.data.libCases || []).map(c => c.name);
@@ -1414,14 +1450,16 @@
       <label class="f">From (optional)<input type="time" name="time" value="${esc(a.time || '')}"></label><label class="f">To<input type="time" name="endTime" value="${esc(a.endTime || '')}"></label>
       <label class="f s2">Where<input name="where" maxlength="200" value="${esc(a.where || '')}"></label>
       <label class="f">Case<select name="caseName"><option value="">(none)</option>${cases.map(c => opt(c, c, a.caseName || '')).join('')}</select></label>
-      <label class="f s3">Notes<textarea name="notes" rows="3" maxlength="2000">${esc(a.notes || '')}</textarea></label>
+      <label class="f s3">Notes<textarea name="notes" rows="2" maxlength="2000">${esc(a.notes || '')}</textarea></label>
+      <label class="f s3">My questions and what I want to say (one a line)<textarea name="questions" rows="3" maxlength="4000" placeholder="e.g. How will the mobility part be assessed?">${esc(a.questions || '')}</textarea></label>
+      <label class="f s3">To bring (one a line)<textarea name="bring" rows="2" maxlength="2000" placeholder="e.g. Photo ID&#10;List of medication">${esc(a.bring || '')}</textarea></label>
       <label class="switch s3"><input type="checkbox" name="remind" ${a.remind !== false ? 'checked' : ''}> Show it in Reminders the week before</label>
       <div class="err s3" id="apErr"></div></div>
-      <div class="df">${a.id ? `<button type="button" class="btn danger" data-action="apptDelete" data-id="${esc(a.id)}" style="margin-right:auto">${icon('trash')}Delete</button>` : ''}<button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
+      <div class="df">${a.id ? `<button type="button" class="btn danger" data-action="apptDelete" data-id="${esc(a.id)}" style="margin-right:auto">${icon('trash')}Delete</button><button type="button" class="btn" data-action="apptPack" data-id="${esc(a.id)}">${icon('download')}Appointment pack…</button>` : ''}<button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
     $('#apForm').onsubmit = async (ev) => {
       ev.preventDefault(); const el = ev.target.elements;
       if (el.endTime.value && (!el.time.value || el.endTime.value <= el.time.value)) { $('#apErr').textContent = 'The end time must be after the start time.'; return; }
-      try { await keep.apptSave({ id: a.id, libraryId: a.libraryId, title: el.title.value, date: el.date.value, time: el.time.value, endTime: el.endTime.value, where: el.where.value, caseName: el.caseName.value, notes: el.notes.value, remind: el.remind.checked }); }
+      try { await keep.apptSave({ id: a.id, libraryId: a.libraryId, title: el.title.value, date: el.date.value, time: el.time.value, endTime: el.endTime.value, where: el.where.value, caseName: el.caseName.value, notes: el.notes.value, questions: el.questions.value, bring: el.bring.value, remind: el.remind.checked }); }
       catch (err) { $('#apErr').textContent = String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); return; }
       closeModal(); toast('✓ Appointment saved'); if (state.cal) { state.cal.month = el.date.value.slice(0, 7); state.cal.day = el.date.value; } await refresh();
     };
@@ -3403,6 +3441,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.56.0', 'Week view and appointment packs', ['<b>Calendar → Week</b>: appointments as blocks at their times, side by side when they overlap. Click an empty half-hour to add one there.', 'Appointments can hold <b>your questions</b> and <b>what to bring</b>.', '<b>Appointment pack…</b> makes one PDF to take along: when and where, your questions with space for answers, a tick list of what to bring, the letter\'s key points, the latest events in the case, then the letters you choose.']],
     ['2.55.0', 'Ask by meaning', ['<b>Settings → Secretary → 4. Ask by meaning</b>: a small extra model (nomic-embed-text, 274 MB) works out what each passage of your papers means, in the background on this PC.', 'Then <b>Ask the secretary</b> also finds letters that say the same thing in other words, not just the same words, and puts both kinds of match together.', 'Only numbers are kept (not your words), encrypted when password protection is on. Papers in the vault are left out.']],
     ['2.54.0', 'Calendar', ['<b>Home → Calendar</b>: a month of everything with a date: your appointments, dates found in letters (assessments, hearings), reminders, and bills and income. Tick the kinds you want to see.', 'Click a day to see it in full, and anything on it to open it. <b>Add appointment</b> with a time and place; it shows in Reminders the week before. A date from a letter can be made an appointment in one click.', '<b>Export…</b> saves the next 12 months as a calendar file for Google Calendar, Outlook or your phone. It\'s a copy, so export again after changes.']],
     ['2.53.0', 'Inbox, with the secretary reading in the background', ['<b>Paperwork → Inbox</b>: new letters from other people land here (added, scanned, from the watched folder or your phone).', 'If the secretary is set up, it reads each one in the background, one at a time, and says what it is, what to do and by when (with the letter\'s own words), which case it belongs to, and drafts a reply when one is needed. It waits while you\'re using the secretary yourself.', 'One click each: <b>Done</b>, <b>Remind me by…</b>, <b>Put in the case</b>, <b>Use the draft reply</b>. Without the secretary, the key points show instead.']],
@@ -5697,11 +5736,15 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'bIe': ieForm(); break;
         case 'bPendingNo': e.preventDefault(); await run(() => keep.budgetPendingDismiss()); await refresh(); toast('They\'re still in Documents if you want them later.'); break;
         case 'bSearchTx': e.preventDefault(); state.bq = state.gq || ''; state.bAll = true; state.bchip = ''; state.bc = ''; state.bacct = ''; openPage('budget:tx'); break;
-        case 'calMove': { const c = state.cal, n = +act.dataset.n; if (!n) { c.day = calToday(); c.month = c.day.slice(0, 7); } else { const d = new Date(c.month + '-01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); c.month = isoD(d).slice(0, 7); c.day = c.month + '-01'; } c.events = null; c.key = ''; render(); break; }
+        case 'calMove': { const c = state.cal, n = +act.dataset.n; if (!n) { c.day = calToday(); c.month = c.day.slice(0, 7); } else if (c.mode === 'week') { const d = new Date(c.day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 7 * n); c.day = isoD(d); c.month = c.day.slice(0, 7); } else { const d = new Date(c.month + '-01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); c.month = isoD(d).slice(0, 7); c.day = c.month + '-01'; } c.events = null; c.key = ''; render(); break; }
+        case 'calMode': { const c = state.cal; c.mode = act.dataset.m; lsSet('calMode', c.mode); c.month = c.day.slice(0, 7); c.events = null; c.key = ''; render(); break; }
+        case 'calSlot': { { const ch = e.target.closest('.calchip'); if (ch) { if (ch.dataset.open) go('item', { itemId: ch.dataset.open, tab: 'overview' }); break; } } const r = act.getBoundingClientRect(), m = HOUR0 * 60 + Math.floor((e.clientY - r.top) / HPX * 2) * 30, hh = (x) => String(Math.floor(x / 60)).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0');
+          apptForm({ date: act.dataset.d, time: hh(m), endTime: hh(Math.min(23 * 60 + 30, m + 60)), remind: true }); break; }
         case 'calDay': { const ch = e.target.closest('.calchip'); if (ch) { if (ch.dataset.open) go('item', { itemId: ch.dataset.open, tab: 'overview' }); break; } } state.cal.day = act.dataset.d; render(); break;
         case 'calKind': { const c = state.cal, k = act.dataset.k; c.hide = act.checked ? c.hide.filter(x => x !== k) : [...c.hide, k]; lsSet('calHide', c.hide); render(); break; }
         case 'calIcs': calIcsForm(); break;
         case 'apptNew': apptForm(null, act.dataset.d); break;
+        case 'apptPack': { const a = (state.snap.data.appointments || []).find(x => x.id === act.dataset.id); if (a) packForm(a); break; }
         case 'apptFromLetter': apptForm({ date: act.dataset.d, title: act.dataset.t, libraryId: act.dataset.lib, caseName: (libEntry(act.dataset.lib) || {}).caseName || '', remind: true }); break;
         case 'apptEdit': e.preventDefault(); { const a = (state.snap.data.appointments || []).find(x => x.id === act.dataset.id); if (a) apptForm(a); } break;
         case 'apptDelete': if (confirm('Delete this appointment?')) { closeModal(); await run(() => keep.apptDelete(act.dataset.id), 'Appointment deleted'); await refresh(); } break;

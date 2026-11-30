@@ -15,11 +15,19 @@ const month = iso(now).slice(0, 7), day = (n) => month + '-' + String(n).padStar
   s.saveRegular({ kind: 'bill', name: 'Rent', amount: 65000, every: 'month', next: day(1) });
   s.saveRegular({ kind: 'income', name: 'Pension', amount: 120000, every: 'month', next: day(15) });
   s.saveAppointment({ date: day(10), time: '14:00', title: 'Dentist', where: 'High St' });
+  s.saveCase({ name: 'PIP claim' });
+  const L = 'Department for Work and Pensions\n\nYour assessment will be on 10 December 2026 at 10am at Norcross.\n\nPlease bring photo ID.';
+  const e = s.saveLibraryEntry({ kind: 'document', title: 'PIP assessment letter', from: 'DWP', docDate: day(2), caseName: 'PIP claim' });
+  s.addLibraryFile(e.id, 'pip.txt', Buffer.from(L)); s.setLibraryText(e.id, s.getLibraryEntry(e.id).files[0].id, L);
+  s.saveAppointment({ date: fwd(3), time: '10:00', endTime: '11:00', title: 'PIP assessment', where: 'Norcross', caseName: 'PIP claim', libraryId: e.id, questions: 'How is mobility scored?\nCan I bring someone?', bring: 'Photo ID\nMedication list' });
+  s.saveAppointment({ date: fwd(3), time: '10:30', title: 'Overlapping call' });
   s.save();
 }
 require('../src/main.js');
 const icsOut = path.join(dir, 'out.ics');
-dialog.showSaveDialog = async () => ({ canceled: false, filePath: icsOut });
+const packOut = path.join(dir, 'pack.pdf');
+dialog.showSaveDialog = async (_w, o) => ({ canceled: false, filePath: /pack/i.test(o.title) ? packOut : icsOut });
+require('electron').shell.openPath = async () => '';
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 let started = false;
 app.on('browser-window-created', (_e, win) => {
@@ -63,6 +71,20 @@ app.on('browser-window-created', (_e, win) => {
       await js(`(f => { f.elements.bill.checked = true; f.requestSubmit(); })(document.getElementById('ciForm'))`); await wait(1500);
       const t = fs.existsSync(icsOut) ? fs.readFileSync(icsOut, 'utf8') : '';
       R.ics = { events: (t.match(/BEGIN:VEVENT/g) || []).length, tribunal: /SUMMARY:Tribunal/.test(t) && /DTSTART:\d{8}T100000/.test(t) && /LOCATION:Norcross/.test(t), rent: /SUMMARY:Rent −£650\.00/.test(t), noIncome: !/Pension/.test(t), name: /X-WR-CALNAME:OpenSafe\r\n/.test(t) };
+      // week view: timed appointments as blocks, overlapping ones side by side
+      await js(`window.keep.getData()`); await fire('calMove', { n: '0' }); await wait(300);
+      await js(`document.querySelector('.calday[data-d="${fwd(3)}"]') && document.querySelector('.calday[data-d="${fwd(3)}"]').click()`); await wait(200);
+      await fire('calMode', { m: 'week' }); await wait(1200);
+      R.weekTitle = await js(`document.querySelector('.calt').innerText`);
+      R.weekBlocks = await js(`[...document.querySelectorAll('.wkev')].map(b => b.style.left + '|' + b.style.width + '|' + b.innerText.replace(/\\s+/g, ' '))`);
+      fs.writeFileSync(path.join(OUT, 'week.png'), (await win.webContents.capturePage()).toPNG());
+      // the pack
+      const pid = await js(`window.keep.getData().then(d => d.data.appointments.find(a => a.title === 'PIP assessment').id)`);
+      await fire('apptPack', { id: pid }); await wait(400);
+      R.packList = await js(`[...document.querySelectorAll('#pkForm input[name=att]')].map(i => i.checked)`);
+      await js(`document.getElementById('pkForm').requestSubmit()`); await wait(4000);
+      if (fs.existsSync(packOut)) { const { PDFDocument } = require('pdf-lib'); const doc = await PDFDocument.load(fs.readFileSync(packOut)); R.packPages = doc.getPageCount(); }
+      await fire('calMode', { m: 'month' }); await wait(300);
       R.help = await js(`!!document.querySelector('.head h1') && document.querySelector('.head h1').innerText`);
       R.errors = await js(`window.__errs || []`);
     } catch (e) { R.fatal = e.stack; }

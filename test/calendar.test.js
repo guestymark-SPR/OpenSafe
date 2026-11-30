@@ -47,3 +47,21 @@ test('calendar file: timed and all-day events, places, stable ids', () => {
   assert.match(out.text, /DTSTART;VALUE=DATE:20261201/);
   assert.match(out.text, /SUMMARY:Rent −£650\.00/);
 });
+
+test('appointment pack front page: questions with space, tick list, letter points, case events', () => {
+  const P = require('../src/apptpack');
+  const s = mk();
+  const a = s.saveAppointment({ date: '2026-12-03', time: '10:00', endTime: '11:00', title: 'PIP <assessment>', where: 'Norcross', caseName: 'PIP claim', questions: '1. How is mobility scored?\n- Can I bring someone?\n\n', bring: 'Photo ID\n• Medication list' });
+  assert.equal(a.questions.split('\n').length >= 2, true);
+  assert.deepEqual(P.lines(a.bring), ['Photo ID', 'Medication list']);
+  const h = P.frontHtml({ a, letter: { title: 'PIP letter', from: 'DWP', docDate: '2026-11-02', points: [{ label: 'Happening on a date', text: 'On 3 December.' }, { label: 'Hidden', text: 'x', hidden: true }] },
+    rows: [{ date: '2026-11-02', kind: 'received', title: 'PIP letter', who: 'DWP' }], attached: [{ title: 'PIP letter', from: 'DWP', date: '2026-11-02' }], me: { name: 'Mark' }, today: '2026-11-30' });
+  assert.match(h, /PIP &lt;assessment&gt;/);
+  assert.match(h, /Thursday, 3 December 2026, 10:00–11:00/);
+  assert.match(h, /<li>How is mobility scored\?<div class="ans">/);
+  assert.match(h, /<ul class="tick"><li>Photo ID<\/li><li>Medication list<\/li>/);
+  assert.match(h, /Happening on a date:<\/b> On 3 December/); assert.doesNotMatch(h, /Hidden/);
+  assert.match(h, /Received:<\/b> PIP letter \(DWP\)/);
+  assert.match(h, /In this pack/);
+  assert.match(h, /default-src 'none'/);
+});
