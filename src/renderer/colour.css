@@ -1,0 +1,81 @@
+/* OpenSafe colour and movement layer (2.61). Loaded last.
+   body.colourful: each section and page in its own colour (Settings → Look & layout → Colour).
+   body.anim: movement (Settings → Animations; off when Windows asks for reduced motion). */
+
+/* ---------- colourful: the sidebar ---------- */
+#nav > button[data-c="1"]{--hubc:var(--c1b)} #nav > button[data-c="2"]{--hubc:var(--c2b)} #nav > button[data-c="3"]{--hubc:var(--c3b)}
+#nav > button[data-c="4"]{--hubc:var(--c4b)} #nav > button[data-c="5"]{--hubc:var(--c5b)} #nav > button[data-c="6"]{--hubc:var(--c6b)}
+#nav > button[data-c="7"]{--hubc:var(--c7b)} #nav > button[data-c="8"]{--hubc:var(--c8b)}
+body.colourful #nav > button[data-hub] .ic{color:var(--hubc)}
+body.colourful #nav > button[data-hub].on{background:linear-gradient(90deg,color-mix(in srgb,var(--hubc) 32%,transparent),color-mix(in srgb,var(--hubc) 8%,transparent));border-color:color-mix(in srgb,var(--hubc) 45%,transparent)}
+body.colourful #nav > button[data-hub].on::before{background:var(--hubc)}
+body.colourful #nav > button[data-hub]:hover:not(.on){background:color-mix(in srgb,var(--hubc) 14%,transparent)}
+body.colourful #nav .subbtn .ic{color:var(--sc)}
+body.colourful #nav .subbtn.on{background:color-mix(in srgb,var(--sc) 20%,transparent)}
+body.colourful #nav .subbtn.on::before{background:var(--sc)}
+
+/* ---------- colourful: the page ---------- */
+/* a soft wash of the page's colour across the top, which scrolls away with the page */
+body.colourful #view{background-image:linear-gradient(180deg,color-mix(in srgb,var(--page-soft) 90%,transparent) 0,color-mix(in srgb,var(--page-soft) 35%,transparent) 120px,transparent 320px);background-attachment:local;background-repeat:no-repeat}
+/* card headings: the icon in a little coloured badge */
+body.colourful .card > h2 > .ic:first-child{color:var(--page);background:var(--page-soft);border-radius:8px;padding:4px;width:26px;height:26px;box-sizing:border-box;flex:none}
+body.colourful .card{border-color:color-mix(in srgb,var(--page) 14%,var(--line))}
+body.colourful .card:hover{border-color:color-mix(in srgb,var(--page) 26%,var(--line))}
+/* list rows tint with the page colour */
+body.colourful table.list tbody tr[data-lib]:hover,body.colourful table.list tbody tr[data-open]:hover,body.colourful table.list tbody tr[data-action]:hover{background:color-mix(in srgb,var(--page-soft) 75%,transparent)}
+body.colourful .rowi[data-action]:hover,body.colourful .rowi[data-open]:hover{background:color-mix(in srgb,var(--page-soft) 70%,transparent)}
+body.colourful table.list thead th{color:color-mix(in srgb,var(--page) 60%,var(--muted))}
+/* Home's quick buttons: one colour each */
+body.colourful .quickbar .quick:nth-child(8n+1){--qc:var(--c2)} body.colourful .quickbar .quick:nth-child(8n+2){--qc:var(--c5)}
+body.colourful .quickbar .quick:nth-child(8n+3){--qc:var(--c4)} body.colourful .quickbar .quick:nth-child(8n+4){--qc:var(--c6)}
+body.colourful .quickbar .quick:nth-child(8n+5){--qc:var(--c7)} body.colourful .quickbar .quick:nth-child(8n+6){--qc:var(--c3)}
+body.colourful .quickbar .quick:nth-child(8n+7){--qc:var(--c1)} body.colourful .quickbar .quick:nth-child(8n+8){--qc:var(--c8)}
+body.colourful .quickbar .quick .ic{color:var(--qc)}
+body.colourful .quickbar .quick:hover{background:color-mix(in srgb,var(--qc) 12%,var(--card));border-color:color-mix(in srgb,var(--qc) 40%,var(--line))}
+/* section tabs (Settings, Money…) and segmented buttons */
+body.colourful .seg button.on,body.colourful .seg .btn.on{box-shadow:inset 0 -2px 0 var(--page)}
+/* badges */
+body.colourful .badge{background:linear-gradient(135deg,#e0533d,#c22c5c);box-shadow:0 1px 4px rgba(194,44,92,.35)}
+/* meters and bars */
+body.colourful .bmeter span{background:linear-gradient(90deg,var(--page),color-mix(in srgb,var(--page) 60%,#fff))}
+
+/* ---------- movement ---------- */
+/* the section you open: its icon hops */
+body.anim #nav > button[data-hub].on .ic{animation:hub-hop .45s var(--ease-out,ease-out)}
+@keyframes hub-hop{0%{transform:scale(1)}35%{transform:scale(1.25) rotate(-8deg)}70%{transform:scale(.95)}100%{transform:none}}
+/* the page list under a section slides open */
+body.anim #nav .subnav .subbtn{animation:sub-in .28s var(--ease-out,ease-out) both}
+body.anim #nav .subnav .subbtn:nth-child(2){animation-delay:.03s} body.anim #nav .subnav .subbtn:nth-child(3){animation-delay:.06s}
+body.anim #nav .subnav .subbtn:nth-child(4){animation-delay:.09s} body.anim #nav .subnav .subbtn:nth-child(n+5){animation-delay:.12s}
+@keyframes sub-in{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}
+/* cards lift a little under the mouse when they can be clicked */
+body.anim .card[data-action],body.anim .card[data-hub],body.anim .card[data-nav],body.anim .inboxcard,body.anim .proofpt,body.anim .award{transition:transform .18s var(--ease,ease),box-shadow .18s var(--ease,ease)}
+body.anim .card[data-action]:hover,body.anim .card[data-hub]:hover,body.anim .card[data-nav]:hover{transform:translateY(-3px);box-shadow:var(--shadow-md)}
+/* the Home tiles' icons bob when you point at them */
+body.anim .card.area:hover .areah .ic{animation:bob .6s var(--ease-out,ease-out)}
+@keyframes bob{0%,100%{transform:none}40%{transform:translateY(-3px) rotate(-6deg)}}
+/* a count that changed (Home, Inbox) gives a little bump */
+body.anim .badge.bump{animation:bump .5s cubic-bezier(.2,1.6,.4,1)}
+@keyframes bump{0%{transform:scale(1)}40%{transform:scale(1.45)}100%{transform:scale(1)}}
+/* today in the Calendar: a gentle ring, three times */
+body.anim .calday.today .calnum,body.anim .wkcol.today .wkhead b{animation:ring 1.6s ease-out 3}
+@keyframes ring{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--page) 55%,transparent)}100%{box-shadow:0 0 0 8px transparent}}
+/* calendar entries and week blocks pop in */
+body.anim #view.enter .calchip,body.anim #view.enter .wkev{animation:pop .3s var(--ease-out,ease-out) both}
+/* "Checking…" and "Loading…" shimmer */
+body.anim .shimmer{background:linear-gradient(90deg,transparent 0,color-mix(in srgb,var(--page-soft) 90%,transparent) 50%,transparent 100%);background-size:200% 100%;animation:shimmer 1.3s linear infinite;border-radius:6px}
+@keyframes shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+/* a done tick: a burst of colour from the message */
+.burst{position:fixed;pointer-events:none;z-index:9999;width:0;height:0}
+.burst i{position:absolute;width:7px;height:7px;border-radius:2px;left:0;top:0;opacity:0;animation:burst .75s cubic-bezier(.15,.8,.3,1) forwards}
+@keyframes burst{0%{opacity:1;transform:translate(0,0) rotate(0) scale(1)}100%{opacity:0;transform:translate(var(--x),var(--y)) rotate(var(--r)) scale(.6)}}
+/* number counting up */
+.countup{font-variant-numeric:tabular-nums}
+/* Home: each area tile washed with its colour; Getting started steps numbered in colour */
+body.colourful .card.area{background:linear-gradient(155deg,var(--page-soft) 0%,color-mix(in srgb,var(--page-soft) 40%,var(--card)) 45%,var(--card) 80%)}
+body.colourful .card.area .num{color:color-mix(in srgb,var(--ink) 75%,var(--page))}
+body.colourful .gstep:nth-child(1) .gnum{background:var(--c2);color:#fff} body.colourful .gstep:nth-child(2) .gnum{background:var(--c5);color:#fff} body.colourful .gstep:nth-child(3) .gnum{background:var(--c7);color:#fff}
+body.colourful .gs .bmeter span{background:linear-gradient(90deg,var(--c2),var(--c5),var(--c7))}
+/* "Needs you" rows lean towards their own colours */
+body.colourful .card .rowi .ic{transition:transform .18s}
+body.anim .card .rowi[data-action]:hover .ic,body.anim .card .rowi[data-nav]:hover .ic{transform:scale(1.15)}

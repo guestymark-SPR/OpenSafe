@@ -51,6 +51,7 @@
   // ---------- helpers ----------
   function toast(msg, ms = 2600) {
     const t = $('#toast');
+    if (/^✓/.test(String(msg))) setTimeout(() => burstAt(t), 30);
     // a change that can be undone: keep the Undo button on whatever message follows it
     const u = state.undo && Date.now() - state.undo.at < 1500 && !/^⚠/.test(msg) ? state.undo : null;
     t.textContent = msg; t.classList.remove('hidden'); t.style.position = '';
@@ -83,7 +84,8 @@
     if (state.snap.locked) { showLock(); return; }
     $('#lockscreen').classList.add('hidden'); $('#lockscreen').innerHTML = '';
     const rem = state.snap.reminders.filter(r => r.daysLeft <= 7).length;
-    const b = $('#remBadge'); b.textContent = rem; b.classList.toggle('hidden', !rem);
+    const b = $('#remBadge'); if (String(rem) !== b.textContent && b.textContent) { b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump'); } b.textContent = rem; b.classList.toggle('hidden', !rem);
+    { const n = inboxCount(); if (state.inboxSeen !== undefined && n > state.inboxSeen) state.bumpInbox = true; state.inboxSeen = n; }
     const sec = state.snap.security;
     $('#lockBtn').classList.toggle('hidden', !sec.encrypted);
     if (!state.resumed) { state.resumed = true; resumePage(); }
@@ -95,6 +97,36 @@
     const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     document.body.classList.toggle('anim', m === 'on' || (m === 'system' && !reduce));
   }
+  /** A little burst of colour when something's done (only with animations on). */
+  function burstAt(el) {
+    if (!document.body.classList.contains('anim') || !el || el.classList.contains('hidden')) return;
+    const r = el.getBoundingClientRect(), b = document.createElement('div'); b.className = 'burst';
+    b.style.left = (r.left + Math.min(28, r.width / 2)) + 'px'; b.style.top = (r.top + r.height / 2) + 'px';
+    const cols = ['--c1', '--c2', '--c3', '--c4', '--c5', '--c6', '--c7'];
+    for (let i = 0; i < 14; i++) {
+      const a = (Math.PI * 2 * i) / 14 + Math.random() * 0.4, d = 34 + Math.random() * 34, k = document.createElement('i');
+      k.style.setProperty('--x', Math.round(Math.cos(a) * d) + 'px'); k.style.setProperty('--y', Math.round(Math.sin(a) * d - 14) + 'px'); k.style.setProperty('--r', Math.round(Math.random() * 360) + 'deg');
+      k.style.background = `var(${cols[i % cols.length]})`; k.style.animationDelay = Math.round(Math.random() * 60) + 'ms'; b.append(k);
+    }
+    document.body.append(b); setTimeout(() => b.remove(), 1000);
+  }
+  /** Numbers on a page's summary tiles count up as it opens (only with animations on). */
+  function countUps(root) {
+    if (!document.body.classList.contains('anim')) return;
+    for (const el of root.querySelectorAll('.card.area .num, .card.tile .num, .card.stat .num')) {
+      if (el.childElementCount) continue;
+      const t = el.textContent, m = /([\d,]+(?:\.\d+)?)/.exec(t); if (!m) continue;
+      const to = parseFloat(m[1].replace(/,/g, '')); if (!(to >= 10)) continue; // small counts ("3 items") just show
+      const dec = (m[1].split('.')[1] || '').length, pre = t.slice(0, m.index), post = t.slice(m.index + m[1].length), t0 = performance.now(), dur = 650;
+      const fmt = (v) => pre + v.toLocaleString('en-GB', { minimumFractionDigits: dec, maximumFractionDigits: dec }) + post;
+      el.classList.add('countup');
+      const step = (now) => { if (!el.isConnected) return; const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3); el.textContent = k < 1 ? fmt(to * e) : t; if (k < 1) requestAnimationFrame(step); };
+      el.textContent = fmt(0); requestAnimationFrame(step);
+    }
+  }
+  /** Colourful (each section and page in its own colour) or Calm (the plainer look). */
+  function applyColour() { document.body.classList.toggle('colourful', lsGet('colour', 'colourful') !== 'calm'); }
+
   // ---------- pick up where you left off: the page, and each list's sort and filters (saved on this PC) ----------
   const RESUMABLE = ['dashboard', 'calendar', 'reminders', 'projects', 'inbox', 'items', 'item', 'docs', 'cases', 'files', 'places', 'trips', 'budget', 'policies', 'reports', 'phone', 'data', 'help', 'settings'];
   function resumePage() {
@@ -1410,7 +1442,7 @@
         <span class="spacer"></span>${Object.entries(CAL_KINDS).map(([k, [l, n]]) => `<label class="calkind k${n}"><input type="checkbox" data-action="calKind" data-k="${k}" ${c.hide.includes(k) ? '' : 'checked'}> ${esc(l)}</label>`).join('')}</div>
       <div class="calwrap${c.mode === 'week' ? ' wide' : ''}">${c.mode === 'week' ? weekHtml(c, byDay, today) : `<div class="calgrid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(w => `<div class="calwd">${w}</div>`).join('')}${days.map(cell).join('')}</div>`}
       <div class="card calside"><h2>${esc(new Date(c.day + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }))}</h2>
-        ${c.events ? dayL.length ? dayL.map(x => calChip(x, true) + (x.kind === 'appt' ? `<button type="button" class="btn sm" data-action="apptPack" data-id="${esc(x.ref.appointmentId)}">${icon('download')}Appointment pack…</button>` : '') + (x.kind === 'letter' ? `<button type="button" class="btn sm" data-action="apptFromLetter" data-lib="${esc(x.ref.libraryId)}" data-d="${esc(x.date)}" data-t="${esc(x.title)}">${icon('plus')}Make it an appointment</button>` : '')).join('') : '<p class="meta">Nothing on this day.</p>' : '<p class="meta">Loading…</p>'}
+        ${c.events ? dayL.length ? dayL.map(x => calChip(x, true) + (x.kind === 'appt' ? `<button type="button" class="btn sm" data-action="apptPack" data-id="${esc(x.ref.appointmentId)}">${icon('download')}Appointment pack…</button>` : '') + (x.kind === 'letter' ? `<button type="button" class="btn sm" data-action="apptFromLetter" data-lib="${esc(x.ref.libraryId)}" data-d="${esc(x.date)}" data-t="${esc(x.title)}">${icon('plus')}Make it an appointment</button>` : '')).join('') : '<p class="meta">Nothing on this day.</p>' : '<p class="meta shimmer">Loading…</p>'}
         <button class="btn" data-action="apptNew" data-d="${esc(c.day)}">${icon('plus')}Add an appointment on this day</button></div></div>`;
   }
   function calIcsForm() {
@@ -3022,7 +3054,7 @@
   function viewContacts() {
     const cv = state.cv;
     if (!cv || Date.now() - state.cvAt > 4000) { keep.contactsView().then(r => { state.cv = r; state.cvAt = Date.now(); if (state.view === 'contacts') render(); }).catch(() => {}); }
-    if (!cv) return `<div class="head"><h1>Contacts</h1></div><div class="card empty">Loading…</div>`;
+    if (!cv) return `<div class="head"><h1>Contacts</h1></div><div class="card empty"><span class="shimmer">Loading…</span></div>`;
     const q = (state.cq || '').toLowerCase();
     const match = (c) => !q || [c.name, ...(c.aliases || []), c.phone, c.email, c.myRef, c.address].join(' ').toLowerCase().includes(q);
     const counts = (st) => [st.letters && `${st.letters} letter${st.letters === 1 ? '' : 's'}`, st.sent && `${st.sent} sent`, st.calls && `${st.calls} call${st.calls === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
@@ -3496,6 +3528,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.61.0', 'More colour and movement', ['<b>Colourful</b> look (Settings → Look & layout → Colour): each section and page in its own colour, in the sidebar, across the top of each page and on the cards. <b>Calm</b> keeps the plainer look.', 'More movement: figures count up, the section you open hops, new counts bump, today rings in the Calendar, and a ✓ gives a little burst of colour.', 'Fixed: animations only started after changing the Animations setting; they now follow it from the start (and turn off when Windows asks for less motion).']],
     ['2.60.0', 'Simpler to use', ['The secretary has its own <b>Settings → Secretary</b> tab, and every "Set it up" link goes straight there.', '<b>Getting started</b> now includes starting a case, the secretary and the phone app.', 'Phone calls open with what was said first; letters and calls with no files no longer show empty boxes, blank pictures or "0".', 'Money → Today: when Safe to spend can\'t be worked out, it says why in one line with the buttons to fix it.', 'Settings → how many days ahead you\'re reminded saves as soon as you change it.']],
     ['2.59.0', 'What I need to prove', ['A new tab on every case: the points you need to show, and the letters that back each one up, with the words that show it. Points with no evidence yet stand out.', '<b>Find letters that might show it</b> looks through the case for you; one click links a letter with the words it found.', 'In the case\'s <b>Bundle PDF</b>, the list can go at the front with the document number for each piece of evidence.']],
     ['2.58.0', 'Print the calendar; the secretary gets you ready', ['<b>Calendar → Print…</b>: the month or the week as a PDF to print.', 'In an appointment, <b>Suggest…</b>: the secretary reads the letter and the case and suggests questions to ask and things to bring. Tick the ones you want; they go into the appointment and its pack.']],
@@ -3612,6 +3645,9 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   ];
   const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (_) { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* not kept */ } };
+  // at start: these used to be set only when changed in Settings, so animations never ran until then
+  applyMotion(); applyColour();
+  try { window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', applyMotion); } catch (_) {}
   function newsBanner() {
     const v = state.snap.version, seen = lsGet('seenVersion', null);
     if (seen === v) return '';
@@ -4151,7 +4187,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (pages.length < 2) return;
     const rem = state.snap.reminders.filter(r => r.daysLeft <= 7).length;
     const div = document.createElement('div'); div.className = 'subnav'; div.setAttribute('role', 'group'); div.setAttribute('aria-label', hub.label + ' pages');
-    div.innerHTML = pages.map(([p, l, ic]) => `<button type="button" class="subbtn${p === cur ? ' on' : ''}" ${p === cur ? 'aria-current="page"' : ''} ${p.startsWith('budget:') ? `data-action="bTab" data-t="${p.slice(7)}"` : `data-nav="${p}"`}>${icon(ic)}<span>${esc(l)}</span>${p === 'reminders' && rem ? `<b class="badge">${rem}</b>` : ''}${p === 'inbox' && inboxCount() ? `<b class="badge">${inboxCount()}</b>` : ''}</button>`).join('');
+    div.innerHTML = pages.map(([p, l, ic, c]) => `<button type="button" style="--sc:var(--c${c || 1}b)" class="subbtn${p === cur ? ' on' : ''}" ${p === cur ? 'aria-current="page"' : ''} ${p.startsWith('budget:') ? `data-action="bTab" data-t="${p.slice(7)}"` : `data-nav="${p}"`}>${icon(ic)}<span>${esc(l)}</span>${p === 'reminders' && rem ? `<b class="badge">${rem}</b>` : ''}${p === 'inbox' && inboxCount() ? `<b class="badge${state.bumpInbox ? ' bump' : ''}">${inboxCount()}</b>` : ''}</button>`).join('');
     btn.after(div);
   }
 
@@ -4161,7 +4197,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (state.view === 'budget') { const ok = hubPages(HUBS.find(h => h.id === 'money')).map(p => p[0].slice(7)); if (!ok.includes(state.btab || 'overview')) state.btab = ok[0] || 'overview'; }
     rememberPage(); trackHere();
     const cur = pageOf(state.view), hub = hubOf(state.view);
-    placeSubnav(); navButtons();
+    placeSubnav(); state.bumpInbox = false; navButtons();
     document.body.classList.toggle('sidepages', lsGet('subnav', true) !== false);
     $$('.side [data-nav]').forEach(b => b.classList.toggle('on', b.dataset.nav === cur));
     $$('.side [data-hub]').forEach(b => b.classList.toggle('on', !!hub && b.dataset.hub === hub.id));
@@ -4171,13 +4207,15 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const pg = hub && hub.pages.find(x => x[0] === cur), c = pg ? String(pg[3]) : state.view === 'settings' ? '8' : '1';
     v.style.setProperty('--page', `var(--c${c})`); v.style.setProperty('--page-soft', `var(--c${c}s)`);
     const pageKey = [state.view, state.itemId, state.libId, state.view === 'budget' ? state.btab : '', state.view === 'item' ? state.tab : ''].join('|');
-    if (pageKey !== state.lastPageKey) { state.lastPageKey = pageKey; v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
+    const entering = pageKey !== state.lastPageKey;
+    if (entering) { state.lastPageKey = pageKey; v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
     else v.classList.remove('enter');
     const views = { calendar: viewCalendar, inbox: viewInbox, projects: viewProjects, project: viewProject, dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, folders: viewFolders, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, cases: viewCases, budget: viewBudget, contacts: viewContacts };
     v.innerHTML = (hub ? hubBar(hub, cur) : '') + (views[state.view] || viewDashboard)();
     const h1 = $('.head h1', v);
     if (h1 && PAGE_HELP[state.view]) h1.insertAdjacentHTML('beforeend', `<button type="button" class="helpq" data-action="pageHelp" title="What's this page for?" aria-label="What's this page for?">?</button>`);
     markTerms(v); a11y(v);
+    if (entering) countUps(v);
     if (state.view === 'phone') { loadCapture(); loadPhone(); const d = $('#wifiDetails'); if (d) d.ontoggle = () => { state.wifiOpen = d.open; }; }
     if (state.view === 'item') wireDrop();
     if (state.view === 'case' && state.caseTab === 'proof') proofWire();
@@ -5214,7 +5252,9 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     <div class="grid g2">
       <div class="card"><h2>${icon('sun')}Appearance</h2>
         <p class="muted">Light or dark colours. "Match Windows" follows your Windows setting.</p>
-        <span class="seg">${['system', 'light', 'dark'].map(t => `<button data-action="theme" data-theme="${t}" class="${(state.snap.theme || 'system') === t ? 'on' : ''}">${{ system: 'Match Windows', light: 'Light', dark: 'Dark' }[t]}</button>`).join('')}</span></div>
+        <span class="seg">${['system', 'light', 'dark'].map(t => `<button data-action="theme" data-theme="${t}" class="${(state.snap.theme || 'system') === t ? 'on' : ''}">${{ system: 'Match Windows', light: 'Light', dark: 'Dark' }[t]}</button>`).join('')}</span>
+        <div style="border-top:1px solid var(--line2);padding-top:12px;margin-top:14px"><b>Colour</b><p class="muted" style="margin:6px 0 8px">Colourful gives each section and page its own colour, in the sidebar, the page headings and the cards. Calm is plainer.</p>
+        <span class="seg">${[['colourful', 'Colourful'], ['calm', 'Calm']].map(([k, l]) => `<button data-action="colour" data-v="${k}" class="${lsGet('colour', 'colourful') === k ? 'on' : ''}">${l}</button>`).join('')}</span></div></div>
       <div class="card"><h2>${icon('search')}Text size and movement</h2>
         <p class="muted">Make everything bigger or smaller. Ctrl and + or − does the same, and Ctrl and 0 goes back to normal.</p>
         <span class="seg">${[[0.9, 'Small'], [1, 'Normal'], [1.15, 'Large'], [1.3, 'Extra large']].map(([f, l]) => `<button data-action="zoom" data-f="${f}" class="${Math.abs((state.snap.zoom || 1) - f) < 0.03 ? 'on' : ''}">${l}</button>`).join('')}</span>
@@ -5230,7 +5270,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         <p class="faint" style="margin-bottom:0">OpenSafe checks for new versions when it starts and every 4 hours. Your items, photos and settings are kept when it updates.</p></div>
     </div>
     <div class="section-title">Secretary</div>
-    <div><div class="card" id="aiCard"><h2>${icon('users')}Secretary (AI on this PC)</h2><div id="aiBody"><p class="muted">Checking…</p></div></div></div>
+    <div><div class="card" id="aiCard"><h2>${icon('users')}Secretary (AI on this PC)</h2><div id="aiBody"><p class="muted shimmer">Checking…</p></div></div></div>
 `);
   }
   /** Settings in three tabs (every part stays on the page, only the open tab shows). */
@@ -5754,6 +5794,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'theme': await keep.setTheme(act.dataset.theme); await refresh(); break;
         case 'zoom': await keep.setZoom(Number(act.dataset.f)); await refresh(); break;
         case 'motion': lsSet('motion', act.dataset.m); applyMotion(); render(); break;
+        case 'colour': lsSet('colour', act.dataset.v); applyColour(); render(); break;
         case 'claimSel': claimForm([...state.sel]); break;
         case 'labelsSel': labelsForm([...state.sel]); break;
         case 'bulkSel': bulkForm([...state.sel]); break;
