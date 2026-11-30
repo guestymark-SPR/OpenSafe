@@ -307,6 +307,15 @@ class Store {
     this._dailyBackup(json);
     if (typeof this.onSave === 'function') { try { this.onSave(); } catch (_) { /* never block saving */ } }
   }
+  /** A working file kept beside the data on this PC only (not synced or backed up), encrypted when OpenSafe is. */
+  sideRead(name) {
+    const p = path.join(this.dir, name);
+    try { const buf = fs.readFileSync(p); if (this.isEncrypted() && !sec.isSealed(buf)) { fs.rmSync(p, { force: true }); return null; } return JSON.parse((sec.isSealed(buf) ? this._open(buf) : buf).toString('utf8')); } catch (_) { return null; }
+  }
+  sideWrite(name, obj) { if (this.isLocked()) return; this._atomicWrite(path.join(this.dir, name), this._seal(Buffer.from(JSON.stringify(obj)))); }
+  sideDelete(name) { fs.rmSync(path.join(this.dir, name), { force: true }); }
+  /** Papers the meaning search may use: not the vault's. */
+  meaningEntries() { return (this.data.library || []).slice(); }
   _vaultJson(v) { return JSON.stringify({ assets: v.assets, fileMeta: v.fileMeta, bin: v.bin || [], library: v.library || [], libBin: v.libBin || [], docText: v.docText || {} }); }
 
   _dailyBackup(json) {

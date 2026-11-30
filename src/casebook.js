@@ -156,6 +156,15 @@ function passages(text) {
   }
   return out;
 }
+/** The passages of one paper that can be searched: its words, your notes, what they promised, your highlights. */
+function partsOf(e) {
+  const parts = [];
+  for (const [fileId, txt] of Object.entries(e.text || {})) for (const p of passages(txt)) parts.push({ fileId, where: (e.files || []).find(f => f.id === fileId) ? (e.files.find(f => f.id === fileId).name) : '', text: p });
+  if (e.notes) parts.push({ fileId: '', where: e.call ? 'What was said on the call' : 'Your notes', text: e.notes.replace(/\s+/g, ' ') });
+  if (e.call && e.call.promise) parts.push({ fileId: '', where: 'What they promised', text: e.call.promise });
+  for (const m of e.marks || []) if (m.text || m.note) parts.push({ fileId: m.fileId || '', where: `Your highlight, page ${m.page}`, text: [m.text, m.note].filter(Boolean).join(' — ') });
+  return parts;
+}
 /**
  * entries: library entries with text (fileId → words), notes, call. Returns up to `max` passages, best first:
  * { id, title, from, date, caseName, fileId, where, passage, hits: [words], score }
@@ -164,14 +173,7 @@ function ask(question, entries, { max = 12 } = {}) {
   const t = terms(question);
   if (!t.base.length) return { terms: [], results: [] };
   const docs = [];
-  for (const e of entries) {
-    const parts = [];
-    for (const [fileId, txt] of Object.entries(e.text || {})) for (const p of passages(txt)) parts.push({ fileId, where: (e.files || []).find(f => f.id === fileId) ? (e.files.find(f => f.id === fileId).name) : '', text: p });
-    if (e.notes) parts.push({ fileId: '', where: e.call ? 'What was said on the call' : 'Your notes', text: e.notes.replace(/\s+/g, ' ') });
-    if (e.call && e.call.promise) parts.push({ fileId: '', where: 'What they promised', text: e.call.promise });
-    for (const m of e.marks || []) if (m.text || m.note) parts.push({ fileId: m.fileId || '', where: `Your highlight, page ${m.page}`, text: [m.text, m.note].filter(Boolean).join(' — ') });
-    for (const p of parts) docs.push({ e, p, toks: words(p.text).map(stem) });
-  }
+  for (const e of entries) for (const p of partsOf(e)) docs.push({ e, p, toks: words(p.text).map(stem) });
   if (!docs.length) return { terms: t.base, results: [] };
   // BM25 over passages, with a bonus for passages that have more of the question's own words, and for the title
   const theySaid = /\b(they|them|their|say|said|tell|told|wrote|write)\b/i.test(question);
@@ -204,4 +206,4 @@ function ask(question, entries, { max = 12 } = {}) {
   return { terms: t.base, results };
 }
 
-module.exports = { chronology, summary, html, ask, terms, passages, stem, words };
+module.exports = { chronology, summary, html, ask, terms, passages, partsOf, dateOf, stem, words };

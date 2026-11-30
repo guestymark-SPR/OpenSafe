@@ -46,6 +46,15 @@ async function pull(model, onProgress, signal) {
   if (!last || last.status !== 'success') throw new Error('The download stopped before it finished. Try again.');
   return true;
 }
+/** Numbers for each text from an embedding model (POST /api/embed; input can be a list; one embedding back for each). */
+async function embed(model, inputs, signal) {
+  if (isCloud(model)) throw new Error('That model would send your papers over the internet.');
+  const res = await fetch(BASE + '/api/embed', { method: 'POST', body: JSON.stringify({ model, input: inputs, truncate: true, keep_alive: '5m' }), signal });
+  if (!res.ok) { let m = ''; try { m = (await res.json()).error || ''; } catch (_) {} throw new Error(`Ollama couldn't work out the meaning (${res.status}${m ? ': ' + m : ''}).`); }
+  const j = await res.json();
+  if (!Array.isArray(j.embeddings) || j.embeddings.length !== inputs.length) throw new Error('Ollama sent back the wrong number of results.');
+  return j.embeddings;
+}
 /** Ask the model. onToken(text) for each piece as it's written. Returns the whole answer. */
 async function chat({ model, messages, onToken, signal, format }) {
   if (isCloud(model)) throw new Error('Cloud models are not used: OpenSafe only uses a model on this PC.');
@@ -143,4 +152,4 @@ function inboxPrompt(e, text, cases) {
   return [{ role: 'system', content: rules() + `\n- Answer with JSON only, with exactly these keys: "summary" (2 or 3 plain sentences), "action" (one of: "nothing", "reply", "send something", "pay", "phone them", "go to an appointment", "keep for records"), "whatToDo" (one short sentence, or ""), "deadline" (the date to act by as YYYY-MM-DD, only if the letter gives one or a period from its date; otherwise ""), "deadlineWords" (the letter's exact words for that deadline, or ""), "caseName" (exactly one name from the list of cases if it clearly belongs to it, otherwise ""), "needsReply" (true or false).` },
     { role: 'user', content: `Today is ${today()}.\n\nThe letter:\n${paper(1, e, text, 16000)}\n\n${WHO}'s cases: ${cases.length ? cases.map(c => `"${c}"`).join(', ') : '(none)'}\n\nRead the letter and fill in the JSON.` }];
 }
-module.exports = { inboxPrompt, moneyPrompt, planPrompt, PLAN_KINDS: Object.keys(PLAN_ASK), setName, BASE, MODELS, isCloud, status, pull, chat, explainPrompt, replyPrompt, casePrompt, askPrompt, cut, paper };
+module.exports = { inboxPrompt, moneyPrompt, planPrompt, PLAN_KINDS: Object.keys(PLAN_ASK), setName, BASE, MODELS, isCloud, status, pull, chat, explainPrompt, replyPrompt, casePrompt, askPrompt, cut, paper, embed };

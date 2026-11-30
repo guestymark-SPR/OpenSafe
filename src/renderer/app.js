@@ -1244,9 +1244,24 @@
           <div id="aiPullBar" class="hidden"><div class="aibar"><span id="aiPullFill"></span></div><span class="faint small" id="aiPullText"></span> <button class="btn small ghost" data-action="aiStop">Stop</button></div></div>
         <div class="aistep"><label class="switch"><input type="checkbox" id="aiOn" ${st.on ? 'checked' : ''} ${r.status.running && hasModel ? '' : 'disabled'}> <b>3. Use the secretary</b></label> <span class="faint small">Adds a <b>Secretary</b> menu to letters and cases, and <b>Ask the secretary</b> to Ask your paperwork.</span></div>
       </div>`;
+    meaningFill(r);
     $('#aiModel').onchange = async (ev) => { await run(() => keep.aiSettings({ model: ev.target.value })); aiCardFill(); };
     $('#aiOn').onchange = async (ev) => { await run(() => keep.aiSettings({ on: ev.target.checked })); await refresh(); };
   }
+  /** Settings → Secretary, step 4: Ask by meaning (a small model that finds passages by what they mean). */
+  async function meaningFill(r) {
+    const box = $('#aiBody'); if (!box) return;
+    let m; try { m = await keep.meaningStatus(); } catch (_) { return; }
+    let el = $('#meaningStep'); if (!el) { el = document.createElement('div'); el.id = 'meaningStep'; el.className = 'aistep'; const steps = box.querySelector('.aisteps'); if (!steps) return; steps.append(el); }
+    el.classList.toggle('done', m.on && m.hasModel && m.done === m.total);
+    const prog = m.now && m.now.error ? `<span class="err small">${esc(m.now.error)}</span>` : m.on && m.hasModel ? `<span class="faint small" id="meaningProg">${m.done === m.total ? `${icon('check')} All ${m.total} papers ready (${m.passages} passages)` : `${m.done} of ${m.total} papers ready${m.now && m.now.title ? ` · reading ${esc(m.now.title)}` : ' · carries on in the background'}`}</span>` : '';
+    el.innerHTML = `<label class="switch"><input type="checkbox" id="meaningOn" ${m.on ? 'checked' : ''} ${m.running && m.hasModel ? '' : 'disabled'}> <b>4. Ask by meaning</b></label>
+      <span class="faint small">Lets <b>Ask</b> find passages that mean the same as your question even when the words differ ("when do I get paid" finds "your first payment will be made on…"). A small extra model, ${esc(m.model)}, works out the meaning of each passage in the background, on this PC. Papers in the vault are left out.</span>
+      ${m.hasModel ? `<span class="pill good">${icon('check')}${esc(m.model)} on this PC</span>` : m.running ? `<button class="btn" data-action="meaningPull">${icon('download')}Download it (${esc(m.size)})</button>` : ''}
+      <div id="mPullBar" class="hidden"><div class="aibar"><span></span></div><span class="faint small"></span></div> ${prog}`;
+    $('#meaningOn').onchange = async (ev) => { await run(() => keep.aiSettings({ meaning: ev.target.checked })); meaningFill(); };
+  }
+  keep.onMeaningStatus(() => { if ($('#meaningStep')) meaningFill(); });
   async function aiPull(model) {
     const job = 'pull-' + Date.now(); state.aiJob = job;
     if ($('#aiPullBar')) $('#aiPullBar').classList.remove('hidden');
@@ -3388,6 +3403,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.55.0', 'Ask by meaning', ['<b>Settings → Secretary → 4. Ask by meaning</b>: a small extra model (nomic-embed-text, 274 MB) works out what each passage of your papers means, in the background on this PC.', 'Then <b>Ask the secretary</b> also finds letters that say the same thing in other words, not just the same words, and puts both kinds of match together.', 'Only numbers are kept (not your words), encrypted when password protection is on. Papers in the vault are left out.']],
     ['2.54.0', 'Calendar', ['<b>Home → Calendar</b>: a month of everything with a date: your appointments, dates found in letters (assessments, hearings), reminders, and bills and income. Tick the kinds you want to see.', 'Click a day to see it in full, and anything on it to open it. <b>Add appointment</b> with a time and place; it shows in Reminders the week before. A date from a letter can be made an appointment in one click.', '<b>Export…</b> saves the next 12 months as a calendar file for Google Calendar, Outlook or your phone. It\'s a copy, so export again after changes.']],
     ['2.53.0', 'Inbox, with the secretary reading in the background', ['<b>Paperwork → Inbox</b>: new letters from other people land here (added, scanned, from the watched folder or your phone).', 'If the secretary is set up, it reads each one in the background, one at a time, and says what it is, what to do and by when (with the letter\'s own words), which case it belongs to, and drafts a reply when one is needed. It waits while you\'re using the secretary yourself.', 'One click each: <b>Done</b>, <b>Remind me by…</b>, <b>Put in the case</b>, <b>Use the draft reply</b>. Without the secretary, the key points show instead.']],
     ['2.52.0', 'Benefits & pensions', ['<b>Money → Benefits &amp; pensions</b>: each benefit, pension or compensation award with its amount, how often it\'s paid, its parts (e.g. PIP daily living and mobility), the award period, review date, reference and case.', 'Every payment is checked against your bank statements: ✓ arrived, ≠ a different amount, ✗ not found. You\'re reminded before a review (60 days) or the end of an award (90 days), and when a payment doesn\'t arrive.', 'Income in Bills &amp; income that looks like a benefit or pension is suggested, so one click starts tracking it. An award is kept in Bills &amp; income for you, so Today and the forecast count it once.']],
@@ -5503,6 +5519,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'aiCase': await aiWindow((act.dataset.mode === 'caseNext' ? 'What next: ' : 'Briefing: ') + act.dataset.case, act.dataset.mode, { caseName: act.dataset.case }); break;
         case 'aiSetup': closeModal(); state.stab = 'app'; go('settings'); setTimeout(() => { const c = $('#aiCard'); if (c) c.scrollIntoView({ block: 'start' }); }, 80); break;
         case 'aiPullBtn': await aiPull(act.dataset.model); break;
+        case 'meaningPull': { const job = 'pull-' + Date.now(); state.aiJob = job; if ($('#mPullBar')) $('#mPullBar').classList.remove('hidden'); const r = await run(() => keep.aiPull('nomic-embed-text', job)); state.aiJob = null; if (r) toast('✓ Downloaded. Tick "Ask by meaning" to turn it on.', 5000); aiCardFill(); break; }
         case 'aiStop': if (state.aiJob) keep.aiCancel(state.aiJob); break;
         case 'aiGetOllama': keep.openOllama(); break;
         case 'aiRecheck': aiCardFill(); break;
@@ -5943,9 +5960,11 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     state.aiLast = (state.aiLast || '') + t; o.querySelector('.ailive').textContent = state.aiLast;
   });
   keep.onAiProgress((p) => {
-    const f = $('#aiPullFill'), tx = $('#aiPullText'); if (!f) return;
-    const pc = p.total ? Math.floor(p.completed / p.total * 100) : 0;
-    f.style.width = pc + '%'; tx.textContent = p.total ? `Downloading: ${(p.completed / 1073741824).toFixed(2)} of ${(p.total / 1073741824).toFixed(2)} GB` : (p.status || '');
+    const bar = [$('#mPullBar'), $('#aiPullBar')].find(b => b && !b.classList.contains('hidden')); if (!bar) return;
+    const f = bar.querySelector('.aibar span'), tx = bar.querySelector('.faint');
+    const pc = p.total ? Math.floor(p.completed / p.total * 100) : 0, gb = p.total > 1073741824;
+    const n = (x) => gb ? (x / 1073741824).toFixed(2) : Math.round(x / 1048576);
+    f.style.width = pc + '%'; tx.textContent = p.total ? `Downloading: ${n(p.completed)} of ${n(p.total)} ${gb ? 'GB' : 'MB'}` : (p.status || '');
   });
   keep.onLibrary(() => {
     clearTimeout(libTimer);

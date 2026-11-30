@@ -337,8 +337,10 @@ function afterUnlock() {
   if (pendingImport) { const f = pendingImport; pendingImport = null; setTimeout(() => importFromPath(f).catch(() => {}), 500); }
 }
 
+const onLock = []; // things to forget when OpenSafe locks
 async function lockAll() {
   store.lock();
+  for (const f of onLock) { try { f(); } catch (_) {} }
   viewer.clear();
   if (phone) await phone.stop();
   cleanOpenDir();
@@ -1000,6 +1002,7 @@ function registerIpc() {
     const cur = aiSettings(), p = patch || {};
     if (p.model !== undefined) { if (ai.isCloud(p.model) || !/^[\w.:/-]{1,80}$/.test(String(p.model))) throw new Error('Choose a model that runs on this PC.'); cur.model = String(p.model); }
     if (p.on !== undefined) cur.on = !!p.on;
+    if (p.meaning !== undefined) { cur.meaning = !!p.meaning; if (cur.meaning) setTimeout(() => meaningSoon(2000), 0); }
     store.data.settings.ai = cur; store.save(); notifyChanged();
     return cur;
   });
@@ -1024,6 +1027,53 @@ function registerIpc() {
     let budget = 30000, n = 0; const papers = [], used = [];
     for (const e of byDate) { const t = letterText(e); if (!t.trim()) continue; const share = Math.max(1500, Math.min(8000, budget)); if (budget < 1500) break; n++; papers.push(ai.paper(n, e, t, share)); used.push({ n, id: e.id, title: e.title, from: e.from || '', date: e.docDate || e.textDate || '' }); budget -= Math.min(share, t.length); }
     return { timeline, papers: papers.join('\n'), used, list };
+  }
+  // ---------- Ask by meaning: numbers for every passage, worked out in the background by a small model ----------
+  const meaning = require('./meaning');
+  const MEANING_FILE = 'meaning-index';
+  let mIx = null, mBusy = false, mTimer = null, mNow = null, mDirty = false;
+  onLock.push(() => { mIx = null; mNow = null; });
+  const mIndex = () => { if (!mIx) mIx = meaning.fresh(store.sideRead(MEANING_FILE)); return mIx; };
+  const mHasModel = (s0) => s0.running && s0.models.some(m => m.name === meaning.MODEL || m.name === meaning.MODEL + ':latest');
+  const meaningSoon = (ms = 30000) => { clearTimeout(mTimer); mTimer = setTimeout(() => meaningTick().catch(() => {}), ms); };
+  const notifyMeaning = () => { if (win && !win.isDestroyed()) win.webContents.send('meaning:status', mNow); };
+  async function meaningTick() {
+    if (mBusy || !store || store.isLocked()) return;
+    const st = aiSettings(); if (!st.meaning) return;
+    if (aiJobs.size || [...secWins.values()].some(j => !j.done) || inboxBusy) { meaningSoon(60000); return; } // you're using the secretary: wait
+    const s0 = await ai.status(); if (!mHasModel(s0)) return;
+    mBusy = true;
+    const ix = mIndex(), entries = store.meaningEntries();
+    try {
+      const list = meaning.todo(ix, entries); let done = 0;
+      for (const job of list) {
+        if (aiJobs.size || [...secWins.values()].some(j => !j.done)) { meaningSoon(60000); break; }
+        mNow = { done: meaning.progress(ix, entries).done, total: entries.length, title: job.e.title }; notifyMeaning();
+        const vecs = [];
+        for (let i = 0; i < job.parts.length; i += 16) vecs.push(...await ai.embed(meaning.MODEL, job.parts.slice(i, i + 16).map(p => meaning.docInput(job.e, p))));
+        ix.docs[job.e.id] = { sig: job.sig, v: vecs.map(meaning.pack) }; mDirty = true;
+        if (++done % 10 === 0) { store.sideWrite(MEANING_FILE, ix); mDirty = false; }
+      }
+    } catch (err) { mNow = { error: friendly(err).message }; notifyMeaning(); }
+    finally {
+      if (mDirty) { store.sideWrite(MEANING_FILE, ix); mDirty = false; }
+      mBusy = false; if (!(mNow && mNow.error)) mNow = null; notifyMeaning();
+    }
+  }
+  h('meaning:status', async () => {
+    const s0 = await ai.status().catch(() => ({ running: false, models: [] }));
+    const entries = store.meaningEntries();
+    return Object.assign({ on: !!aiSettings().meaning, model: meaning.MODEL, size: meaning.SIZE, hasModel: mHasModel(s0), running: s0.running, now: mNow }, meaning.progress(mIndex(), entries));
+  });
+  /** Passages for a question by meaning, or [] when it's off, not ready or Ollama isn't there. */
+  async function meaningFind(q, caseName) {
+    if (!aiSettings().meaning) return [];
+    try {
+      const ix = mIndex(); if (!Object.keys(ix.docs).length) return [];
+      const k = String(caseName || '').toLowerCase(), entries = store.meaningEntries().filter(e => !k || (e.caseName || '').toLowerCase() === k);
+      const [qv] = await ai.embed(meaning.MODEL, [meaning.queryInput(q)]);
+      return meaning.search(ix, entries, qv);
+    } catch (_) { return []; }
   }
   // ---------- the Inbox: the secretary reads new letters in the background, one at a time ----------
   const PREP_V = 1;
@@ -1073,7 +1123,8 @@ function registerIpc() {
   h('inbox:reread', (id) => { store.setPrep(String(id), null); libChanged(); inboxSoon(500); return true; });
   h('inbox:run', () => { inboxSoon(200); return true; });
   setTimeout(() => inboxSoon(1000), 30000); setInterval(() => inboxSoon(1000), 10 * 60000);
-  libChanged.after = () => { if (!inboxBusy) inboxSoon(20000); };
+  libChanged.after = () => { if (!inboxBusy) inboxSoon(20000); if (!mBusy) meaningSoon(20000); };
+  setTimeout(() => meaningSoon(1000), 45000); setInterval(() => meaningSoon(1000), 15 * 60000);
   /** The payments a money question is about (by payee, category, or a month named in it), with totals worked out here. */
   function paymentsFor(q) {
     const B = budgetCalc, b = store.budget(), cat = Object.fromEntries(b.categories.map(c => [c.id, c.name]));
@@ -1116,12 +1167,13 @@ function registerIpc() {
       messages = ai.casePrompt(name, meta.aim || '', m.timeline, m.papers, kind === 'caseNext' ? 'next' : 'brief');
     } else if (kind === 'ask') {
       const r = store.askPaperwork(String(args.q || ''), String(args.caseName || ''));
-      const hits = r.results.slice(0, 8);
+      const byMeaning = await meaningFind(String(args.q || ''), String(args.caseName || ''));
+      const hits = byMeaning.length ? meaning.fuse(r.results, byMeaning, 8) : r.results.slice(0, 8);
       // your things and projects too, when the question isn't just about one case
       const th = args.caseName ? { items: [], projects: [] } : store.askThings(String(args.q || ''));
       const things = th.items.map(x => Object.assign({ kind: 'item' }, x)).concat(th.projects.map(x => Object.assign({ kind: 'project' }, x)));
       if (!hits.length && !things.length) throw new Error(args.caseName ? 'Nothing in this case matches that question. Try other words.' : 'Nothing in your papers, items or projects matches that question. Try other words (for example the name of the thing, the organisation, or "pension").');
-      sources = hits.map((h, i) => ({ n: i + 1, id: h.id, title: h.title, from: h.from, date: h.date, where: h.where, passage: h.passage }))
+      sources = hits.map((h, i) => ({ n: i + 1, id: h.id, title: h.title, from: h.from, date: h.date, where: h.where, passage: h.passage, how: h.how }))
         .concat(things.map((x, i) => ({ n: hits.length + i + 1, id: x.kind + ':' + x.id, title: x.title, from: x.kind === 'item' ? 'Item in OpenSafe' : 'Project in OpenSafe', date: '' })));
       messages = ai.askPrompt(String(args.q), hits, things);
     } else if (kind === 'money') {

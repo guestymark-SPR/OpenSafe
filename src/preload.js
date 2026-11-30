@@ -200,6 +200,8 @@ contextBridge.exposeInMainWorld('keep', {
   awardList: () => call('award:list'),
   inboxStatus: () => call('inbox:status'),
   calendarEvents: (from, to) => call('calendar:events', from, to),
+  meaningStatus: () => call('meaning:status'),
+  onMeaningStatus: (fn) => ipcRenderer.on('meaning:status', (_e, st) => fn(st)),
   calendarIcs: (kinds) => call('calendar:ics', kinds),
   apptSave: (a) => call('appt:save', a),
   apptDelete: (id) => call('appt:delete', id),
