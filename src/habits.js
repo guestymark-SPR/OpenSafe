@@ -87,7 +87,7 @@ function habitsText(h, check) {
   const L = [`From ${h.months} whole month${h.months === 1 ? '' : 's'} of bank statements (${h.from} to ${h.to}), everyday spending only (bills, transfers and savings left out).`,
     `Usual month in all: ${gbp(h.usualTotal)}.`, 'By category (usual month' + (h.categories.some(r => r.pace != null) ? '; this month so far, and on course for' : '') + '):',
     ...h.categories.map(r => `- ${r.name}: ${gbp(r.usual)}${r.soFar != null ? `; ${gbp(r.soFar)} so far${r.pace != null ? `, on course for ${gbp(r.pace)}` : ''}` : ''}`),
-    'Where the money goes (a month):', ...h.places.map(p => `- ${p.name}${p.category ? ` (${p.category})` : ''}: ${gbp(p.perMonth)}, ${p.visits} visits, ${gbp(p.average)} a time`)];
+    'Where the money goes (a month):', ...h.places.map(p => `- ${p.name}${p.category ? ` (${p.category})` : ''}: ${gbp(p.perMonth)} a month, ${p.visits} visit${p.visits === 1 ? '' : 's'} a month, ${gbp(p.average)} a time`)];
   if (h.payday) L.push(`Share of everyday spending in the 7 days after money comes in: ${h.payday.share}%.`);
   if (h.weekend != null) L.push(`Share on Saturdays and Sundays: ${h.weekend}%.`);
   if (h.eatingOut) L.push(`Eating out: ${h.eatingOut.times} times a month, ${gbp(h.eatingOut.perMonth)}.`);

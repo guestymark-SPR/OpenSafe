@@ -216,7 +216,7 @@ function parse(pages, bankId) {
 }
 
 /** The words on each page of a PDF, with positions as fractions of the page. Scanned pages are read with text recognition. */
-async function pdfWords(buf, { password, maxPages = 40 } = {}) {
+async function pdfWords(buf, { password, maxPages = 40, noOcr = false } = {}) {
   const doctext = require('./doctext');
   const lib = await doctext.pdfjs();
   const opts = doctext.pdfOptions(buf); if (password) opts.password = password;
@@ -242,6 +242,7 @@ async function pdfWords(buf, { password, maxPages = 40 } = {}) {
           pos += part.length;
         }
       }
+      if (words.length < 15 && noOcr) { pages.push({ words: [], scanned: true }); page.cleanup(); continue; } // just checking what it is: don't read scans
       if (words.length < 15) { // a scanned page: draw it and read it
         const ocr = require('./ocr');
         const png = await renderPng(page, doctext);

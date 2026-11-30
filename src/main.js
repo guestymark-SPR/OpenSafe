@@ -456,8 +456,14 @@ async function init() {
     canTake: () => !!store.data,
     onFile: async (name, buf, kind) => {
       if (store.findLibraryFiles([buf])[0]) return 'duplicate'; // already kept: just move it aside
-      const r = await addLibraryBuffers(kind, [{ name, buf }], '', { folder: kind === 'data' ? 'Watched folder' : '' });
+      const bank = await statementBank(name, buf); // a bank statement? It's kept in Documents too, and offered for Money
+      const r = await addLibraryBuffers(bank ? 'document' : kind, [{ name, buf }], '', bank ? { docType: 'Bank statement', title: 'Bank statement: ' + name.replace(/\.[^.]+$/, '') } : { folder: kind === 'data' ? 'Watched folder' : '' });
       if (!r.added) throw new Error(r.errors.join('; ') || 'not added');
+      if (bank && r.ids[0]) {
+        const b = store.budget(); b.pendingStatements = (b.pendingStatements || []).concat([{ entryId: r.ids[0], name, bank: bank === 'other' ? '' : bank, at: new Date().toISOString() }]).slice(-50); store.save();
+        if (win && !win.isDestroyed()) win.webContents.send('toast', `Bank statement found in your watched folder: ${name}. Money → Import a statement to add it.`);
+        notifyChanged();
+      }
       return 'added';
     },
     onChange: (taken) => { const n = taken.filter(t => t.how === 'added').length; if (n && win && !win.isDestroyed()) win.webContents.send('toast', `Added ${n} file${n === 1 ? '' : 's'} from the watched folder`); notifyChanged(); }
@@ -612,6 +618,17 @@ async function addLibraryPaths(kind, paths, entryId, fields, opts) {
   const res = await addLibraryBuffers(kind, files, entryId, fields, opts);
   res.errors.unshift(...errors);
   return res;
+}
+/** Is this file a bank statement? Returns the bank's id ('other' if it reads but the bank isn't known), or ''. */
+async function statementBank(name, buf) {
+  try {
+    if (/\.csv$/i.test(name) && buf.length < 20 * 1024 * 1024) {
+      for (const bk of bankcsv.BANKS) { if (bk.id === 'other') continue; const r = bankcsv.read(buf, bk.id); if (r && r.ok && (r.transactions || []).length) return bk.id; }
+      const r = bankcsv.read(buf, 'other'); if (r && r.ok && (r.transactions || []).length >= 3) return 'other';
+    }
+    if (/\.pdf$/i.test(name) && buf.length < 40 * 1024 * 1024) { const r = await bankpdf.read(buf, '', { maxPages: 6, noOcr: true }); if (r && r.ok && (r.transactions || []).length >= 3) return 'other'; }
+  } catch (_) { /* not a statement we can read */ }
+  return '';
 }
 async function addLibraryBuffers(kind, files, entryId, fields, { askDuplicates = false, each = false } = {}) {
   const res = { added: 0, ids: [], errors: [], skipped: [] };
@@ -1007,6 +1024,27 @@ function registerIpc() {
     for (const e of byDate) { const t = letterText(e); if (!t.trim()) continue; const share = Math.max(1500, Math.min(8000, budget)); if (budget < 1500) break; n++; papers.push(ai.paper(n, e, t, share)); used.push({ n, id: e.id, title: e.title, from: e.from || '', date: e.docDate || e.textDate || '' }); budget -= Math.min(share, t.length); }
     return { timeline, papers: papers.join('\n'), used, list };
   }
+  /** The payments a money question is about (by payee, category, or a month named in it), with totals worked out here. */
+  function paymentsFor(q) {
+    const B = budgetCalc, b = store.budget(), cat = Object.fromEntries(b.categories.map(c => [c.id, c.name]));
+    const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+    const low = q.toLowerCase(), mi = MONTHS.findIndex(m => new RegExp('\\b' + m.slice(0, 3) + '(' + m.slice(3) + ')?\\b').test(low));
+    const yr = (low.match(/\b(20\d\d)\b/) || [])[1];
+    const stop = new Set(['how', 'much', 'many', 'did', 'spend', 'spent', 'what', 'when', 'the', 'and', 'for', 'was', 'were', 'have', 'has', 'with', 'from', 'this', 'that', 'last', 'month', 'months', 'year', 'week', 'paid', 'pay', 'payments', 'payment', 'money', 'total', 'often', 'does', 'cost', 'costs', 'about', 'there', 'any', 'all', 'since', 'than', 'more', 'less', 'go', 'goes', 'went', 'up', 'down', 'at', 'on', 'in', 'to', 'my', 'i', 'me', 'is', 'it', 'of', 'a', ...MONTHS, ...MONTHS.map(m => m.slice(0, 3))]);
+    const words = (low.match(/[a-z0-9&]+/g) || []).filter(w => w.length > 2 && !stop.has(w) && !/^20\d\d$/.test(w));
+    let list = b.transactions.filter(t => words.length ? words.some(w => (t.description + ' ' + (cat[t.categoryId] || '')).toLowerCase().includes(w)) : true);
+    if (mi >= 0) list = list.filter(t => Number(t.date.slice(5, 7)) === mi + 1 && (!yr || t.date.startsWith(yr)));
+    else if (yr) list = list.filter(t => t.date.startsWith(yr));
+    if (!words.length && mi < 0 && !yr) return '';
+    list.sort((a, b2) => a.date.localeCompare(b2.date));
+    if (!list.length) return 'No payments match the words in the question.';
+    const gbp = (p) => (p < 0 ? '-' : '') + '£' + (Math.abs(p) / 100).toFixed(2);
+    const out = -list.filter(t => t.amount < 0).reduce((a, t) => a + t.amount, 0), inn = list.filter(t => t.amount > 0).reduce((a, t) => a + t.amount, 0);
+    const byMonth = {}; for (const t of list) { const k = t.date.slice(0, 7); byMonth[k] = (byMonth[k] || 0) + t.amount; }
+    return [`${list.length} matching payment${list.length === 1 ? '' : 's'} (${list[0].date} to ${list[list.length - 1].date}): money out ${gbp(out)}, money in ${gbp(inn)}.`,
+      'By month (in minus out): ' + Object.entries(byMonth).map(([k, v]) => `${k} ${gbp(v)}`).join('; '),
+      'The payments (oldest first' + (list.length > 80 ? ', the latest 80' : '') + '):', ...list.slice(-80).map(t => `- ${t.date} ${t.description}${cat[t.categoryId] ? ` [${cat[t.categoryId]}]` : ''} ${gbp(t.amount)}`)].join('\n');
+  }
   /** Work out what to ask for a request, ask the model on this PC, and return the answer with the papers it read. */
   async function aiAnswer(kind, args, signal, onToken) {
     const st = aiSettings(); args = args || {};
@@ -1039,7 +1077,8 @@ function registerIpc() {
     } else if (kind === 'money') {
       const bn = budgetNow(); const text = require('./habits').habitsText(bn && bn.habits, bn && bn.check);
       if (!text) throw new Error('Import at least one whole month of bank statements first (Money → Import statement).');
-      messages = ai.moneyPrompt(text, String(args.q || '').slice(0, 300));
+      const q = String(args.q || '').slice(0, 300);
+      messages = ai.moneyPrompt(text, q, q ? paymentsFor(q) : '');
     } else if (ai.PLAN_KINDS.includes(kind)) {
       const t = args.target || {}, target = t.project ? { project: String(t.project) } : { caseName: String(t.caseName || '') };
       const b = store.planBrief(target);
@@ -1410,6 +1449,21 @@ function registerIpc() {
     const f = bankFiles.get(token); f.buf = parts[0].buf; f.name = parts[0].name;
     return singleResult(token);
   });
+  // statements found in the watched folder: read them like chosen files
+  h('budget:pending', () => (store.budget().pendingStatements || []).filter(p => store._allLibrary().some(e => e.id === p.entryId)));
+  h('budget:readPending', async (bankId) => {
+    const b = store.budget(), list = (b.pendingStatements || []).filter(p => store._allLibrary().some(e => e.id === p.entryId));
+    if (!list.length) throw new Error('There are no statements waiting from the watched folder.');
+    const parts = [];
+    for (const p of list) { const e = store._allLibrary().find(x => x.id === p.entryId), fl = e && e.files[0]; if (!fl) continue; parts.push({ name: p.name, isPdf: /\.pdf$/i.test(p.name), buf: store.readLibraryFile(e.id, fl.id).buffer }); }
+    const token = crypto.randomBytes(8).toString('hex');
+    bankFiles.clear(); bankFiles.set(token, { bank: String(bankId), parts, multi: parts.length > 1, pending: list.map(p => p.entryId) });
+    for (const pt of parts) if (pt.buf) await readPart(pt, String(bankId));
+    if (parts.length > 1) return multiResult(token);
+    const f = bankFiles.get(token); f.buf = parts[0].buf; f.name = parts[0].name;
+    return singleResult(token);
+  });
+  h('budget:pendingDismiss', () => { store.budget().pendingStatements = []; store.save(); notifyChanged(); return true; });
   // the password is used for these files only and never saved
   h('budget:pdfPassword', async (token, password) => {
     const f = bankFiles.get(token); if (!f) throw new Error('Choose the file again.');
@@ -1441,6 +1495,7 @@ function registerIpc() {
       res = store.importTransactions(r.transactions, { bank: f.bank, account: acct, loose: !!r.fromPdf, file: pt.name });
       res.importIds = [res.importId];
     }
+    if (f.pending) { const b = store.budget(); b.pendingStatements = (b.pendingStatements || []).filter(p => !f.pending.includes(p.entryId)); store.save(); }
     bankFiles.delete(token);
     notifyChanged();
     const ids = new Set(res.importIds), now = budgetNow(), added = new Set(store.budget().transactions.filter(t => ids.has(t.importId)).map(t => t.id));
@@ -1451,6 +1506,44 @@ function registerIpc() {
   h('budget:txCategory', (ids, cat, rule) => { const r = store.setTransactionCategory(ids, cat, rule); notifyChanged(); return r; });
   h('budget:txEdit', (id, patch) => { const r = store.editTransaction(String(id), patch); notifyChanged(); return r; });
   h('budget:tidyNames', (change) => { const r = store.tidyRegularNames(!!change); if (change) notifyChanged(); return r; });
+  // transactions out, as CSV or Excel: the list as filtered on the page
+  h('budget:export', async (ids, format) => {
+    const b = store.budget(), want = new Set((Array.isArray(ids) ? ids : []).map(String));
+    const list = b.transactions.filter(t => want.has(t.id)).sort((x, y) => x.date.localeCompare(y.date));
+    if (!list.length) throw new Error('There are no transactions in the list to export.');
+    const cat = Object.fromEntries(b.categories.map(c => [c.id, c.name])), bill = Object.fromEntries(b.regular.map(r => [r.id, r.name])), proj = Object.fromEntries((store.data.projects || []).map(p => [p.id, p.name]));
+    const rows = [['Date', 'Account', 'Description', 'Category', 'Amount', 'Money in', 'Money out', 'Regular payment', 'Case', 'Project', 'Note']]
+      .concat(list.map(t => [t.date, t.account || '', t.description, (t.splits || []).length ? t.splits.map(x => (cat[x.categoryId] || 'No category') + ' ' + (Math.abs(x.amount) / 100).toFixed(2)).join('; ') : (cat[t.categoryId] || ''),
+        { money: t.amount }, t.amount > 0 ? { money: t.amount } : '', t.amount < 0 ? { money: -t.amount } : '', bill[t.billId] || '', t.caseName || '', proj[t.projectId] || '', t.note || '']));
+    const xlsx = format === 'xlsx', stamp = new Date().toISOString().slice(0, 10);
+    const r = await dialog.showSaveDialog(win, { title: 'Export transactions', defaultPath: path.join(app.getPath('documents'), `OpenSafe transactions ${stamp}.${xlsx ? 'xlsx' : 'csv'}`), filters: [xlsx ? { name: 'Excel workbook', extensions: ['xlsx'] } : { name: 'CSV', extensions: ['csv'] }] });
+    if (r.canceled || !r.filePath) return null;
+    const S = require('./sheetfile');
+    fs.writeFileSync(r.filePath, xlsx ? await S.toXlsx(rows, 'Transactions') : S.toCsv(rows), xlsx ? undefined : 'utf8');
+    shell.showItemInFolder(r.filePath);
+    return { path: r.filePath, count: list.length };
+  });
+  // an income and expenditure statement, as a PDF (and a copy in Documents if wanted, in a case)
+  h('budget:iePreview', (months) => { const f = require('./iestatement').figures(store.budget(), budgetNow().today, Math.max(1, Math.min(12, Number(months) || 3))); return f; });
+  h('budget:iePdf', async (opts) => {
+    opts = opts || {};
+    const I = require('./iestatement'), today = budgetNow().today;
+    const f = I.figures(store.budget(), today, Math.max(1, Math.min(12, Number(opts.months) || 3)));
+    if (!f || !f.months) throw new Error('Import at least one whole month of bank statements first.');
+    const me = store.data.settings.letterFrom || {};
+    const html = I.html(f, { name: me.name || '', address: me.address || '', today, withDebts: opts.debts !== false, withBills: opts.bills !== false, purpose: String(opts.purpose || '').slice(0, 120) });
+    const pdf = Buffer.from(await renderHtmlToPdf(html));
+    const title = `Income and expenditure ${today}`;
+    if (opts.keep) {
+      const r0 = await addLibraryBuffers('document', [{ name: title + '.pdf', buf: pdf }], '', { title: 'Income and expenditure statement', docType: 'Bank statement', docDate: today, caseName: String(opts.caseName || '').slice(0, 120), sent: true, from: String(opts.purpose || '').slice(0, 200) });
+      if (!r0.added) throw new Error(r0.errors.join('; ') || 'Not kept');
+      libChanged();
+    }
+    const r = await dialog.showSaveDialog(win, { title: 'Save the income and expenditure statement', defaultPath: path.join(app.getPath('documents'), title + '.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    if (r.canceled || !r.filePath) return { kept: !!opts.keep };
+    fs.writeFileSync(r.filePath, pdf); shell.openPath(r.filePath);
+    return { path: r.filePath, kept: !!opts.keep };
+  });
   h('budget:tipHide', (key) => { const b = store.budget(); b.tipsHidden = b.tipsHidden || {}; const d = new Date(); d.setDate(d.getDate() + 90); b.tipsHidden[String(key).slice(0, 80)] = d.toISOString().slice(0, 10); store.save(); notifyChanged(); return true; });
   h('budget:txProject', (ids, id) => { const r = store.setTransactionProject(Array.isArray(ids) ? ids.map(String) : [], String(id || '')); notifyChanged(); return r; });
   h('budget:txCase', (ids, name) => { const r = store.setTransactionCase(ids, name); notifyChanged(); return r; });

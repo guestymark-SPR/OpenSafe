@@ -127,7 +127,7 @@ function planPrompt(kind, brief, args, extra) {
 }
 
 /** Ideas for saving, from the habits OpenSafe worked out from the statements. */
-function moneyPrompt(summary, question) {
+function moneyPrompt(summary, question, payments) {
   return [{ role: 'system', content: `You are a careful, practical helper looking at ${WHO}'s own spending, worked out from their bank statements.
 Rules:
 - Use UK English and plain, short sentences. Money as £1,234.
@@ -135,6 +135,6 @@ Rules:
 - Be specific: each idea should name the category or place and the sum it could save, worked out from the figures given (say how).
 - Be kind and realistic, not preachy. Essentials (food, energy, rent) can be trimmed, not cut.
 - You are not a financial adviser. For free, impartial money guidance, mention MoneyHelper (backed by the government); for debt worries, Citizens Advice or StepChange.` },
-    { role: 'user', content: `Today is ${today()}.\n\n${cut(summary, 9000)}\n\n${question ? `Question: ${question}\n\nAnswer it from the figures above, then add up to three ideas for saving.` : `Give ${WHO}:\n1. Three to five ideas for saving more, biggest saving first, each with the sum a year and how it was worked out.\n2. One habit that's already going well, if the figures show one.\n3. A realistic amount to move to savings each month, from what's left over, and when (for example on payday).`}` }];
+    { role: 'user', content: `Today is ${today()}.\n\n${cut(summary, 9000)}${payments ? `\n\nPayments that match the question (from the statements; the totals were worked out by OpenSafe, so use them rather than adding up yourself):\n${cut(payments, 9000)}` : ''}\n\n${question ? `Question: ${question}\n\nAnswer it from the figures and payments above, quoting dates and amounts. If they don't answer it, say so. Then add up to two ideas for saving, if they fit.` : `Give ${WHO}:\n1. Three to five ideas for saving more, biggest saving first, each with the sum a year and how it was worked out.\n2. One habit that's already going well, if the figures show one.\n3. A realistic amount to move to savings each month, from what's left over, and when (for example on payday).`}` }];
 }
 module.exports = { moneyPrompt, planPrompt, PLAN_KINDS: Object.keys(PLAN_ASK), setName, BASE, MODELS, isCloud, status, pull, chat, explainPrompt, replyPrompt, casePrompt, askPrompt, cut, paper };

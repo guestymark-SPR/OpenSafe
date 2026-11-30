@@ -1771,7 +1771,7 @@
     const monthNav = (t === 'tx' && !['week'].includes(state.bchip)) || t === 'reports' ? `<span class="seg"><button data-action="bMonth" data-n="-1" title="Previous month">‹</button><button disabled style="min-width:150px;color:var(--ink)">${esc(monthName(state.bm))}</button><button data-action="bMonth" data-n="1" title="Next month">›</button></span>` : '';
     return `<div class="head"><h1>${esc(tabName)}</h1><span class="sub">${b.transactions.length ? `${b.transactions.length.toLocaleString('en-GB')} transactions` : 'Import a statement from your bank to start'}</span><div class="spacer"></div>
       ${monthNav}
-      ${dd('More', [{ label: 'Categories and monthly limits…', action: 'bCats', icon: 'tag' }, { label: 'Your category rules…', action: 'bRules', icon: 'check' }, { label: 'Imports (take one back)…', action: 'bImports', icon: 'download' }, { label: 'Budget settings: month, warning, accounts…', action: 'bSettings', icon: 'gear' }])}
+      ${dd('More', [...(t === 'tx' ? [{ label: 'Export this list as Excel…', action: 'bExport', data: { f: 'xlsx' }, icon: 'download' }, { label: 'Export this list as CSV…', action: 'bExport', data: { f: 'csv' }, icon: 'download' }, '-'] : []), { label: 'Income and expenditure statement…', action: 'bIe', icon: 'printer' }, '-', { label: 'Categories and monthly limits…', action: 'bCats', icon: 'tag' }, { label: 'Your category rules…', action: 'bRules', icon: 'check' }, { label: 'Imports (take one back)…', action: 'bImports', icon: 'download' }, { label: 'Budget settings: month, warning, accounts…', action: 'bSettings', icon: 'gear' }])}
       <button class="btn primary" data-action="bImport">${icon('upload')}Import a statement…</button></div>
       ${state.bAsk ? `<div class="note" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1">Put every payment containing <b>"${esc(state.bAsk.text)}"</b> in <b>${esc((bcat(state.bAsk.cat) || {}).name || '')}</b>, now and in future imports?</span>
         <button class="btn small primary" data-action="bAskYes">Yes, always</button><button class="btn small" data-action="bAskNo">Just this one</button></div>` : ''}
@@ -1829,6 +1829,7 @@
         <div class="card tile"><div class="lbl">Bills paid</div><div class="num">${gbp(billsPaid)}</div><div class="faint small">Matched to your bills</div></div>
         <div class="card tile"><div class="lbl">Everyday spending</div><div class="num">${gbp(everyday)}</div><div class="faint small">Shopping, food, fuel and the rest</div></div>
         <div class="card tile"><div class="lbl">${saved ? 'Saved' : 'Left over'}</div><div class="num">${gbp(saved || Math.max(0, moneyIn - billsPaid - everyday))}</div><div class="faint small">${saved ? 'To savings and goals' : fallback ? 'In that month' : 'So far this month'}</div></div></div>
+      ${(b.pendingStatements || []).length ? `<div class="note today-todo"><span>${icon('upload')} <b>${b.pendingStatements.length}</b> bank statement${b.pendingStatements.length === 1 ? '' : 's'} found in your watched folder (${esc(b.pendingStatements.map(p => p.name).slice(0, 3).join(', '))}${b.pendingStatements.length > 3 ? '…' : ''}). <a href="#" data-action="bImport">Import ${b.pendingStatements.length === 1 ? 'it' : 'them'}</a> · <a href="#" data-action="bPendingNo">Not now</a></span></div>` : ''}
       ${unc || (C.found || []).length ? `<div class="note today-todo">${unc ? `<span>${icon('tag')} <b>${unc}</b> payment${unc === 1 ? '' : 's'} ${fallback ? 'in ' + esc(monthName(key)) : 'this month'} ${unc === 1 ? 'has' : 'have'} no category. <a href="#" data-action="bChip" data-v="none">Sort them out</a></span>` : ''}${(C.found || []).length ? `<span>${icon('search')} <b>${C.found.length}</b> regular payment${C.found.length === 1 ? '' : 's'} found in your statements. <a href="#" data-action="bTab" data-t="regular">Check and add them</a></span>` : ''}</div>` : ''}
       <div class="today-grid">${catHtml}
         <div class="card"><h2>${icon('sheet')}Latest payments</h2><div class="rows">${latest.map(t => `<div class="rowi"><span class="meta nowrap today-d">${ukDate(t.date)}</span><span style="flex:1;min-width:0"><span class="clip">${esc(t.description.split(' — ')[0])}</span><span class="meta faint">${esc(t.categoryId ? ((bcat(t.categoryId) || {}).name || '') : 'No category')}</span></span><b class="${t.amount > 0 ? 'good' : ''}">${gbp(t.amount, true)}</b></div>`).join('')}</div>
@@ -2212,6 +2213,30 @@
     const l = bCalc().tidy || []; if (!l.length) return '';
     return `<div class="note" style="margin-bottom:12px">${icon('edit')} ${l.length} name${l.length === 1 ? '' : 's'} could be tidier: ${l.slice(0, 6).map(x => `<span class="nowrap">"${esc(x.from)}" → <b>${esc(x.to)}</b></span>`).join(', ')}${l.length > 6 ? '…' : ''}. <button class="btn small" data-action="bTidyNames">Tidy them</button> <span class="faint small">(they're still matched to your payments in the same way)</span></div>`;
   }
+  /** An income and expenditure statement: choose the months and what goes in, see the totals, then save it as a PDF. */
+  async function ieForm() {
+    const cases = (state.snap.data.libCases || []).map(c => c.name);
+    openModal(`<form class="dialog" id="ieForm"><div class="dh"><h2>${icon('printer')}Income and expenditure statement</h2></div><div class="db">
+      <p class="s3 muted" style="margin:0">Your monthly income and spending, averaged over whole months of your imported statements and grouped by category, with your regular bills and debts, and a line to sign. For CMS, a benefit claim, a debt adviser or a landlord. It's OpenSafe's own layout, not an official form.</p>
+      <label class="f">Months to average<select name="months"><option value="3">The last 3</option><option value="6">The last 6</option><option value="12">The last 12</option></select></label>
+      <label class="f s2">Who it's for (optional)<input name="purpose" maxlength="120" placeholder="e.g. the Child Maintenance Service"></label>
+      <label class="switch"><input type="checkbox" name="bills" checked> Regular bills</label><label class="switch"><input type="checkbox" name="debts" checked> Debts</label>
+      <label class="switch s3"><input type="checkbox" name="keep"> Keep a copy in Documents${cases.length ? `, in the case <select name="caseName" style="width:auto"><option value="">(no case)</option>${cases.map(c => opt(c, c, '')).join('')}</select>` : ''}</label>
+      <div class="s3" id="ieOut"></div><div class="err s3" id="ieErr"></div></div>
+      <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">${icon('printer')}Save as PDF…</button></div></form>`);
+    const f = $('#ieForm');
+    const show = async () => {
+      const r = await keep.budgetIePreview(f.elements.months.value).catch(() => null);
+      $('#ieOut').innerHTML = !r || !r.months ? '<div class="note">Import at least one whole month of bank statements first.</div>'
+        : `<div class="card" style="margin:0"><b>${r.months} whole month${r.months === 1 ? '' : 's'}</b> (${esc(monthName(r.from))}${r.months > 1 ? ' to ' + esc(monthName(r.to)) : ''}): income ${gbp(r.totalIn)} a month, spending ${gbp(r.totalOut)}${r.saved ? `, savings ${gbp(r.saved)}` : ''}, <b>${r.left < 0 ? 'short by ' + gbp(-r.left) : gbp(r.left) + ' left over'}</b>.${r.unsorted ? ` <span class="faint">${gbp(r.unsorted)} a month isn't in a category: <a href="#" data-action="bChip" data-v="none">sort it first</a> for a clearer statement.</span>` : ''}${r.months < Number(f.elements.months.value) ? ` <span class="faint">Only ${r.months} whole month${r.months === 1 ? ' is' : 's are'} covered by your statements.</span>` : ''}</div>`;
+    };
+    f.elements.months.onchange = show; show();
+    f.onsubmit = async (ev) => {
+      ev.preventDefault(); const el = f.elements;
+      try { const r = await keep.budgetIePdf({ months: el.months.value, purpose: el.purpose.value, bills: el.bills.checked, debts: el.debts.checked, keep: el.keep.checked, caseName: el.caseName ? el.caseName.value : '' }); closeModal(); if (r && r.kept) { toast('✓ Saved, and a copy kept in Documents'); await refresh(); } else if (r && r.path) toast('✓ Saved'); }
+      catch (e) { $('#ieErr').textContent = e.message; }
+    };
+  }
   /** Fix a transaction that was read wrongly: date, amount, description, note; or delete it. */
   function txEditForm(t) {
     if (!t) return;
@@ -2333,6 +2358,8 @@
       <div class="s3" id="bkOut"></div><div class="err s3" id="bkErr"></div></div>
       <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button type="button" class="btn" id="bkPick">${icon('file')}Choose files…</button><button type="button" class="btn" id="bkFolder">${icon('folder')}Choose a folder…</button><button class="btn primary" type="submit" id="bkGo" disabled>Import</button></div></form>`);
     const f = $('#bkForm'); let cur = null;
+    const pend = bdata().pendingStatements || [];
+    if (pend.length) { $('#bkOut').innerHTML = `<div class="note" style="margin-bottom:8px">${icon('upload')} ${pend.length} statement${pend.length === 1 ? '' : 's'} from your watched folder: ${esc(pend.map(p => p.name).join(', '))}. <button type="button" class="btn small primary" id="bkPend">Use ${pend.length === 1 ? 'it' : 'them'}</button></div>`; if (pend[0].bank && !$('#bkBank').value) { $('#bkBank').value = pend[0].bank; } }
     const how = () => { const x = banks.find(y => y.id === $('#bkBank').value); $('#bkHow').textContent = x ? x.how : ''; if (x && !f.elements.account.value) f.elements.account.placeholder = x.name + ' (optional, to tell accounts apart)'; };
     $('#bkBank').onchange = () => { how(); cur = null; $('#bkOut').innerHTML = ''; $('#bkGo').disabled = true; };
     how();
@@ -2385,8 +2412,9 @@
       const bank = $('#bkBank').value; if (!bank) { $('#bkErr').textContent = 'Choose your bank first.'; return; }
       state.bBank = bank;
       $('#bkOut').innerHTML = '<div class="muted">Reading…</div>';
-      try { const r = await keep.budgetRead(bank, mode); if (r) show(r); else $('#bkOut').innerHTML = ''; } catch (ex) { $('#bkOut').innerHTML = ''; $('#bkErr').textContent = ex.message; }
+      try { const r = mode === 'pending' ? await keep.budgetReadPending(bank) : await keep.budgetRead(bank, mode); if (r) show(r); else $('#bkOut').innerHTML = ''; } catch (ex) { $('#bkOut').innerHTML = ''; $('#bkErr').textContent = ex.message; }
     };
+    if ($('#bkPend')) $('#bkPend').onclick = () => pick('pending');
     $('#bkPick').onclick = () => pick('files');
     $('#bkFolder').onclick = () => pick('folder');
     f.onsubmit = async (ev) => {
@@ -3206,6 +3234,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.51.0', 'Statements out, statements in', ['<b>Income and expenditure statement</b> (Money → More): your monthly income and spending averaged over 3, 6 or 12 whole months, grouped like such statements usually are, with your regular bills, debts and a line to sign, as a PDF, and a copy in Documents (in a case) if you want. For CMS, benefits, a debt adviser or a landlord.', '<b>Export</b> the Transactions list as it\'s filtered, to Excel or CSV (Transactions → More).', '<b>Search everything</b> finds payments too, by name, category, account or amount (type 45.99).', 'Bank statements saved into your <b>watched folder</b> are recognised, kept in Documents, and offered on Money → Today to import.', '<b>Ask the secretary about my spending</b> now reads the payments your question is about, with the totals worked out for it, so it can answer "how much did I spend at Tesco in October?"']],
     ['2.50.0', 'Fix transactions, tidy names, statement reminders, and Money on your phone', ['<b>Change a transaction</b>: click its description in Transactions to fix the date, amount, description or note, ignore a balance that was read wrongly, or delete it (Ctrl+Z undoes it).', 'When you import, dates that don\'t fit the rest of the statement (years away, or in the future) are listed with a <b>Fix</b> button.', '<b>Tidy names</b>: bills and income named like "Bank credit JS••••3744A DWP PIP ••••1356" become "DWP PIP"; Bills &amp; income offers to tidy ones you\'ve already added.', '<b>Import a statement</b> reminders, once an account\'s latest statement is a month old (switch it off per account in Budget settings).', 'OpenSafe Capture shows <b>Money</b> on Home: safe to spend a day, bills due in the next two weeks, spending against your limits and tips, from your latest inventory file.']],
     ['2.49.1', 'Fix: safe to spend and the run-short warning', ['An account whose latest balance was years old (for example a row with a date read wrongly) made <b>Today</b> and the run-short warning count years of everyday spending, giving a huge shortfall. Such an account is now left out, and named, with a link to its payments so you can check them. An account whose statements stop 6 weeks or more before your others is left out too.', 'If your latest statement is more than 6 weeks old, Today asks for a newer one instead of guessing.', 'When your statements don\'t reach this month yet, Today shows the latest month they cover.']],
     ['2.49.0', 'Money, made simpler', ['Money now has six pages in the order you need them: <b>Today</b>, <b>Transactions</b>, <b>Bills &amp; income</b>, <b>Budgets &amp; goals</b>, <b>Save more</b> and <b>Reports</b>.', '<b>Today</b> shows what you can <b>safely spend each day until payday</b>, what\'s due this week, money in, bills paid and everyday spending this month, spending by category against your usual, the latest payments, and what needs sorting.', '<b>Transactions</b> has quick filters: needs a category, last 7 days, bills, money in. <b>Bills &amp; income</b> now includes the next 6 weeks and your expected balance.', '<b>Budgets &amp; goals</b>: type a monthly limit next to each category and what you usually spend, or set them all from your usual in one go. Savings goals are on the same page.', 'Bills found in your statements get a category from their name (rent, council tax, a gym, energy, a known shop), which you can change before adding them.']],
@@ -3350,7 +3379,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const items = r.items.map(x => Object.assign({ a: asset(x.id) }, x)).filter(x => x.a);
     const libs = r.library.map(x => Object.assign({ e: libEntry(x.id) }, x)).filter(x => x.e);
     const docs = libs.filter(x => x.e.kind === 'document'), data = libs.filter(x => x.e.kind === 'data');
-    const total = items.length + libs.length;
+    const pays = (r.transactions || []);
+    const total = items.length + libs.length + pays.length;
     const mark = (t) => { let h = esc(t); for (const w of q.toLowerCase().split(/\s+/).filter(x => x.length > 1)) h = h.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`); return h; };
     const section = (title, ico, list, row, more) => list.length ? `<div class="card srch"><h2>${icon(ico)}${title} <span class="faint">(${list.length})</span><span class="spacer"></span>${more}</h2><div class="rows">${list.slice(0, 8).map(row).join('')}</div>${list.length > 8 ? `<p class="meta" style="margin:8px 0 0">${list.length - 8} more…</p>` : ''}</div>` : '';
     return `<div class="head"><h1>Search</h1><span class="sub">${total ? `${total} result${total === 1 ? '' : 's'} for "${esc(q)}"` : `Nothing found for "${esc(q)}"`}</span></div>
@@ -3358,6 +3388,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       <div class="srchgrid">
       ${section('Items', 'box', items, x => `<div class="rowi" data-open="${x.a.id}">${thumb(x.a)}<span style="flex:1;min-width:0"><b>${mark(x.a.name)}</b><div class="meta">${esc([x.a.category, x.a.location].filter(Boolean).join(' · '))}</div>${x.snippet ? `<div class="meta snippet">In ${esc(x.inDoc)}: …${mark(x.snippet)}…</div>` : ''}</span>${icon('chevron')}</div>`, `<button class="btn small" data-action="srchItems">Show in Items</button>`)}
       ${section('Documents', 'letter', docs, x => `<div class="rowi" data-action="libOpen" data-lib="${esc(x.e.id)}">${libThumb(x.e)}<span style="flex:1;min-width:0"><b>${mark(x.e.title)}</b><div class="meta">${esc([x.e.docType, x.e.from, x.e.docDate && ukDate(x.e.docDate)].filter(Boolean).join(' · '))}</div>${x.snippet ? `<div class="meta snippet">…${mark(x.snippet)}…</div>` : ''}</span>${icon('chevron')}</div>`, `<button class="btn small" data-action="srchLib" data-page="docs">Show in Documents</button>`)}
+      ${section('Payments', 'pound', pays, x => `<div class="rowi" data-action="bTxEdit" data-id="${esc(x.id)}"><span class="meta nowrap" style="min-width:90px">${ukDate(x.date)}</span><span style="flex:1;min-width:0"><b>${mark(x.description)}</b><div class="meta">${esc([x.category, x.account].filter(Boolean).join(' · '))}</div></span><b class="${x.amount > 0 ? 'good' : ''}">${gbp(x.amount, true)}</b></div>`, `<a href="#" class="small" data-action="bSearchTx">See them in Transactions</a>`)}
       ${section('Data', 'folder', data, x => `<div class="rowi" data-action="libOpen" data-lib="${esc(x.e.id)}">${libThumb(x.e)}<span style="flex:1;min-width:0"><b>${mark(x.e.title)}</b><div class="meta">${esc([x.e.folder, x.e.from].filter(Boolean).join(' · '))}</div>${x.snippet ? `<div class="meta snippet">…${mark(x.snippet)}…</div>` : ''}</span>${icon('chevron')}</div>`, `<button class="btn small" data-action="srchLib" data-page="files">Show in Data</button>`)}
       </div>`;
   }
@@ -5485,6 +5516,10 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'bTxEdit': e.preventDefault(); txEditForm(bdata().transactions.find(x => x.id === act.dataset.id)); break;
         case 'bTxDelOne': if (confirm('Delete this transaction? (Ctrl+Z undoes it for a minute.)')) { closeModal(); await run(() => keep.budgetTxDelete([act.dataset.id]), 'Deleted'); await refresh(); } break;
         case 'bTidyNames': { const l = await run(() => keep.budgetTidyNames(true)); if (l) { toast(`✓ ${l.length} name${l.length === 1 ? '' : 's'} tidied`); await refresh(); } break; }
+        case 'bExport': { const ids = budgetTxList().map(t => t.id); if (!ids.length) { toast('There are no transactions in the list.'); break; } const r = await run(() => keep.budgetExport(ids, act.dataset.f)); if (r) toast(`✓ ${r.count} transaction${r.count === 1 ? '' : 's'} exported`); break; }
+        case 'bIe': ieForm(); break;
+        case 'bPendingNo': e.preventDefault(); await run(() => keep.budgetPendingDismiss()); await refresh(); toast('They\'re still in Documents if you want them later.'); break;
+        case 'bSearchTx': e.preventDefault(); state.bq = state.gq || ''; state.bAll = true; state.bchip = ''; state.bc = ''; state.bacct = ''; openPage('budget:tx'); break;
         case 'bChip': state.bchip = act.dataset.v || ''; if (state.bchip === 'none') state.bc = ''; state.bPick = new Set(); openPage('budget:tx'); break;
         case 'bLimitsFromUsual': { const H = bCalc().habits, u = Object.fromEntries(((H && H.categories) || []).map(r => [r.id, r.usual])); const cats = bdata().categories.map(c => Object.assign({}, c, c.kind === 'spend' && !c.limit && (u[c.id] || 0) >= 2000 ? { limit: Math.ceil(u[c.id] / 500) * 500 } : {})); await run(() => keep.budgetCategories(cats), '✓ Limits set: change any of them here'); await refresh(); break; }
         case 'bTipHide': await run(() => keep.budgetTipHide(act.dataset.key), 'Hidden for three months'); await refresh(); break;

@@ -1481,7 +1481,7 @@ class Store {
   /** One search across items (details and the words in their documents), Documents and Data. */
   searchAll(q) {
     const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 10);
-    if (!words.length) return { items: [], library: [] };
+    if (!words.length) return { items: [], library: [], transactions: [] };
     const snip = (body, w) => { const low = body.toLowerCase(), i = low.indexOf(w); return i < 0 ? '' : body.slice(Math.max(0, i - 60), i + w.length + 80).replace(/\s+/g, ' ').trim(); };
     const items = [];
     for (const a of this.allAssets()) {
@@ -1497,7 +1497,16 @@ class Store {
       items.push({ id: a.id, snippet, inDoc });
     }
     const library = [...this.librarySearch('document', q), ...this.librarySearch('data', q)];
-    return { items, library };
+    // payments: every word in the description, note, category, account or the amount ("45.99" or "£45.99")
+    const transactions = [];
+    const b = this.data.budget || {}, cat = Object.fromEntries((b.categories || []).map(c => [c.id, c.name.toLowerCase()]));
+    for (const t of (b.transactions || []).slice().sort((x, y) => y.date.localeCompare(x.date))) {
+      const hay = [t.description, t.note, cat[t.categoryId], t.account].filter(Boolean).join(' ').toLowerCase(), amt = (Math.abs(t.amount) / 100).toFixed(2);
+      if (!words.every(w => { const m = /^£?(\d+(?:\.\d{1,2})?)$/.exec(w); return m ? amt === Number(m[1]).toFixed(2) : hay.includes(w); })) continue;
+      transactions.push({ id: t.id, date: t.date, description: t.description, amount: t.amount, category: cat[t.categoryId] ? (b.categories.find(c => c.id === t.categoryId) || {}).name : '', account: t.account || '' });
+      if (transactions.length >= 100) break;
+    }
+    return { items, library, transactions };
   }
 
   // ---------- date bought, suggested from when the photos were taken ----------
