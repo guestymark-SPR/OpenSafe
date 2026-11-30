@@ -86,3 +86,15 @@ test('appointments from the phone: new ones once, later changes win, deletes, ed
   assert.equal(s._applyPhoneAppointments([{ id: nid, deleted: true, at: '2099-02-01T00:00:00Z' }]).deleted, 1);
   assert.equal(s.data.appointments.length, 1);
 });
+
+test('calendar on paper: month grid with whole weeks, week list, only the kinds chosen', () => {
+  const CP = require('../src/calprint');
+  assert.deepEqual(CP.span('month', '2026-12-15'), ['2026-11-30', '2027-01-03']);
+  assert.deepEqual(CP.span('week', '2026-12-03'), ['2026-11-30', '2026-12-06']);
+  const events = [{ date: '2026-12-03', time: '10:00', kind: 'appt', title: 'PIP <assessment>', sub: 'Norcross' }, { date: '2026-12-01', kind: 'bill', title: 'Rent', amount: 65000 }, { date: '2027-02-01', kind: 'appt', title: 'Outside' }];
+  const m = CP.html({ mode: 'month', day: '2026-12-01', events, kinds: ['appt', 'bill'] });
+  assert.match(m, /December 2026/); assert.match(m, /size:A4 landscape/); assert.match(m, /10:00 PIP &lt;assessment&gt;/); assert.match(m, /Rent −£650\.00/); assert.doesNotMatch(m, /Outside/);
+  assert.equal((m.match(/<tr>/g) || []).length, 1 + 5);
+  const w = CP.html({ mode: 'week', day: '2026-12-03', events, kinds: ['appt'] });
+  assert.match(w, /Week of 30 November 2026/); assert.match(w, /Thursday 3 December/); assert.match(w, /<small>Norcross<\/small>/); assert.doesNotMatch(w, /Rent/);
+});

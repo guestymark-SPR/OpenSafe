@@ -550,7 +550,7 @@ const bankpdf = require('./bankpdf')
 const budgetCalc = require('./budget');
 const { Sync } = require('./sync');
 /** Turn a page of HTML into an A4 PDF, with scripts off and nothing loaded from the internet. */
-async function renderHtmlToPdf(html) {
+async function renderHtmlToPdf(html, opts) {
   fs.mkdirSync(OPEN_DIR, { recursive: true });
   const tmp = path.join(OPEN_DIR, `page-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.html`);
   fs.writeFileSync(tmp, html, 'utf8');
@@ -560,7 +560,7 @@ async function renderHtmlToPdf(html) {
   const pw = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, javascript: false, session: ses } });
   try {
     await pw.loadFile(tmp);
-    return await pw.webContents.printToPDF({ pageSize: 'A4', printBackground: true, margins: { marginType: 'default' } });
+    return await pw.webContents.printToPDF(Object.assign({ pageSize: 'A4', printBackground: true, margins: { marginType: 'default' } }, opts || {}));
   } finally { pw.destroy(); fs.rm(tmp, () => {}); }
 }
 const LIB_MAX = 500 * 1024 * 1024; // per file
@@ -1424,6 +1424,36 @@ function registerIpc() {
   h('calendar:events', (from, to) => store.calendarEvents(String(from), String(to), budgetNow().today));
   h('appt:save', (a) => { const r = store.saveAppointment(a); notifyChanged(); return r; });
   h('appt:delete', (id) => { const r = store.deleteAppointment(String(id)); notifyChanged(); return r; });
+  // the secretary gets an appointment ready: questions to ask and things to bring, from the letter and the case
+  h('appt:suggest', async (id) => {
+    const a = (store.data.appointments || []).find(x => x.id === String(id)); if (!a) throw new Error('Appointment not found');
+    const st = aiSettings(); if (!st.on) throw new Error('Turn the secretary on first (Settings → Secretary).');
+    ai.setName((store.data.settings.letterFrom || {}).name);
+    const used = [], parts = []; let timeline = '';
+    const add = (e, max) => { const t = letterText(e); if (!t.trim() || used.some(u => u.id === e.id)) return; const n = used.length + 1; parts.push(ai.paper(n, e, t, max)); used.push({ n, id: e.id, title: e.title, from: e.from || '', date: e.docDate || e.textDate || '' }); };
+    const letter = a.libraryId ? store._allLibrary().find(e => e.id === a.libraryId) : null;
+    if (letter) add(letter, 12000);
+    if (a.caseName) { try { const m = caseMaterial(a.caseName); timeline = m.timeline; for (const e of m.list.filter(e => !e.sent).sort((x, y) => (y.docDate || y.textDate || '').localeCompare(x.docDate || x.textDate || '')).slice(0, 3)) add(e, 5000); } catch (_) {} }
+    if (!used.length && !timeline) throw new Error('Link the appointment to a case or a letter first, so the secretary has something to read.');
+    const ac = new AbortController(), job = 'appt-' + Date.now(); aiJobs.set(job, ac);
+    let raw; try { raw = await ai.chat({ model: st.model, messages: ai.apptPrompt(a, parts.join('\n'), timeline), format: 'json', signal: ac.signal }); } finally { aiJobs.delete(job); }
+    let j; try { j = JSON.parse(raw); } catch (_) { throw new Error('The secretary\'s answer couldn\'t be read. Try again.'); }
+    const clean = (list) => (Array.isArray(list) ? list : []).map(x => typeof x === 'string' ? { text: x, from: 0 } : x || {}).map(x => ({ text: String(x.text || '').replace(/\s+/g, ' ').trim().slice(0, 300), from: used.some(u => u.n === Number(x.from)) ? Number(x.from) : 0 })).filter(x => x.text).slice(0, 8);
+    return { questions: clean(j.questions), bring: clean(j.bring), sources: used, model: st.model };
+  });
+  // the Calendar on paper: a month (landscape) or a week, as a PDF to print
+  h('calendar:pdf', async (opts) => {
+    opts = opts || {};
+    const CP = require('./calprint'), mode = opts.mode === 'week' ? 'week' : 'month', day = /^\d{4}-\d{2}-\d{2}$/.test(String(opts.day)) ? String(opts.day) : budgetNow().today;
+    const [from, to] = CP.span(mode, day), kinds = (Array.isArray(opts.kinds) ? opts.kinds : []).map(String).filter(k => CP.KIND[k]);
+    const html = CP.html({ mode, day, kinds, events: store.calendarEvents(from, to, budgetNow().today), name: (store.data.settings.letterFrom || {}).name || '' });
+    const pdf = await renderHtmlToPdf(html, { preferCSSPageSize: true, margins: { marginType: 'none' }, landscape: mode === 'month' });
+    const name = mode === 'week' ? `Calendar week of ${CP.span('week', day)[0]}` : `Calendar ${day.slice(0, 7)}`;
+    const r = await dialog.showSaveDialog(win, { title: 'Save the calendar to print', defaultPath: path.join(app.getPath('documents'), name + '.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    if (r.canceled || !r.filePath) return null;
+    fs.writeFileSync(r.filePath, pdf); shell.openPath(r.filePath);
+    return { path: r.filePath };
+  });
   // an appointment pack: a front page, then the letters chosen, in one PDF
   h('appt:pack', async (id, opts) => {
     opts = opts || {};

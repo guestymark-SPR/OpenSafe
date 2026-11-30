@@ -3,6 +3,7 @@
 // Run: xvfb-run -a npx electron --no-sandbox test/calendar-e2e.js <outDir>
 const fs = require('fs'), os = require('os'), path = require('path');
 const { app, dialog } = require('electron');
+const http = require('http');
 const OUT = process.argv.slice(2).find(a => a.startsWith('/')) || '/tmp/okshots/calendar';
 fs.mkdirSync(OUT, { recursive: true });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oscal-'));
@@ -21,12 +22,23 @@ const month = iso(now).slice(0, 7), day = (n) => month + '-' + String(n).padStar
   s.addLibraryFile(e.id, 'pip.txt', Buffer.from(L)); s.setLibraryText(e.id, s.getLibraryEntry(e.id).files[0].id, L);
   s.saveAppointment({ date: fwd(3), time: '10:00', endTime: '11:00', title: 'PIP assessment', where: 'Norcross', caseName: 'PIP claim', libraryId: e.id, questions: 'How is mobility scored?\nCan I bring someone?', bring: 'Photo ID\nMedication list' });
   s.saveAppointment({ date: fwd(3), time: '10:30', title: 'Overlapping call' });
+  s.data.settings.ai = { on: true, model: 'llama3.1:8b' };
   s.save();
 }
+const asked = [];
+const srv = http.createServer((req, res) => { let b = ''; req.on('data', d => { b += d; }); req.on('end', () => {
+  if (req.url === '/api/chat') { const j = JSON.parse(b); asked.push({ format: j.format, u: j.messages[1].content });
+    const ans = JSON.stringify({ questions: [{ text: 'Can I have a copy of the assessor\'s report?', from: 1 }, { text: 'Made up', from: 7 }], bring: [{ text: 'Photo ID', from: 1 }] });
+    res.write(JSON.stringify({ message: { content: ans }, done: false }) + '\n'); return res.end(JSON.stringify({ message: { content: '' }, done: true }) + '\n'); }
+  if (req.url === '/api/tags') return res.end(JSON.stringify({ models: [] }));
+  if (req.url === '/api/version') return res.end('{"version":"0"}');
+  res.statusCode = 404; res.end('{}'); }); });
+srv.listen(11434, '127.0.0.1');
 require('../src/main.js');
 const icsOut = path.join(dir, 'out.ics');
 const packOut = path.join(dir, 'pack.pdf');
-dialog.showSaveDialog = async (_w, o) => ({ canceled: false, filePath: /pack/i.test(o.title) ? packOut : icsOut });
+const printOut = path.join(dir, 'print.pdf');
+dialog.showSaveDialog = async (_w, o) => ({ canceled: false, filePath: /pack/i.test(o.title) ? packOut : /print/i.test(o.title) ? printOut : icsOut });
 require('electron').shell.openPath = async () => '';
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 let started = false;
@@ -84,11 +96,25 @@ app.on('browser-window-created', (_e, win) => {
       R.packList = await js(`[...document.querySelectorAll('#pkForm input[name=att]')].map(i => i.checked)`);
       await js(`document.getElementById('pkForm').requestSubmit()`); await wait(4000);
       if (fs.existsSync(packOut)) { const { PDFDocument } = require('pdf-lib'); const doc = await PDFDocument.load(fs.readFileSync(packOut)); R.packPages = doc.getPageCount(); }
-      await fire('calMode', { m: 'month' }); await wait(300);
+      // print this week, then the month
+      await fire('calPrint'); await wait(2500);
+      if (fs.existsSync(printOut)) { const { PDFDocument } = require('pdf-lib'); const d = await PDFDocument.load(fs.readFileSync(printOut)); const pg = d.getPage(0).getSize(); R.printWeek = { pages: d.getPageCount(), portrait: pg.height > pg.width }; fs.copyFileSync(printOut, path.join(OUT, 'print-week.pdf')); fs.unlinkSync(printOut); }
+      await fire('calMode', { m: 'month' }); await wait(800);
+      await fire('calPrint'); await wait(2500);
+      if (fs.existsSync(printOut)) { const { PDFDocument } = require('pdf-lib'); const d = await PDFDocument.load(fs.readFileSync(printOut)); const pg = d.getPage(0).getSize(); R.printMonth = { pages: d.getPageCount(), landscape: pg.width > pg.height }; fs.copyFileSync(printOut, path.join(OUT, 'print-month.pdf')); }
+      // the secretary suggests questions and things to bring, from the letter
+      await fire('apptEdit', { id: pid }); await wait(400);
+      await js(`document.getElementById('apForm').elements.notes.value = 'Typed before asking'`);
+      await fire('apptSuggest', { id: pid }); await wait(2500);
+      R.suggested = await js(`[...document.querySelectorAll('#sgForm label.rowi')].map(l => l.innerText.replace(/\\s+/g, ' '))`);
+      R.secretaryRead = asked.length ? { json: asked[0].format, hasLetter: /Your assessment will be on 10 December/.test(asked[0].u), hasQs: /How is mobility scored/.test(asked[0].u) } : null;
+      await js(`document.querySelectorAll('#sgForm input[name=q]')[1].click(); document.getElementById('sgForm').requestSubmit()`); await wait(1200);
+      R.afterSuggest = await js(`window.keep.getData().then(d => { const a = d.data.appointments.find(x => x.id === '${pid}'); return [a.questions, a.bring, a.notes]; })`);
+      await js(`document.querySelector('[data-action=close]') && document.querySelector('[data-action=close]').click()`); await wait(200);
       R.help = await js(`!!document.querySelector('.head h1') && document.querySelector('.head h1').innerText`);
       R.errors = await js(`window.__errs || []`);
     } catch (e) { R.fatal = e.stack; }
     fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(R, null, 2));
-    app.exit(0);
+    srv.close(); app.exit(0);
   });
 });

@@ -1402,7 +1402,7 @@
       return `<div class="calday${d.slice(0, 7) !== c.month ? ' other' : ''}${d === today ? ' today' : ''}${d === c.day ? ' sel' : ''}" data-action="calDay" data-d="${d}"><span class="calnum">${+d.slice(8)}</span>${L.slice(0, 4).map(x => calChip(x)).join('')}${more > 0 ? `<span class="calmore">+${more} more</span>` : ''}</div>`; };
     const dayL = byDay[c.day] || [];
     return `<div class="head"><h1>Calendar</h1><span class="sub">Everything with a date in one place: your appointments, dates in letters, reminders, and bills and income</span><span class="spacer"></span>
-      <button class="btn" data-action="calIcs" title="A calendar file for Google Calendar, Outlook or your phone">${icon('download')}Export…</button><button class="btn primary" data-action="apptNew" data-d="${esc(c.day)}">${icon('plus')}Add appointment</button></div>
+      <button class="btn" data-action="calPrint" title="A PDF of this ${c.mode} to print">${icon('printer')}Print…</button><button class="btn" data-action="calIcs" title="A calendar file for Google Calendar, Outlook or your phone">${icon('download')}Export…</button><button class="btn primary" data-action="apptNew" data-d="${esc(c.day)}">${icon('plus')}Add appointment</button></div>
       <div class="calbar"><button class="btn" data-action="calMove" data-n="-1" aria-label="Previous ${c.mode}">‹</button><h2 class="calt">${esc(title)}</h2><button class="btn" data-action="calMove" data-n="1" aria-label="Next ${c.mode}">›</button><button class="btn" data-action="calMove" data-n="0">Today</button>
         <span class="seg"><button type="button" class="btn${c.mode === 'month' ? ' on' : ''}" data-action="calMode" data-m="month">Month</button><button type="button" class="btn${c.mode === 'week' ? ' on' : ''}" data-action="calMode" data-m="week">Week</button></span>
         <span class="spacer"></span>${Object.entries(CAL_KINDS).map(([k, [l, n]]) => `<label class="calkind k${n}"><input type="checkbox" data-action="calKind" data-k="${k}" ${c.hide.includes(k) ? '' : 'checked'}> ${esc(l)}</label>`).join('')}</div>
@@ -1421,6 +1421,28 @@
       if (!kinds.length) { $('#ciErr').textContent = 'Tick at least one kind.'; return; }
       const r = await run(() => keep.calendarIcs(kinds)); if (!r) return;
       closeModal(); toast(`✓ Saved ${r.count} date${r.count === 1 ? '' : 's'} to the calendar file`, 6000);
+    };
+  }
+  /** The secretary's suggestions for an appointment: tick the ones to keep; they're added to the questions and the list to bring. */
+  async function apptSuggestForm(id) {
+    const a = (state.snap.data.appointments || []).find(x => x.id === id); if (!a) return;
+    openModal(`<div class="dialog"><div class="dh"><h2>Getting ready: ${esc(a.title)}</h2></div><div class="db"><p class="s3 muted">${icon('users')} The secretary is reading ${a.libraryId ? 'the letter' : ''}${a.libraryId && a.caseName ? ' and ' : ''}${a.caseName ? 'the case' : ''}… this can take a minute.</p></div><div class="df"><button type="button" class="btn" data-action="close">Cancel</button></div></div>`);
+    let r; try { r = await keep.apptSuggest(id); } catch (err) { if ($('.dialog .db')) $('.dialog .db').innerHTML = `<p class="err s3">${esc(String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))}</p>`; return; }
+    if (!$('#modal') || $('#modal').classList.contains('hidden')) return; // closed while it was reading
+    const src = (n) => { const u = r.sources.find(x => x.n === n); return u ? ` <a href="#" class="meta" data-action="libOpen" data-lib="${esc(u.id)}">[${n}] ${esc(u.title)}</a>` : ''; };
+    const list = (k, rows) => rows.length ? rows.map((x, i) => `<label class="rowi"><input type="checkbox" name="${k}" value="${i}" checked><span style="flex:1;min-width:0">${esc(x.text)}${src(x.from)}</span></label>`).join('') : '<p class="meta">None suggested.</p>';
+    openModal(`<form class="dialog" id="sgForm"><div class="dh"><h2>Getting ready: ${esc(a.title)}</h2></div><div class="db">
+      <p class="s3 muted" style="margin:0">Suggested by the secretary from ${r.sources.length ? r.sources.map(u => `[${u.n}]`).join(' ') : 'the case'}. Untick any you don't want; the rest are added to the appointment. Check them against the letters: it can get things wrong.</p>
+      <div class="section-title s3">Questions and points to raise</div><div class="rows s3">${list('q', r.questions)}</div>
+      <div class="section-title s3">To bring</div><div class="rows s3">${list('b', r.bring)}</div>
+      </div><div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Add the ticked ones</button></div></form>`);
+    $('#sgForm').onsubmit = async (ev) => {
+      ev.preventDefault(); const f = ev.target;
+      const pick = (k, rows) => [...f.querySelectorAll(`input[name=${k}]:checked`)].map(x => rows[+x.value].text);
+      const join = (old, add) => { const have = String(old || '').split('\n').map(x => x.trim()).filter(Boolean), low = new Set(have.map(x => x.toLowerCase())); for (const x of add) if (!low.has(x.trim().toLowerCase())) { have.push(x.trim()); low.add(x.trim().toLowerCase()); } return have.join('\n'); };
+      const cur = (state.snap.data.appointments || []).find(x => x.id === id) || a;
+      const r2 = await run(() => keep.apptSave(Object.assign({}, cur, { questions: join(cur.questions, pick('q', r.questions)), bring: join(cur.bring, pick('b', r.bring)) }))); if (!r2) return;
+      await refresh(); apptForm((state.snap.data.appointments || []).find(x => x.id === id)); toast('✓ Added to the appointment');
     };
   }
   /** Choose what goes in an appointment pack: the front page, then the letters ticked. */
@@ -1455,7 +1477,7 @@
       <label class="f s3">To bring (one a line)<textarea name="bring" rows="2" maxlength="2000" placeholder="e.g. Photo ID&#10;List of medication">${esc(a.bring || '')}</textarea></label>
       <label class="switch s3"><input type="checkbox" name="remind" ${a.remind !== false ? 'checked' : ''}> Show it in Reminders the week before</label>
       <div class="err s3" id="apErr"></div></div>
-      <div class="df">${a.id ? `<button type="button" class="btn danger" data-action="apptDelete" data-id="${esc(a.id)}" style="margin-right:auto">${icon('trash')}Delete</button><button type="button" class="btn" data-action="apptPack" data-id="${esc(a.id)}">${icon('download')}Appointment pack…</button>` : ''}<button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
+      <div class="df">${a.id ? `<button type="button" class="btn danger" data-action="apptDelete" data-id="${esc(a.id)}" style="margin-right:auto">${icon('trash')}Delete</button><button type="button" class="btn" data-action="apptPack" data-id="${esc(a.id)}">${icon('download')}Appointment pack…</button>${(state.snap.data.settings.ai || {}).on ? `<button type="button" class="btn" data-action="apptSuggest" data-id="${esc(a.id)}" title="The secretary reads the letter and the case and suggests questions and things to bring">${icon('users')}Suggest…</button>` : ''}` : ''}<button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
     $('#apForm').onsubmit = async (ev) => {
       ev.preventDefault(); const el = ev.target.elements;
       if (el.endTime.value && (!el.time.value || el.endTime.value <= el.time.value)) { $('#apErr').textContent = 'The end time must be after the start time.'; return; }
@@ -3441,6 +3463,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.58.0', 'Print the calendar; the secretary gets you ready', ['<b>Calendar → Print…</b>: the month or the week as a PDF to print.', 'In an appointment, <b>Suggest…</b>: the secretary reads the letter and the case and suggests questions to ask and things to bring. Tick the ones you want; they go into the appointment and its pack.']],
     ['2.57.0', 'Calendar and speaking on the phone', ['<b>OpenSafe Capture → Calendar</b>: a month with your appointments, reminders and bills. Add, change or delete appointments on the phone; they come to the PC with your next Send.', '<b>Speak instead of typing</b>: a microphone button on every box for writing in Capture. On the phone itself where Chrome can (after a one-time English download); otherwise it asks before using Chrome\'s online speech service.', 'Capture\'s quick buttons now include <b>Calendar</b> and <b>Log a call</b>.']],
     ['2.56.0', 'Week view and appointment packs', ['<b>Calendar → Week</b>: appointments as blocks at their times, side by side when they overlap. Click an empty half-hour to add one there.', 'Appointments can hold <b>your questions</b> and <b>what to bring</b>.', '<b>Appointment pack…</b> makes one PDF to take along: when and where, your questions with space for answers, a tick list of what to bring, the letter\'s key points, the latest events in the case, then the letters you choose.']],
     ['2.55.0', 'Ask by meaning', ['<b>Settings → Secretary → 4. Ask by meaning</b>: a small extra model (nomic-embed-text, 274 MB) works out what each passage of your papers means, in the background on this PC.', 'Then <b>Ask the secretary</b> also finds letters that say the same thing in other words, not just the same words, and puts both kinds of match together.', 'Only numbers are kept (not your words), encrypted when password protection is on. Papers in the vault are left out.']],
@@ -5744,7 +5767,13 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'calDay': { const ch = e.target.closest('.calchip'); if (ch) { if (ch.dataset.open) go('item', { itemId: ch.dataset.open, tab: 'overview' }); break; } } state.cal.day = act.dataset.d; render(); break;
         case 'calKind': { const c = state.cal, k = act.dataset.k; c.hide = act.checked ? c.hide.filter(x => x !== k) : [...c.hide, k]; lsSet('calHide', c.hide); render(); break; }
         case 'calIcs': calIcsForm(); break;
+        case 'calPrint': { const c = state.cal; await run(() => keep.calendarPdf({ mode: c.mode, day: c.mode === 'week' ? c.day : c.month + '-01', kinds: Object.keys(CAL_KINDS).filter(k => !c.hide.includes(k)) })); break; }
         case 'apptNew': apptForm(null, act.dataset.d); break;
+        case 'apptSuggest': {
+          // keep what's typed in the form first
+          const f = $('#apForm'); if (f) { const el = f.elements; try { await keep.apptSave({ id: act.dataset.id, libraryId: ((state.snap.data.appointments || []).find(x => x.id === act.dataset.id) || {}).libraryId, title: el.title.value, date: el.date.value, time: el.time.value, endTime: el.endTime.value, where: el.where.value, caseName: el.caseName.value, notes: el.notes.value, questions: el.questions.value, bring: el.bring.value, remind: el.remind.checked }); } catch (err) { $('#apErr').textContent = String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); break; } await refresh(); }
+          apptSuggestForm(act.dataset.id); break;
+        }
         case 'apptPack': { const a = (state.snap.data.appointments || []).find(x => x.id === act.dataset.id); if (a) packForm(a); break; }
         case 'apptFromLetter': apptForm({ date: act.dataset.d, title: act.dataset.t, libraryId: act.dataset.lib, caseName: (libEntry(act.dataset.lib) || {}).caseName || '', remind: true }); break;
         case 'apptEdit': e.preventDefault(); { const a = (state.snap.data.appointments || []).find(x => x.id === act.dataset.id); if (a) apptForm(a); } break;
