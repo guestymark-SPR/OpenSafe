@@ -404,3 +404,7 @@ blockquote.pre{white-space:pre-wrap}
 .pffind{margin:8px 0 0 34px;padding:6px 8px 8px;border:1px dashed var(--line,rgba(127,127,127,.35));border-radius:10px}
 .pffind .pflink{margin-left:0;background:transparent;border:1px solid var(--line,rgba(127,127,127,.25))}
 .pffh{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.drop.slim{padding:10px 14px;text-align:left;font-size:13px;display:flex!important;align-items:flex-start;gap:8px}
+.drop.slim .ic{width:16px;height:16px}
+.lthumb.ph.none{background:transparent;border:0;box-shadow:none;opacity:.55}
+.today-hero .heroacts{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 6px}

@@ -632,7 +632,7 @@
   state.libThumbs = state.libThumbs || {};
   function libThumb(e, cls = 'lthumb') {
     const f = e.files.find(x => previewable(x.name));
-    if (!f) { const k = fileKind((e.files[0] || { name: '' }).name); return `<div class="${cls} ph">${icon(e.files.length ? k[1] : 'letter')}</div>`; }
+    if (!f) { const k = fileKind((e.files[0] || { name: '' }).name); return e.files.length ? `<div class="${cls} ph">${icon(k[1])}</div>` : `<div class="${cls} ph none" title="${e.call ? 'A phone call' : 'No files'}">${icon(e.call ? 'phone' : e.sent ? 'upload' : 'letter')}</div>`; }
     const t = state.libThumbs[f.id];
     if (t) return `<img class="${cls}" src="${t}" alt="">`;
     return `<div class="${cls} ph" data-libthumb="${esc(e.id)}" data-libfile="${esc(f.id)}">${icon(fileKind(f.name)[1])}</div>`;
@@ -1991,7 +1991,9 @@
         <div class="faint small">From your balance at the end of your latest statement (${ukDate(S.from)}), less ${gbp(S.billsTotal)} of bills due before then${S.buffer ? `, your ${gbp(S.buffer)} buffer` : ''}${S.since ? ` and about ${gbp(S.since)} of everyday spending since the statement (your usual)` : ''}.${S.untilEnd ? ' Add your income on Bills &amp; income to count up to payday instead.' : ''}</div>
         ${stale > 10 ? `<div class="warnline">Your latest statement ends ${ukDate(lastDate)}, ${stale} days ago: <a href="#" data-action="bImport">import a newer one</a> for a truer figure.</div>` : ''}${loHtml}</div>`;
     } else if (lo.length) hero = `<div class="card today-hero"><div class="lbl">Safe to spend</div>${loHtml}</div>`;
-    else hero = `<div class="card today-hero"><div class="lbl">Safe to spend</div><div class="muted">Needs a statement with balances on it from your current account (most CSV downloads and PDF statements have them). If your account isn't counted, change it in <a href="#" data-action="bSettings">Budget settings</a>.</div></div>`;
+    else hero = `<div class="card today-hero"><div class="lbl">Safe to spend</div><div class="muted">Not worked out yet: it needs your current account's balance.</div>
+        <div class="heroacts"><button class="btn small primary" data-action="bImport">${icon('upload')}Import a statement with balances…</button><button class="btn small" data-action="bSettings" title="Choose which accounts count towards Safe to spend">Choose the account…</button></div>
+        <div class="faint small">Most CSV downloads and PDF statements show the balance after each payment.</div></div>`;
     const week = C.week || [];
     const weekHtml = `<div class="card"><h2>${icon('calendar')}Due this week</h2>${week.length ? `<div class="rows">${week.map(x => `<div class="rowi"><span class="meta nowrap today-d">${x.date === today ? '<b>Today</b>' : longDay(x.date)}</span><span style="flex:1">${esc(x.name)}</span><b class="${x.kind === 'income' ? 'good' : ''}">${x.kind === 'income' ? '+' : '−'}${gbp(x.amount)}</b></div>`).join('')}</div>` : '<p class="muted">No bills or income due in the next 7 days.</p>'}
       <a href="#" data-action="bTab" data-t="regular" class="small">All bills &amp; income →</a></div>`;
@@ -2921,7 +2923,7 @@
           <td class="meta">${kind === 'document' ? esc(e.docType) : e.folder ? esc(e.folder) : `<span class="faint">${esc(fileKind((e.files[0] || { name: '' }).name)[0])}</span>`}</td>
           <td class="meta">${e.sent ? `<span class="faint">To</span> ` : ''}${esc(e.from || '')}</td>
           <td class="meta nowrap">${dateHtml(e)}</td>
-          <td class="r meta nowrap">${e.files.length}${e.textPending ? ` <span class="faint" title="Reading the words">…</span>` : ''}${e.files.length ? ` <span class="dragout" draggable="true" data-dragout="${esc(e.id)}" title="Drag ${e.files.length === 1 ? 'the file' : 'its ' + e.files.length + ' files'} to your desktop, a folder or an email to copy ${e.files.length === 1 ? 'it' : 'them'} there">${icon('download')}</span>` : ''}</td></tr>`;
+          <td class="r meta nowrap">${e.files.length || ''}${e.textPending ? ` <span class="faint" title="Reading the words">…</span>` : ''}${e.files.length ? ` <span class="dragout" draggable="true" data-dragout="${esc(e.id)}" title="Drag ${e.files.length === 1 ? 'the file' : 'its ' + e.files.length + ' files'} to your desktop, a folder or an email to copy ${e.files.length === 1 ? 'it' : 'them'} there">${icon('download')}</span>` : ''}</td></tr>`;
       }).join('')}</tbody></table></div>`;
   }
   function refreshLibList() { const kind = LIB[state.view] && LIB[state.view].kind; if (kind && $('#libList')) { $('#libList').innerHTML = libListHtml(kind); loadLibThumbs(); } }
@@ -2973,6 +2975,16 @@
     else if (sel) big = `<div class="libbig ph libnoprev" data-action="libFileView" data-file="${esc(sel.id)}" title="Click to read it">${icon(fileKind(sel.name)[1])}<span>${esc(fileKind(sel.name)[0])}: no preview picture</span></div>`;
     const row = (label, v) => v ? `<div class="lkv"><span class="k">${label}</span><span class="v">${v}</span></div>` : '';
     const today = new Date().toISOString().slice(0, 10);
+    const filesHtml = () => `      <div class="card" id="libFiles"><h2>${icon('file')}Files <span class="faint">(${e.files.length})</span></h2>
+        ${e.files.length ? `<div class="rows">${e.files.map(x => { const k = fileKind(x.name); return `<div class="rowi libfile ${x.id === sel.id ? 'on' : ''}" data-libsel="${esc(x.id)}" title="Click to preview, double-click to open. Drag the arrow to your desktop or a folder to copy it there.">${icon(k[1])}<span style="flex:1;min-width:0"><b class="ell">${esc(x.name)}</b><div class="meta">${k[0]} · ${fileSize(x.size || 0)} · ${(e.textByFile || {})[x.id] !== undefined ? '' : ''}<span data-textstate="${esc(x.id)}">${libTextState(e, x)}</span></div></span><span class="dragout" draggable="true" data-dragout="${esc(e.id)}" data-file="${esc(x.id)}" title="Drag to your desktop, a folder or an email to copy this file there">${icon('download')}</span>
+          <button class="btn small primary" data-action="libFileView" data-file="${esc(x.id)}">${icon('file')}View</button>
+          <span class="menuwrap"><button class="btn small" data-action="moreMenu">${icon('more')}</button><div class="menu hidden">
+            <button data-action="libFileOpen" data-file="${esc(x.id)}">${icon('upload')}Open in another app</button>
+            <button data-action="libFileCopy" data-file="${esc(x.id)}">${icon('download')}Save a copy…</button>
+            ${/\.pdf$/i.test(x.name) ? `<button data-action="libFormFill" data-file="${esc(x.id)}">${icon('edit')}Fill in this form…</button>` : ''}
+            <button data-action="libFileText" data-file="${esc(x.id)}">${icon('search')}Show the words found</button>
+            <button data-action="libFileRemove" data-file="${esc(x.id)}" class="danger">${icon('trash')}Remove this file</button></div></span></div>`; }).join('')}</div>` : '<p class="muted">No files.</p>'}
+        <div class="drop" id="libDrop2">Drag more files anywhere on this page, or <a href="#" data-action="libAddMore">choose files…</a>${e.kind === 'document' ? ' (for example the other pages of the letter)' : ''}</div></div>`;
     return `<div class="head"><button class="btn ghost" data-nav="${libKindPage(e.kind)}">${icon('back')}${L.title}</button><span class="spacer"></span>
       ${dd('Secretary', [{ label: e.kind === 'document' ? 'Explain this letter' : 'Explain this', action: 'aiExplain', data: { id: e.id }, icon: 'search' }, e.kind === 'document' && !e.sent && !e.call && { label: 'Draft a reply…', action: 'aiReply', data: { id: e.id }, icon: 'edit' }, e.caseName && '-', e.caseName && { label: `Brief me on "${e.caseName}"`, action: 'aiCase', data: { case: e.caseName, mode: 'caseBrief' }, icon: 'clipboard' }], { iconName: 'users', title: 'Secretary: an AI on this PC that reads your papers' })}
       <span class="menuwrap"><button class="btn" data-action="moreMenu">${icon('more')}More</button><div class="menu hidden">
@@ -2991,25 +3003,17 @@
     ${sugBarHtml(e)}
     ${keyPointsHtml(e)}
     <div class="libgrid"><div class="libleft">
-      <div class="card" id="libFiles"><h2>${icon('file')}Files <span class="faint">(${e.files.length})</span></h2>
-        ${e.files.length ? `<div class="rows">${e.files.map(x => { const k = fileKind(x.name); return `<div class="rowi libfile ${x.id === sel.id ? 'on' : ''}" data-libsel="${esc(x.id)}" title="Click to preview, double-click to open. Drag the arrow to your desktop or a folder to copy it there.">${icon(k[1])}<span style="flex:1;min-width:0"><b class="ell">${esc(x.name)}</b><div class="meta">${k[0]} · ${fileSize(x.size || 0)} · ${(e.textByFile || {})[x.id] !== undefined ? '' : ''}<span data-textstate="${esc(x.id)}">${libTextState(e, x)}</span></div></span><span class="dragout" draggable="true" data-dragout="${esc(e.id)}" data-file="${esc(x.id)}" title="Drag to your desktop, a folder or an email to copy this file there">${icon('download')}</span>
-          <button class="btn small primary" data-action="libFileView" data-file="${esc(x.id)}">${icon('file')}View</button>
-          <span class="menuwrap"><button class="btn small" data-action="moreMenu">${icon('more')}</button><div class="menu hidden">
-            <button data-action="libFileOpen" data-file="${esc(x.id)}">${icon('upload')}Open in another app</button>
-            <button data-action="libFileCopy" data-file="${esc(x.id)}">${icon('download')}Save a copy…</button>
-            ${/\.pdf$/i.test(x.name) ? `<button data-action="libFormFill" data-file="${esc(x.id)}">${icon('edit')}Fill in this form…</button>` : ''}
-            <button data-action="libFileText" data-file="${esc(x.id)}">${icon('search')}Show the words found</button>
-            <button data-action="libFileRemove" data-file="${esc(x.id)}" class="danger">${icon('trash')}Remove this file</button></div></span></div>`; }).join('')}</div>` : '<p class="muted">No files.</p>'}
-        <div class="drop" id="libDrop2">Drag more files anywhere on this page, or <a href="#" data-action="libAddMore">choose files…</a>${e.kind === 'document' ? ' (for example the other pages of the letter)' : ''}</div></div>
+      ${e.files.length ? filesHtml() : ''}
       ${(e.marks || []).length ? `<div class="card"><h2>${icon('edit')}Your highlights and notes <span class="count">(${e.marks.length})</span></h2><div class="rows">${e.marks.slice().sort((a, b) => a.fileId.localeCompare(b.fileId) || a.page - b.page || a.y0 - b.y0).map(k => `<div class="rowi" data-action="libMarkOpen" data-mark="${esc(k.id)}"><span class="sw ${k.color}" style="width:12px;height:12px;border-radius:3px;flex:none"></span><span style="flex:1">${k.note ? `<b>${esc(k.note)}</b>` : ''}${k.text ? `<div class="meta">“${esc(k.text.slice(0, 160))}${k.text.length > 160 ? '…' : ''}”</div>` : ''}</span><span class="meta nowrap">${esc((e.files.find(f => f.id === k.fileId) || { name: '' }).name)} · p.${k.page}</span></div>`).join('')}</div></div>` : ''}
       ${callCard(e, row)}${postingCard(e, row)}
       <div class="card"><h2>Details</h2>
-        ${row(e.kind === 'document' ? 'Type' : 'Folder', esc(e.kind === 'document' ? e.docType : e.folder))}${row(e.sent ? 'To' : 'From', esc(e.from))}${row('Case', e.caseName ? `<a href="#" data-action="libCaseOpen" data-case="${esc(e.caseName)}">${esc(e.caseName)}</a>` : '')}${e.sent ? row('Reply expected by', e.expectBy ? ukDate(e.expectBy) : '') : ''}${row(e.kind === 'document' ? 'Date on it' : 'Date', e.docDate ? ukDate(e.docDate) : '')}${row('Reference', esc(e.ref))}${row('Runs out on', e.expires ? ukDate(e.expires) + (e.renewed ? ' (renewed)' : '') : '')}
+        ${e.call ? '' : row(e.kind === 'document' ? 'Type' : 'Folder', esc(e.kind === 'document' ? e.docType : e.folder))}${e.call ? '' : row(e.sent ? 'To' : 'From', esc(e.from))}${row('Case', e.caseName ? `<a href="#" data-action="libCaseOpen" data-case="${esc(e.caseName)}">${esc(e.caseName)}</a>` : '')}${e.sent ? row('Reply expected by', e.expectBy ? ukDate(e.expectBy) : '') : ''}${row(e.kind === 'document' ? 'Date on it' : 'Date', e.docDate ? ukDate(e.docDate) : '')}${row('Reference', esc(e.ref))}${row('Runs out on', e.expires ? ukDate(e.expires) + (e.renewed ? ' (renewed)' : '') : '')}
         ${row('Tags', e.tags.map(t => `<span class="pill">${esc(t)}</span>`).join(' '))}
         ${e.notes ? `<div class="lkv" style="display:block"><span class="k">Notes</span><div class="v" style="white-space:pre-wrap;margin-top:4px">${esc(e.notes)}</div></div>` : ''}
         ${row('Added', ukDate(e.createdAt) + (e.source === 'phone' ? ' · scanned on the phone' : ''))}
         ${e.actBy && !e.actDone ? `<p style="margin:12px 0 0"><button class="btn small" data-action="libDone">${icon('check')}Mark as done</button></p>` : ''}
-        ${!e.from && !e.docDate && !e.ref && e.kind === 'document' ? `<p class="muted small" style="margin:10px 0 0">Add who it's from, its date and any reference with <b>Edit details</b>.</p>` : ''}</div>
+        ${!e.from && !e.docDate && !e.ref && e.kind === 'document' && !e.call ? `<p class="muted small" style="margin:10px 0 0">Add who it's from, its date and any reference with <b>Edit details</b>.</p>` : ''}</div>
+      ${e.files.length ? '' : `<div class="drop slim" id="libDrop2">${icon('file')}<span>No files${e.call ? ' (a recording, notes or a letter about the call can go here)' : ''}. Drag them anywhere on this page, or <a href="#" data-action="libAddMore">choose files…</a></span></div>`}
     </div><div class="libright">
       ${big ? `<div class="card libpreview">${big}<p class="faint small" style="margin:8px 0 0"><b>${esc(first.name)}</b>${first.name.toLowerCase().endsWith('.pdf') ? ' · first page' : ''}. ${e.files.length > 1 ? 'Click a file to preview it here; double-click to open it.' : 'Click to read it, or double-click the file.'}</p></div>` : ''}
     </div></div>`;
@@ -3492,6 +3496,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.60.0', 'Simpler to use', ['The secretary has its own <b>Settings → Secretary</b> tab, and every "Set it up" link goes straight there.', '<b>Getting started</b> now includes starting a case, the secretary and the phone app.', 'Phone calls open with what was said first; letters and calls with no files no longer show empty boxes, blank pictures or "0".', 'Money → Today: when Safe to spend can\'t be worked out, it says why in one line with the buttons to fix it.', 'Settings → how many days ahead you\'re reminded saves as soon as you change it.']],
     ['2.59.0', 'What I need to prove', ['A new tab on every case: the points you need to show, and the letters that back each one up, with the words that show it. Points with no evidence yet stand out.', '<b>Find letters that might show it</b> looks through the case for you; one click links a letter with the words it found.', 'In the case\'s <b>Bundle PDF</b>, the list can go at the front with the document number for each piece of evidence.']],
     ['2.58.0', 'Print the calendar; the secretary gets you ready', ['<b>Calendar → Print…</b>: the month or the week as a PDF to print.', 'In an appointment, <b>Suggest…</b>: the secretary reads the letter and the case and suggests questions to ask and things to bring. Tick the ones you want; they go into the appointment and its pack.']],
     ['2.57.0', 'Calendar and speaking on the phone', ['<b>OpenSafe Capture → Calendar</b>: a month with your appointments, reminders and bills. Add, change or delete appointments on the phone; they come to the PC with your next Send.', '<b>Speak instead of typing</b>: a microphone button on every box for writing in Capture. On the phone itself where Chrome can (after a one-time English download); otherwise it asks before using Chrome\'s online speech service.', 'Capture\'s quick buttons now include <b>Calendar</b> and <b>Log a call</b>.']],
@@ -3890,12 +3895,15 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       ['Keep a letter or document', (d.library || []).length > 0, 'docs', 'Drag files in, or add a whole folder.'],
       ['Turn on automatic backups', !!((d.settings || {}).autoBackup || {}).enabled, 'data', 'A copy somewhere safe, like a USB stick or OneDrive.'],
       ['Protect it with a password', !!sec.encrypted, 'settings', 'Everything is then encrypted on this PC.'],
-      ['Import a bank statement', ((d.budget || {}).transactions || []).length > 0, 'budget', 'For Bills & budget: a CSV or PDF from your bank.']];
+      ['Import a bank statement', ((d.budget || {}).transactions || []).length > 0, 'budget', 'For Money: a CSV or PDF from your bank.'],
+      ['Start a case', (d.libCases || []).length > 0 || (d.caseList || []).length > 0, 'cases', 'One place for everything about a claim, a complaint or a dispute.'],
+      ['Set up the secretary', !!((d.settings || {}).ai || {}).on, 'settings', 'An AI on this PC that explains letters and drafts replies. Free and private.'],
+      ['Add something from your phone', (d.assets || []).some(a => a.source === 'phone') || (d.library || []).some(e => e.source === 'phone'), 'phone', 'OpenSafe Capture: photos, letters, receipts and calls, sent to this PC.']];
     const done = steps.filter(s => s[1]).length;
     if (done === steps.length) return '';
     return `<div class="card gs" id="gettingStarted" style="--page:var(--c1)"><div style="display:flex;align-items:center;gap:10px"><h2 style="margin:0;flex:1">${icon('check')}Getting started</h2><span class="meta">${done} of ${steps.length} done</span><button class="btn small" data-action="gsHide" title="Hide this guide">Hide</button></div>
       <div class="bmeter" style="margin:10px 0 12px"><span style="width:${Math.round(done / steps.length * 100)}%"></span></div>
-      <div class="gsteps">${steps.map((x, i) => x.concat(i)).filter(x => !x[1]).slice(0, 3).map(([t, ok, nav, why, i]) => `<button type="button" class="gstep" data-nav="${nav}"><span class="gnum">${i + 1}</span><span><b>${esc(t)}</b><span class="meta">${esc(why)}</span></span></button>`).join('')}</div>
+      <div class="gsteps">${steps.map((x, i) => x.concat(i)).filter(x => !x[1]).slice(0, 3).map(([t, ok, nav, why, i]) => `<button type="button" class="gstep" ${nav === 'settings' && /secretary/i.test(t) ? 'data-action="aiSetup"' : `data-nav="${nav}"`}><span class="gnum">${i + 1}</span><span><b>${esc(t)}</b><span class="meta">${esc(why)}</span></span></button>`).join('')}</div>
       ${steps.length - done > 3 ? `<div class="faint small" style="margin-top:8px">Then ${steps.filter(x => !x[1]).slice(3).map(x => x[0].toLowerCase()).join(', ')}.</div>` : ''}</div>`;
   }
 
@@ -3920,7 +3928,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     reports: ['Reports & printing', 'Printable lists and claim packs for insurers, solicitors or your own records, as PDF or Word.'],
     phone: ['Phone app', 'OpenSafe Capture on your phone: photograph items, receipts and documents and send them here over your Wi-Fi.'],
     data: ['Import & backup', 'Bring things in from a spreadsheet, make a backup, set up automatic backups and the pack for your family.'],
-    settings: ['Settings', 'Three tabs: Security & reminders (password protection, how far ahead you\'re reminded), Your lists (categories and places) and Look & layout (colours, text size, simple mode, which sections and pages show, updates).'],
+    settings: ['Settings', 'Four tabs: Security & reminders (password protection, how far ahead you\'re reminded), Your lists (categories and places), Look & layout (colours, text size, simple mode, which sections and pages show, updates) and Secretary (the AI on this PC, and Ask by meaning).'],
     help: ['Help and what\'s new', 'What changed in each version, and a checklist to try new features on your own PC.']
   };
   function pageHelp(view) {
@@ -4186,6 +4194,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (state.view === 'reports') spendingCard();
     if (state.view === 'trips' && $('#extraForm')) $('#extraForm').onsubmit = async (e) => { e.preventDefault(); const v = e.target.text.value; if (!v.trim()) return; await run(() => keep.addTripExtra(state.tripId, v)); await refresh(); };
     if (state.view === 'settings' && !state.bg) keep.bgGet().then(b => { state.bg = b; if (state.view === 'settings' && $('#bgOn')) { $('#bgOn').checked = b.enabled; $('#weeklyOn').checked = b.weekly !== false; } }).catch(() => {});
+    if (state.view === 'settings' && $('#remDays')) $('#remDays').onchange = async (ev) => { const n = Math.round(Number(ev.target.value)); if (!(n >= 1 && n <= 365)) { toast('Choose 1 to 365 days'); ev.target.value = state.snap.data.settings.reminderDays; return; } await run(() => keep.updateSettings({ reminderDays: n }), `✓ Reminding you ${n} days ahead`); await refresh(); };
     if (state.view === 'settings' && $('#simpleOn')) $('#simpleOn').onchange = (ev) => setSimple(ev.target.checked);
     if (state.view === 'settings' && $('#resumeOn')) $('#resumeOn').onchange = (ev) => { lsSet('resume', ev.target.checked); toast(ev.target.checked ? '✓ OpenSafe will open where you left off' : 'OpenSafe will open on Home', 2500); };
     if (state.view === 'settings' && $('#aiBody')) aiCardFill();
@@ -5180,7 +5189,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     <div class="grid g2">${securityCard()}
       <div class="card"><h2>${icon('bell')}Reminders</h2>
         <label class="f" style="max-width:260px">Remind me this many days ahead<input type="number" id="remDays" min="1" max="365" value="${d.settings.reminderDays}"></label>
-        <p><button class="btn" data-action="saveRem">Save</button></p>
+        <p class="faint small" style="margin:4px 0 0">Saved as soon as you change it.</p>
         <div id="bgCard" style="border-top:1px solid var(--line2);padding-top:14px;margin-top:6px"><b>Reminders when OpenSafe is closed</b>
           <p class="muted" style="margin:6px 0 10px">OpenSafe starts quietly with Windows and waits by the clock. Once a day (8am to 9pm) it shows a notification if anything is due in the next 7 days. Closing the window still locks OpenSafe.</p>
           ${state.snap.security.encrypted ? '<p class="note" style="margin:0 0 10px">With password protection on, the notification only says how many things are due, and only the due dates (no item names) are kept in OpenSafe\'s settings file.</p>' : ''}
@@ -5214,18 +5223,20 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         <div style="border-top:1px solid var(--line2);padding-top:12px;margin-top:14px"><label class="switch" style="font-weight:500"><input type="checkbox" id="simpleOn" ${lsGet('simple', false) ? 'checked' : ''}> Simple mode: hide the advanced options</label><p class="muted small" style="margin:4px 0 0">Tucks away Plan and Net worth in Bills &amp; budget, splitting payments, carry-over, Two PCs and Watch a folder. Nothing is deleted; turn it off to see them again.</p></div>
         <div style="border-top:1px solid var(--line2);padding-top:12px;margin-top:14px"><label class="switch" style="font-weight:500"><input type="checkbox" id="resumeOn" ${lsGet('resume', true) ? 'checked' : ''}> When OpenSafe opens, go back to the page I was on</label></div></div>
       ${sidebarCard()}
-      <div class="card" id="aiCard"><h2>${icon('users')}Secretary (AI on this PC)</h2><div id="aiBody"><p class="muted">Checking…</p></div></div>
       <div class="card"><h2>${icon('download')}Updates</h2>
         <p style="margin-top:0">You're running version <b>${esc(state.snap.version)}</b>.</p>
         <p class="muted" id="updMsg">${esc(updText())}</p>
         <p>${state.upd && state.upd.canUpdate ? '<button class="btn" data-action="updCheck">Check now</button> ' : ''}${state.upd && state.upd.state === 'ready' ? '<button class="btn primary" data-action="updInstall">Restart and update</button>' : ''}</p>
         <p class="faint" style="margin-bottom:0">OpenSafe checks for new versions when it starts and every 4 hours. Your items, photos and settings are kept when it updates.</p></div>
-    </div>`);
+    </div>
+    <div class="section-title">Secretary</div>
+    <div><div class="card" id="aiCard"><h2>${icon('users')}Secretary (AI on this PC)</h2><div id="aiBody"><p class="muted">Checking…</p></div></div></div>
+`);
   }
   /** Settings in three tabs (every part stays on the page, only the open tab shows). */
   function settingsTabs(html) {
     const parts = html.split('<div class="section-title">');
-    const names = { 'Security': ['sec', 'Security & reminders', 'lock', 1], 'Your lists': ['lists', 'Your lists', 'tag', 2], 'This app': ['app', 'Look & layout', 'sun', 3] };
+    const names = { 'Security': ['sec', 'Security & reminders', 'lock', 1], 'Your lists': ['lists', 'Your lists', 'tag', 2], 'This app': ['app', 'Look & layout', 'sun', 3], 'Secretary': ['ai', 'Secretary', 'users', 5] };
     const tabs = parts.slice(1).map(p => { const t = p.slice(0, p.indexOf('</div>')); return [names[t] || [t.toLowerCase(), t, 'gear', 4], p.slice(p.indexOf('</div>') + 6)]; });
     const cur = tabs.some(x => x[0][0] === state.stab) ? state.stab : tabs[0][0][0];
     return `<div class="hubbar settingsbar"><div class="hubname">${icon('gear')}Settings</div><div class="tabs hubtabs">${tabs.map(([[k, l, ic, c]]) => `<button type="button" data-action="sTab" data-t="${k}" style="--tab:var(--c${c});--tab-soft:var(--c${c}s)" class="${k === cur ? 'on' : ''}">${icon(ic)}${esc(l)}</button>`).join('')}</div></div>` + parts[0] + tabs.map(([[k], body]) => `<section class="stab" data-stab="${k}" ${k === cur ? '' : 'hidden'}>${body}</section>`).join('');
@@ -5611,7 +5622,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'aiExplain': { const en = libEntry(act.dataset.id); await aiWindow('Explain: ' + (en ? en.title : ''), 'explain', { id: act.dataset.id }); break; }
         case 'aiReply': await aiReplyForm(act.dataset.id); break;
         case 'aiCase': await aiWindow((act.dataset.mode === 'caseNext' ? 'What next: ' : 'Briefing: ') + act.dataset.case, act.dataset.mode, { caseName: act.dataset.case }); break;
-        case 'aiSetup': closeModal(); state.stab = 'app'; go('settings'); setTimeout(() => { const c = $('#aiCard'); if (c) c.scrollIntoView({ block: 'start' }); }, 80); break;
+        case 'aiSetup': closeModal(); state.stab = 'ai'; go('settings'); setTimeout(() => { const c = $('#aiCard'); if (c) c.scrollIntoView({ block: 'start' }); }, 80); break;
         case 'aiPullBtn': await aiPull(act.dataset.model); break;
         case 'meaningPull': { const job = 'pull-' + Date.now(); state.aiJob = job; if ($('#mPullBar')) $('#mPullBar').classList.remove('hidden'); const r = await run(() => keep.aiPull('nomic-embed-text', job)); state.aiJob = null; if (r) toast('✓ Downloaded. Tick "Ask by meaning" to turn it on.', 5000); aiCardFill(); break; }
         case 'aiStop': if (state.aiJob) keep.aiCancel(state.aiJob); break;

@@ -44,7 +44,7 @@ Hold a section in the sidebar for a moment and drag it to change the order (or A
 
 **Home** is an overview: a tile for each area (Things, Paperwork, Money, Insurance) with its key number, which opens that area when clicked; **Needs you** (overdue reminders, a possible shortfall, categories over their limit, payments with no category, regular payments found, automatic backups off, items with no receipt, photo, serial number or insurer), each line going straight to the place to deal with it; **Coming up**; and below, **Your things** (value by category, recently added, product recalls, places and who owns what).
 
-**Getting started** on Home lists seven first steps (a few items, a photo or receipt, insurance, a document, automatic backups, a password, a bank statement). Each ticks itself once it's done; **Hide** puts the guide away, and it goes by itself when all seven are done.
+**Getting started** on Home lists ten first steps (a few items, a photo or receipt, insurance, a document, automatic backups, a password, a bank statement, a case, the secretary, and something sent from the phone app), showing the next three. Each ticks itself once it's done; **Hide** puts the guide away, and it goes by itself when all seven are done.
 
 **?** by each page's heading says what the page is for in plain English. Some words explain themselves when you point at them (dotted underline), such as APR, Net worth and Carry over.
 

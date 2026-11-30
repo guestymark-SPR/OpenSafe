@@ -54,9 +54,9 @@ app.on('browser-window-created', (_e, win) => {
     try {
       win.setSize(W, 900); await wait(1500);
       await js(`localStorage.setItem('gsHidden', 'true'); 1`);
-      const pages = ['dashboard', 'calendar', 'reminders', 'places', 'items', 'trips', 'folders', 'docs', 'cases', 'files', 'contacts', 'policies', 'vault', 'reports', 'phone', 'data', 'help', 'settings'];
+      const pages = ['dashboard', 'calendar', 'reminders', 'projects', 'inbox', 'places', 'items', 'trips', 'folders', 'docs', 'cases', 'files', 'contacts', 'policies', 'vault', 'reports', 'phone', 'data', 'help', 'settings'];
       for (const p of pages) { await nav(p); await wait(700); R.pages[p] = await measure(); await shot(p); }
-      for (const t of ['overview', 'tx', 'regular', 'calendar', 'goals', 'save', 'plan', 'worth']) { await nav('budget'); await fire('bTab', { t }); await wait(700); R.pages['budget:' + t] = await measure(); await shot('budget-' + t); }
+      for (const t of ['today', 'tx', 'regular', 'awards', 'budgets', 'save', 'reports']) { await nav('budget'); await fire('bTab', { t }); await wait(700); R.pages['budget:' + t] = await measure(); await shot('budget-' + t); }
       await nav('items'); await wait(500); await js(`document.querySelector('[data-open]').click()`); await wait(800); R.pages.item = await measure(); await shot('item');
       await fire('libCaseOpen', { case: 'Armed Forces Compensation Claim' }); await wait(900); R.pages.case = await measure(); await shot('case');
       await nav('docs'); await wait(500); await js(`document.querySelector('[data-lib]').click()`); await wait(900); R.pages.libitem = await measure(); await shot('libitem');

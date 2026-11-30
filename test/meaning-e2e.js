@@ -56,7 +56,7 @@ app.on('browser-window-created', (_e, win) => {
       R.prefixes = [...new Set(embedded.map(t => t.split(':')[0]))];
       R.indexFile = fs.existsSync(path.join(dir, 'meaning-index'));
       R.noWordsInIndex = R.indexFile && !/instalment/.test(fs.readFileSync(path.join(dir, 'meaning-index'), 'utf8'));
-      await js(`(s => { s.hidden = false; s.scrollIntoView(); document.getElementById('aiCard').scrollIntoView(); })(document.getElementById('aiCard').closest('section'))`); await wait(300);
+      await js(`(b => b && b.click())(document.querySelector('[data-action=sTab][data-t=ai]'))`); await wait(300);
       fs.writeFileSync(path.join(OUT, 'settings.png'), (await win.webContents.capturePage()).toPNG());
       const ans = await js(`window.keep.aiRun('ask', { q: 'when will the money arrive' }, 'j2')`);
       R.after = { text: ans.text, sources: ans.sources.map(s => `${s.title}:${(s.how || []).join('+')}:${s.passage.slice(0, 30)}`) };
