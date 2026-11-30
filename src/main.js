@@ -717,7 +717,7 @@ function createWindow() {
   win.once('ready-to-show', () => win.show());
   win.webContents.on('did-finish-load', () => { const z = readPrefs().zoom; if (z && z !== 1) win.webContents.setZoomFactor(z); });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => { win = null; for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.close(); }); // secretary windows close with it
 }
 
 function remindOnStartup() {
@@ -987,7 +987,8 @@ function registerIpc() {
     for (const e of byDate) { const t = letterText(e); if (!t.trim()) continue; const share = Math.max(1500, Math.min(8000, budget)); if (budget < 1500) break; n++; papers.push(ai.paper(n, e, t, share)); used.push({ n, id: e.id, title: e.title, from: e.from || '', date: e.docDate || e.textDate || '' }); budget -= Math.min(share, t.length); }
     return { timeline, papers: papers.join('\n'), used, list };
   }
-  h('ai:run', async (kind, args, job) => {
+  /** Work out what to ask for a request, ask the model on this PC, and return the answer with the papers it read. */
+  async function aiAnswer(kind, args, signal, onToken) {
     const st = aiSettings(); args = args || {};
     const me = (store.data.settings.letterFrom || {}).name; ai.setName(me);
     let messages, sources = [];
@@ -1012,12 +1013,56 @@ function registerIpc() {
       sources = hits.map((h, i) => ({ n: i + 1, id: h.id, title: h.title, from: h.from, date: h.date, where: h.where, passage: h.passage }));
       messages = ai.askPrompt(String(args.q), hits);
     } else throw new Error('Unknown request');
+    const text = await ai.chat({ model: st.model, messages, signal, onToken });
+    return { text, sources, model: st.model };
+  }
+  h('ai:run', async (kind, args, job) => {
     const ac = new AbortController(); aiJobs.set(String(job), ac);
-    try {
-      const text = await ai.chat({ model: st.model, messages, signal: ac.signal, onToken: (t) => { if (win && !win.isDestroyed()) win.webContents.send('ai:token', { job, t }); } });
-      return { text, sources, model: st.model };
-    } finally { aiJobs.delete(String(job)); }
+    try { return await aiAnswer(kind, args, ac.signal, (t) => { if (win && !win.isDestroyed()) win.webContents.send('ai:token', { job, t }); }); } finally { aiJobs.delete(String(job)); }
   });
+  // ---------- the secretary in its own window, so OpenSafe can be used while it works ----------
+  const secWins = new Map(); // webContents id → { w, ac, done, id (letter), reply }
+  h('ai:window', (req) => {
+    req = req || {};
+    const kinds = ['explain', 'reply', 'caseBrief', 'caseNext', 'ask'];
+    if (!kinds.includes(req.kind)) throw new Error('Unknown request');
+    const w = new BrowserWindow({
+      width: 820, height: 860, minWidth: 520, minHeight: 420, title: String(req.title || 'Secretary').slice(0, 120) + ' · OpenSafe secretary',
+      backgroundColor: '#f6f5f2', icon: path.join(__dirname, 'renderer', 'icon.png'), show: false, autoHideMenuBar: true,
+      webPreferences: { preload: path.join(__dirname, 'secretary-preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false }
+    });
+    w.setMenuBarVisibility(false);
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    w.webContents.on('will-navigate', (e) => e.preventDefault());
+    const job = { w, ac: new AbortController(), done: null, id: req.args && req.args.id ? String(req.args.id) : '', reply: req.kind === 'reply' };
+    const wcId = w.webContents.id; secWins.set(wcId, job);
+    w.on('closed', () => { job.ac.abort(); secWins.delete(wcId); });
+    w.once('ready-to-show', () => w.show());
+    w.webContents.once('did-finish-load', async () => {
+      const send = (ch, d) => { if (!w.isDestroyed()) w.webContents.send(ch, d); };
+      send('sec:init', { title: String(req.title || ''), kind: req.kind, canSave: !!job.id && req.kind === 'explain', reply: job.reply });
+      try {
+        const res = await aiAnswer(req.kind, req.args || {}, job.ac.signal, (t) => send('sec:token', t));
+        job.done = res; send('sec:done', res);
+        if (!w.isDestroyed() && !w.isFocused()) w.flashFrame(true); // the taskbar button flashes when it's ready
+      } catch (e) { send('sec:error', e.name === 'AbortError' ? 'Stopped.' : friendly(e).message); }
+    });
+    w.loadFile(path.join(__dirname, 'renderer', 'secretary.html'));
+    return true;
+  });
+  const secJob = (e) => secWins.get(e.sender.id);
+  ipcMain.handle('sec:stop', (e) => { const j = secJob(e); if (j) j.ac.abort(); return true; });
+  ipcMain.handle('sec:copy', (e, text) => { if (!secJob(e)) return false; require('electron').clipboard.writeText(String(text || '').slice(0, 200000)); return true; });
+  ipcMain.handle('sec:save', (e) => {
+    const j = secJob(e); if (!j || !j.done || !j.id) return false;
+    const en = store._allLibrary().find(x => x.id === j.id); if (!en) return false;
+    const note = `Secretary (${new Date().toLocaleDateString('en-GB')}):\n${j.done.text}`;
+    store.saveLibraryEntry(Object.assign({}, en, { notes: ((en.notes || '') + (en.notes ? '\n\n' : '') + note).slice(0, 20000) }));
+    libChanged(); return true;
+  });
+  // open a letter it read, or put the drafted reply into a new letter: in the main window
+  ipcMain.handle('sec:open', (e, id) => { if (!secJob(e) || !win || win.isDestroyed()) return false; if (win.isMinimized()) win.restore(); win.focus(); win.webContents.send('nav:libOpen', String(id)); return true; });
+  ipcMain.handle('sec:letter', (e) => { const j = secJob(e); if (!j || !j.done || !j.reply || !win || win.isDestroyed()) return false; if (win.isMinimized()) win.restore(); win.focus(); win.webContents.send('ai:toLetter', { id: j.id, text: j.done.text }); return true; });
   h('lib:pointHide', (id, key, hide) => libNote(store.setPointHidden(String(id), String(key), !!hide)));
   h('lib:suggestion', (id, use, keys) => { const r = libNote(store.useSuggestion(String(id), !!use, Array.isArray(keys) ? keys.map(String) : null)); if (r && r.caseName) refreshSuggestionsSoon(); return r; });
   h('lib:get', (id) => store.getLibraryEntry(String(id)));

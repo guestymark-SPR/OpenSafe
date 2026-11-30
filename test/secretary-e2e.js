@@ -7,7 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const { app } = require('electron');
+const { app, BrowserWindow } = require('electron');
 const OUT = process.argv.slice(2).find(a => a.startsWith('/')) || '/tmp/okshots/secretary';
 fs.mkdirSync(OUT, { recursive: true });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ossec-'));
@@ -56,6 +56,10 @@ app.on('browser-window-created', (_e, win) => {
     const nav = (v) => js(`(b => { b.dataset.nav = ${JSON.stringify(v)}; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`);
     const fire = (a, d = {}) => js(`(b => { b.dataset.action = ${JSON.stringify(a)}; Object.assign(b.dataset, ${JSON.stringify(d)}); document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`);
     const R = {};
+    // the secretary's own window (the newest one that isn't the main window), once its answer is in
+    const secWin = async () => { for (let i = 0; i < 60; i++) { const w = BrowserWindow.getAllWindows().filter(x => x !== win && !x.isDestroyed()).pop(); if (w) { const done = await w.webContents.executeJavaScript(`document.getElementById('status').classList.contains('hidden')`).catch(() => false); if (done) return w; } await wait(200); } throw new Error('no secretary window'); };
+    const sjs = (w, code) => w.webContents.executeJavaScript(code);
+    const sshot = async (w, n) => { await wait(400); fs.writeFileSync(path.join(OUT, n + '.png'), (await w.webContents.capturePage()).toPNG()); };
     try {
       win.setSize(1320, 900); await wait(1500);
       // key points on the letter
@@ -74,17 +78,28 @@ app.on('browser-window-created', (_e, win) => {
       // explain
       await fire('libOpen', { lib: letterId }); await wait(800);
       R.menu = await js(`[...document.querySelectorAll('[data-action=aiExplain], [data-action=aiReply], [data-action=aiCase]')].map(b => b.innerText.trim())`);
-      await fire('aiExplain', { id: letterId }); await wait(2500);
-      R.explain = await js(`document.getElementById('aiOut').innerText`);
-      R.links = await js(`[...document.querySelectorAll('#aiOut a.aisrc')].length`);
-      R.sources = await js(`document.getElementById('aiSrc').innerText.replace(/\\s+/g, ' ')`);
-      await shot('k3-explain');
-      await js(`document.getElementById('aiSaveBtn').click()`); await wait(800);
+      await fire('aiExplain', { id: letterId }); await wait(400);
+      R.mainFreeWhileWorking = await js(`!document.querySelector('#modal:not(.hidden) .dialog')`);
+      let w = await secWin();
+      R.windows = BrowserWindow.getAllWindows().length;
+      R.secTitle = w.getTitle();
+      R.explain = await sjs(w, `document.getElementById('out').innerText`);
+      R.links = await sjs(w, `document.querySelectorAll('#out a[data-open]').length`);
+      R.sources = await sjs(w, `document.getElementById('src').innerText.replace(/\\s+/g, ' ')`);
+      await sshot(w, 'k3-explain-window');
+      await sjs(w, `document.getElementById('save').click()`); await wait(800);
       R.savedNote = await js(`window.keep.getData().then(d => d.data.library.find(e => e.title === 'AFCS award').notes.slice(0, 60))`);
-      await fire('close'); await wait(300);
+      // a [1] link opens the letter in the main window
+      await fire('libCaseOpen', { case: 'Armed Forces Compensation Claim' }); await wait(600);
+      await sjs(w, `document.querySelector('#out a[data-open]').click()`); await wait(800);
+      R.openedInMain = await js(`document.querySelector('#view h1') && document.querySelector('#view h1').innerText`);
+      w.close(); await wait(300);
       // draft a reply
       await fire('aiReply', { id: letterId }); await wait(500);
-      await js(`(() => { const f = document.getElementById('aiReplyForm'); f.elements.aim.selectedIndex = 1; f.elements.points.value = 'my knee needs surgery'; f.requestSubmit(); })()`); await wait(3500);
+      await js(`(() => { const f = document.getElementById('aiReplyForm'); f.elements.aim.selectedIndex = 1; f.elements.points.value = 'my knee needs surgery'; f.requestSubmit(); })()`); await wait(400);
+      w = await secWin();
+      await sjs(w, `document.getElementById('letter').click()`); await wait(1500);
+      w.close();
       R.letter = await js(`(() => { const f = document.getElementById('letterForm'); return f ? { to: f.elements.toName.value, body: f.elements.body.value.slice(0, 160) } : (document.querySelector('#modal') || {}).innerText; })()`);
       R.replyPrompt = asked[asked.length - 1];
       await shot('k4-draft');
@@ -95,14 +110,17 @@ app.on('browser-window-created', (_e, win) => {
       R.said = await js(`(document.querySelector('.casesum') || {}).innerText.includes("What they've said")`);
       await js(`document.querySelector('.timeline .kpts [data-action=kpHide]').click()`); await wait(1500);
       R.timelineAfterHide = await js(`[...document.querySelectorAll('.timeline .kpts li')].length`);
-      await fire('aiCase', { case: 'Armed Forces Compensation Claim', mode: 'caseBrief' }); await wait(2500);
-      R.brief = await js(`document.getElementById('aiOut').innerHTML.slice(0, 300)`);
-      await shot('k5-brief');
-      await fire('close'); await wait(300);
+      await fire('aiCase', { case: 'Armed Forces Compensation Claim', mode: 'caseBrief' }); await wait(300);
+      w = await secWin();
+      R.brief = await sjs(w, `document.getElementById('out').innerHTML.slice(0, 300)`);
+      await sshot(w, 'k5-brief-window');
+      w.close(); await wait(300);
       // ask
       await fire('libAsk', {}); await wait(500);
-      await js(`(() => { const f = document.getElementById('askForm'); f.elements.q.value = 'what tariff level did they award'; document.getElementById('askAi').click(); })()`); await wait(2500);
-      R.ask = await js(`document.getElementById('aiOut').innerText`);
+      await js(`(() => { const f = document.getElementById('askForm'); f.elements.q.value = 'what tariff level did they award'; document.getElementById('askAi').click(); })()`); await wait(300);
+      w = await secWin();
+      R.ask = await sjs(w, `document.getElementById('out').innerText`);
+      w.close();
       R.errors = await js(`window.__errs || []`);
     } catch (e) { R.fatal = e.stack; }
     fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(R, null, 2));

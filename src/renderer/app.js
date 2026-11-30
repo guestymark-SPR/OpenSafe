@@ -860,15 +860,24 @@
     $('#aiReplyForm').onsubmit = async (ev) => {
       ev.preventDefault();
       const fd = new FormData(ev.target), aim = fd.get('aim'), points = fd.get('points');
-      const res = await aiDialog('Drafting a reply to ' + e.title, 'reply', { id, aim, points }, {});
-      if (!res || !res.text) return;
-      const d = await run(() => keep.letterDraft(id)); if (!d) return;
       closeModal();
-      d.letter.body = res.text.replace(/^\s*dear [^\n]*\n+/i, '').replace(/\n+\s*yours (sincerely|faithfully)[\s\S]*$/i, '').trim();
-      letterForm(d, null);
-      toast('The draft is in the letter. Check every fact and fill in anything in [square brackets] before sending.', 7000);
+      await aiWindow('Reply to ' + e.title, 'reply', { id, aim, points });
     };
   }
+  /** The secretary works in its own window, so OpenSafe can be used while it reads. */
+  async function aiWindow(title, kind, args) {
+    if (!(await aiReady())) return;
+    const r = await run(() => keep.aiWindow({ title, kind, args }));
+    if (r) toast('The secretary is working in its own window. Carry on: it flashes in the taskbar when it\'s ready.', 5000);
+  }
+  // from the secretary's window: open a letter it read, or put a drafted reply into a new letter
+  keep.onNavLibOpen((id) => { if (libEntry(id)) { closeModal(); go('libitem', { libId: id }); } else toast('That one has been deleted, or it\'s in the locked vault.'); });
+  keep.onAiToLetter(async ({ id, text }) => {
+    const d = await run(() => keep.letterDraft(id)); if (!d) return;
+    d.letter.body = String(text || '').replace(/^\s*dear [^\n]*\n+/i, '').replace(/\n+\s*yours (sincerely|faithfully)[\s\S]*$/i, '').trim();
+    letterForm(d, null);
+    toast('The draft is in the letter. Check every fact and fill in anything in [square brackets] before sending.', 7000);
+  });
   /** Key points read from a letter you received, with the sentence each came from. */
   function keyPointsHtml(e) {
     const pts = e.points || []; if (!pts.length) return '';
@@ -1967,7 +1976,7 @@
       <div id="askOut"></div></div><div class="df"><button class="btn" type="button" data-action="close">Close</button></div></form>`);
     const f = $('#askForm');
     f.elements.q.focus();
-    if ($('#askAi')) $('#askAi').onclick = () => { const q = f.elements.q.value.trim(); if (!q) { toast('Type a question first.'); return; } state.askQ = q; aiDialog('Ask: ' + q, 'ask', { q, caseName: f.elements.c.value }, {}); };
+    if ($('#askAi')) $('#askAi').onclick = () => { const q = f.elements.q.value.trim(); if (!q) { toast('Type a question first.'); return; } state.askQ = q; aiWindow('Ask: ' + q, 'ask', { q, caseName: f.elements.c.value }); };
     f.onsubmit = async (ev) => {
       ev.preventDefault();
       const q = f.elements.q.value.trim(); state.askQ = q;
@@ -2599,6 +2608,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.44.1', 'The secretary works in its own window', ['Explain, Draft a reply, Brief me, What next and Ask the secretary now open in their own window, so you can carry on using OpenSafe while it reads. Its taskbar button flashes when the answer is ready, and you can have more than one going.', 'In that window, click a [number] to open the letter in OpenSafe. A drafted reply has <b>Put it in a letter</b>, which opens it as a new letter in OpenSafe.']],
     ['2.44.0', 'Key points, and a secretary on your PC', ['<b>Key points</b>: when OpenSafe reads a letter, it picks out decisions, money, levels, what they want, dates, deadlines and your right to challenge it, with the letter\'s own sentence. They show on the letter, on the case\'s timeline, and in the case summary as <b>What they\'ve said</b>. Hide any that are wrong.', '<b>The secretary</b>: an AI that runs on this PC (through the free Ollama app), so your papers never leave it. <b>Explain this letter</b>, <b>Draft a reply…</b>, <b>Brief me on this case</b>, <b>What should I do next?</b> and <b>Ask the secretary</b>, each pointing to the letters it read. Set it up in Settings → Look &amp; layout → Secretary.']],
     ['2.43.1', 'Fix: menus closing by themselves', ['A menu (such as <b>More</b> on a letter) no longer closes by itself when OpenSafe finishes reading a file in the background.', 'Behind the scenes: the automatic checks that had stopped working (password protection and the vault, the document reader, letters) work again.']],
     ['2.43.0', 'Phone app: sort, edit, share, stolen, wish list, parking', ['Capture (the phone app): sort the inventory by name, value, place or type, show one type or place, and see what it\'s worth.', '<b>Edit details</b> on the phone: name, make, serial number, prices, dates and mileage, sent to the PC like other changes.', '<b>Share</b> an item, and <b>It\'s been stolen</b>: what to do, and a report with the serial number, registration and photos for the police and your insurer.', '<b>Wish list</b> and <b>Where I parked</b> (with walking directions back), on the phone only.', 'A reminder on the phone when things have been waiting two days to go to the PC.', '<b>Can take it back until</b> on items (PC and phone): the last day to return it, with a reminder.', '<b>Include manuals</b> when saving the inventory for the phone, to read them offline.']],
@@ -4680,9 +4690,9 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'new': itemForm(); break;
         case 'close': closeModal(); break;
         case 'storageDlg': await storageDialog(); break;
-        case 'aiExplain': { const en = libEntry(act.dataset.id); await aiDialog('Explain: ' + (en ? en.title : ''), 'explain', { id: act.dataset.id }, { saveTo: act.dataset.id }); break; }
+        case 'aiExplain': { const en = libEntry(act.dataset.id); await aiWindow('Explain: ' + (en ? en.title : ''), 'explain', { id: act.dataset.id }); break; }
         case 'aiReply': await aiReplyForm(act.dataset.id); break;
-        case 'aiCase': await aiDialog((act.dataset.mode === 'caseNext' ? 'What next: ' : 'Briefing: ') + act.dataset.case, act.dataset.mode, { caseName: act.dataset.case }, {}); break;
+        case 'aiCase': await aiWindow((act.dataset.mode === 'caseNext' ? 'What next: ' : 'Briefing: ') + act.dataset.case, act.dataset.mode, { caseName: act.dataset.case }); break;
         case 'aiSetup': closeModal(); state.stab = 'app'; go('settings'); setTimeout(() => { const c = $('#aiCard'); if (c) c.scrollIntoView({ block: 'start' }); }, 80); break;
         case 'aiPullBtn': await aiPull(act.dataset.model); break;
         case 'aiStop': if (state.aiJob) keep.aiCancel(state.aiJob); break;
