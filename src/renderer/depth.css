@@ -38,26 +38,26 @@ body.navdragging,body.navdragging *{cursor:grabbing!important;user-select:none}
 .navh{cursor:default}
 
 /* ---------- movement (only with .anim) ---------- */
-body.anim #view.enter > *{animation:rise .32s var(--ease-out) both}
+body.anim #view.enter > *{animation:rise .32s var(--ease-out) backwards}
 body.anim #view.enter > *:nth-child(2){animation-delay:.03s}body.anim #view.enter > *:nth-child(3){animation-delay:.06s}
 body.anim #view.enter > *:nth-child(4){animation-delay:.09s}body.anim #view.enter > *:nth-child(5){animation-delay:.12s}
 body.anim #view.enter > *:nth-child(n+6){animation-delay:.15s}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 /* figure tiles pop in one after another */
-body.anim #view.enter .card.stat,body.anim #view.enter .bstats .tile{animation:pop .4s var(--ease-out) both}
+body.anim #view.enter .card.stat,body.anim #view.enter .bstats .tile{animation:pop .4s var(--ease-out) backwards}
 body.anim #view.enter .card.stat:nth-child(2),body.anim #view.enter .bstats .tile:nth-child(2){animation-delay:.05s}
 body.anim #view.enter .card.stat:nth-child(3),body.anim #view.enter .bstats .tile:nth-child(3){animation-delay:.1s}
 body.anim #view.enter .card.stat:nth-child(4),body.anim #view.enter .bstats .tile:nth-child(4){animation-delay:.15s}
 @keyframes pop{from{opacity:0;transform:translateY(6px) scale(.97)}to{opacity:1;transform:none}}
 /* bars and meters fill up */
-body.anim #view.enter .bmeter span,body.anim #view.enter .bars .fill{animation:fill .7s var(--ease-out) .1s both;transform-origin:left}
+body.anim #view.enter .bmeter span,body.anim #view.enter .bars .fill{animation:fill .7s var(--ease-out) .1s backwards;transform-origin:left}
 @keyframes fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
-body.anim #view.enter .viz svg path,body.anim #view.enter .viz svg rect:not(.vhit){animation:grow .55s var(--ease-out) both;transform-box:fill-box;transform-origin:bottom}
+body.anim #view.enter .viz svg path,body.anim #view.enter .viz svg rect:not(.vhit){animation:grow .55s var(--ease-out) backwards;transform-box:fill-box;transform-origin:bottom}
 @keyframes grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
-body.anim #view.enter .viz .vline{stroke-dasharray:2400;animation:draw 1s var(--ease-out) both}
+body.anim #view.enter .viz .vline{stroke-dasharray:2400;animation:draw 1s var(--ease-out) backwards}
 @keyframes draw{from{stroke-dashoffset:2400}to{stroke-dashoffset:0}}
 /* list rows slide in (the first few) */
-body.anim #view.enter table.list tbody tr:nth-child(-n+12){animation:rowin .3s var(--ease-out) both}
+body.anim #view.enter table.list tbody tr:nth-child(-n+12){animation:rowin .3s var(--ease-out) backwards}
 body.anim #view.enter table.list tbody tr:nth-child(2){animation-delay:.02s}body.anim #view.enter table.list tbody tr:nth-child(3){animation-delay:.04s}
 body.anim #view.enter table.list tbody tr:nth-child(4){animation-delay:.06s}body.anim #view.enter table.list tbody tr:nth-child(5){animation-delay:.08s}
 body.anim #view.enter table.list tbody tr:nth-child(n+6){animation-delay:.1s}

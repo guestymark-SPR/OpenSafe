@@ -44,7 +44,7 @@ body.colourful .bmeter span{background:linear-gradient(90deg,var(--page),color-m
 body.anim #nav > button[data-hub].on .ic{animation:hub-hop .45s var(--ease-out,ease-out)}
 @keyframes hub-hop{0%{transform:scale(1)}35%{transform:scale(1.25) rotate(-8deg)}70%{transform:scale(.95)}100%{transform:none}}
 /* the page list under a section slides open */
-body.anim #nav .subnav .subbtn{animation:sub-in .28s var(--ease-out,ease-out) both}
+body.anim #nav .subnav .subbtn{animation:sub-in .28s var(--ease-out,ease-out) backwards}
 body.anim #nav .subnav .subbtn:nth-child(2){animation-delay:.03s} body.anim #nav .subnav .subbtn:nth-child(3){animation-delay:.06s}
 body.anim #nav .subnav .subbtn:nth-child(4){animation-delay:.09s} body.anim #nav .subnav .subbtn:nth-child(n+5){animation-delay:.12s}
 @keyframes sub-in{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}
@@ -61,7 +61,7 @@ body.anim .badge.bump{animation:bump .5s cubic-bezier(.2,1.6,.4,1)}
 body.anim .calday.today .calnum,body.anim .wkcol.today .wkhead b{animation:ring 1.6s ease-out 3}
 @keyframes ring{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--page) 55%,transparent)}100%{box-shadow:0 0 0 8px transparent}}
 /* calendar entries and week blocks pop in */
-body.anim #view.enter .calchip,body.anim #view.enter .wkev{animation:pop .3s var(--ease-out,ease-out) both}
+body.anim #view.enter .calchip,body.anim #view.enter .wkev{animation:pop .3s var(--ease-out,ease-out) backwards}
 /* "Checking…" and "Loading…" shimmer */
 body.anim .shimmer{background:linear-gradient(90deg,transparent 0,color-mix(in srgb,var(--page-soft) 90%,transparent) 50%,transparent 100%);background-size:200% 100%;animation:shimmer 1.3s linear infinite;border-radius:6px}
 @keyframes shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
@@ -79,3 +79,8 @@ body.colourful .gs .bmeter span{background:linear-gradient(90deg,var(--c2),var(-
 /* "Needs you" rows lean towards their own colours */
 body.colourful .card .rowi .ic{transition:transform .18s}
 body.anim .card .rowi[data-action]:hover .ic,body.anim .card .rowi[data-nav]:hover .ic{transform:scale(1.15)}
+/* an open menu always sits on top of what comes after it on the page (2.61.1): the part of the page holding it is lifted */
+#view .head:has(.menu:not(.hidden)),#view > *:not(.hubbar):has(.menu:not(.hidden)),#view .card:has(.menu:not(.hidden)),
+#view .tilebar:has(.menu:not(.hidden)),#view .calbar:has(.menu:not(.hidden)),#view .backline:has(.menu:not(.hidden)){position:relative;z-index:60}
+#view .head,#view .backline{position:relative;z-index:5}
+#view .hubbar:has(.menu:not(.hidden)){z-index:70}

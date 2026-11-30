@@ -3528,6 +3528,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.61.1', 'Menus on top again', ['Fixed: More and other drop-down menus opened behind the cards and filters below them, so they couldn\'t be read. Every menu now opens on top.', 'A long menu that doesn\'t fit the window now fits and scrolls inside.']],
     ['2.61.0', 'More colour and movement', ['<b>Colourful</b> look (Settings → Look & layout → Colour): each section and page in its own colour, in the sidebar, across the top of each page and on the cards. <b>Calm</b> keeps the plainer look.', 'More movement: figures count up, the section you open hops, new counts bump, today rings in the Calendar, and a ✓ gives a little burst of colour.', 'Fixed: animations only started after changing the Animations setting; they now follow it from the start (and turn off when Windows asks for less motion).']],
     ['2.60.0', 'Simpler to use', ['The secretary has its own <b>Settings → Secretary</b> tab, and every "Set it up" link goes straight there.', '<b>Getting started</b> now includes starting a case, the secretary and the phone app.', 'Phone calls open with what was said first; letters and calls with no files no longer show empty boxes, blank pictures or "0".', 'Money → Today: when Safe to spend can\'t be worked out, it says why in one line with the buttons to fix it.', 'Settings → how many days ahead you\'re reminded saves as soon as you change it.']],
     ['2.59.0', 'What I need to prove', ['A new tab on every case: the points you need to show, and the letters that back each one up, with the words that show it. Points with no evidence yet stand out.', '<b>Find letters that might show it</b> looks through the case for you; one click links a letter with the words it found.', 'In the case\'s <b>Bundle PDF</b>, the list can go at the front with the document number for each piece of evidence.']],
@@ -3887,10 +3888,14 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const opening = m.classList.contains('hidden');
     closeMenus();
     if (!opening) return;
-    m.classList.remove('hidden', 'up'); wrap.classList.add('open');
-    // open upwards if there's no room below
-    const r = m.getBoundingClientRect();
-    if (r.bottom > window.innerHeight - 8 && btn.getBoundingClientRect().top > r.height + 16) m.classList.add('up');
+    m.classList.remove('hidden', 'up'); m.style.maxHeight = ''; m.style.overflowY = ''; wrap.classList.add('open');
+    // open upwards if there's no room below; if it doesn't fit either way, it fits the room below and scrolls
+    const r = m.getBoundingClientRect(), b = btn.getBoundingClientRect(), v = $('#view');
+    const bottom = Math.min(window.innerHeight, v && v.contains(m) ? v.getBoundingClientRect().bottom : window.innerHeight) - 8;
+    if (r.bottom > bottom) {
+      if (b.top > r.height + 16) m.classList.add('up');
+      else { const below = bottom - r.top, above = b.top - 16; if (above > below + 80) { m.classList.add('up'); m.style.maxHeight = above + 'px'; } else m.style.maxHeight = Math.max(160, below) + 'px'; m.style.overflowY = 'auto'; }
+    }
     const first = m.querySelector('button'); if (first) first.focus({ preventScroll: true });
   }
   const dataAttrs = (d) => Object.entries(d || {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('');
