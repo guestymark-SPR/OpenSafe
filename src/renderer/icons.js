@@ -46,6 +46,7 @@
     duplicate: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M5 16V5.5A1.5 1.5 0 0 1 6.5 4H16"/>',
     chevron: '<path d="m9 6 6 6-6 6"/>',
     down: '<path d="m6 9 6 6 6-6"/>',
+    up: '<path d="m6 15 6-6 6 6"/>',
     back: '<path d="M15 6 9 12l6 6"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     users: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><path d="M15.5 5.6a3.2 3.2 0 0 1 0 6"/><path d="M17.5 14.8c1.6.6 2.6 2.2 3 4.7"/>',

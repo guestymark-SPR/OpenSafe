@@ -388,3 +388,19 @@ blockquote.pre{white-space:pre-wrap}
 .wkev .calchip small{display:block;opacity:.75}
 .calwrap.wide{grid-template-columns:1fr}
 .calside .btn{align-self:flex-start;font-size:12.5px;padding:4px 10px;min-height:0}
+/* What I need to prove */
+.proof .card{margin-bottom:8px}
+.proofpt{border-left:4px solid var(--c6,#3d8a3d)}.proofpt.gap{border-left-color:var(--c4,#c0392b)}
+.pfhead{display:flex;gap:10px;align-items:flex-start}
+.pfno{flex:none;width:24px;height:24px;border-radius:999px;background:var(--page-soft);color:var(--page);display:grid;place-items:center;font-weight:700;font-size:12.5px}
+.pflink{position:relative;margin:8px 0 0 34px;padding:6px 36px 6px 10px;border-radius:8px;background:var(--page-soft)}
+.pflink a{color:inherit;text-decoration:none}.pflink a:hover b{text-decoration:underline}
+.pflink blockquote{margin:4px 0 0;padding-left:8px;border-left:2px solid var(--page);font-size:12.5px;opacity:.9}
+.pflink > .btn{position:absolute;top:4px;right:4px}
+.pflink > .pill,.pflink > .btn.small:not(.ghost){position:static;margin-top:6px}
+.pfacts{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 0 34px}
+.pffind{margin-left:0}
+.pfadd{display:flex;gap:8px}.pfadd input{flex:1}
+.pffind{margin:8px 0 0 34px;padding:6px 8px 8px;border:1px dashed var(--line,rgba(127,127,127,.35));border-radius:10px}
+.pffind .pflink{margin-left:0;background:transparent;border:1px solid var(--line,rgba(127,127,127,.25))}
+.pffh{display:flex;justify-content:space-between;align-items:center;gap:8px}

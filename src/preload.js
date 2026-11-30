@@ -207,6 +207,8 @@ contextBridge.exposeInMainWorld('keep', {
   apptDelete: (id) => call('appt:delete', id),
   apptPack: (id, opts) => call('appt:pack', id, opts),
   calendarPdf: (opts) => call('calendar:pdf', opts),
+  proofSave: (name, list) => call('proof:save', name, list),
+  proofFind: (name, text) => call('proof:find', name, text),
   apptSuggest: (id) => call('appt:suggest', id),
   inboxDone: (ids) => call('inbox:done', ids),
   inboxReread: (id) => call('inbox:reread', id),

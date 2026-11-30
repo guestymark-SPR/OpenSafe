@@ -2911,6 +2911,30 @@ class Store {
     this.save();
     return m;
   }
+  /**
+   * What I need to prove in a case: each point, and the letters that back it up (with the words that show it).
+   * [{ id, text, notes, links: [{ id: libraryId, quote }] }]. Saved whole; links to letters that are gone are dropped.
+   */
+  saveProof(caseName, list) {
+    const name = cleanString(caseName, 120); if (!name) throw new Error('Choose a case.');
+    const cl = this.data.caseList = this.data.caseList || [];
+    let m = cl.find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (!m) { if (!this.libraryCases().some(c => c.name.toLowerCase() === name.toLowerCase())) throw new Error('Case not found'); m = { name, createdAt: nowIso() }; cl.push(m); }
+    const live = new Set(this._allLibrary().map(e => e.id));
+    m.proof = (Array.isArray(list) ? list : []).slice(0, 100).map(p => ({
+      id: /^[0-9a-f-]{36}$/i.test(String(p && p.id)) ? String(p.id) : uid(), text: cleanString(p && p.text, 500), notes: cleanString(p && p.notes, 2000),
+      links: (Array.isArray(p && p.links) ? p.links : []).filter((l, i, all) => l && live.has(String(l.id)) && all.findIndex(x => x && String(x.id) === String(l.id)) === i).map(l => ({ id: String(l.id), quote: cleanString(l.quote, 700) })).slice(0, 30)
+    })).filter(p => p.text);
+    this.save();
+    return m.proof;
+  }
+  /** The points with their letters' details, for showing and printing: { text, notes, links: [{ id, title, from, date, quote }], backed }. */
+  proofView(caseName) {
+    const m = (this.data.caseList || []).find(x => x.name.toLowerCase() === String(caseName || '').toLowerCase());
+    const all = new Map(this._allLibrary().map(e => [e.id, e]));
+    return ((m && m.proof) || []).map(p => { const links = p.links.filter(l => all.has(l.id)).map(l => { const e = all.get(l.id); return { id: e.id, title: e.title, from: e.from || '', date: e.docDate || e.textDate || (e.createdAt || '').slice(0, 10), sent: !!e.sent, quote: l.quote }; });
+      return { id: p.id, text: p.text, notes: p.notes, links, backed: links.length > 0 }; });
+  }
   /** Remove a case's name (its letters and calls stay, out of the case). */
   deleteCase(name) {
     const n = this.renameCase(name, '');

@@ -1880,6 +1880,14 @@ function registerIpc() {
   h('lib:markUpdate', (id, markId, patch) => libNote(store.updateMark(String(id), String(markId), patch || {})));
   h('lib:markRemove', (id, markId) => libNote(store.removeMark(String(id), String(markId))));
   h('lib:renameCase', (from, to) => libNote(store.renameCase(String(from || ''), String(to || ''))));
+  h('proof:save', (name, list) => { const r = store.saveProof(String(name || ''), list); notifyChanged(); return r; });
+  // letters that might back up a point: the best passages in the case, by its words (and by meaning when that's on)
+  h('proof:find', async (name, text) => {
+    const q = String(text || '').slice(0, 300), r = store.askPaperwork(q, String(name || ''));
+    const byMeaning = await meaningFind(q, String(name || ''));
+    const hits = byMeaning.length ? meaning.fuse(r.results, byMeaning, 8) : r.results.slice(0, 8);
+    const seen = new Set(); return hits.filter(h => !seen.has(h.id) && seen.add(h.id)).slice(0, 5).map(h => ({ id: h.id, title: h.title, from: h.from, date: h.date, passage: h.passage }));
+  });
   h('case:save', (c) => { const m = store.saveCase(c || {}); refreshSuggestionsSoon(); libChanged(); notifyChanged(); return m; });
   h('case:delete', (name) => { const n = store.deleteCase(String(name || '')); libChanged(); notifyChanged(); return n; });
   h('case:summary', (name) => store.caseSummary(String(name || '')));
@@ -1909,11 +1917,14 @@ function registerIpc() {
     const entries = ids.map(id => store.getLibraryEntry(id));
     // a case's summary and chronology at the front, with document numbers as in this bundle
     let frontHtml = '';
-    if (opts.caseSummary && opts.caseName) {
+    if ((opts.caseSummary || opts.proof) && opts.caseName) {
       const cb = require('./casebook');
       const order = bundle.orderEntries(entries, opts.order === 'newest' ? 'newest' : 'oldest'), docNos = {};
       order.forEach((e, i) => { docNos[e.id] = i + 1; });
-      frontHtml = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"></head><body>${cb.html(store.caseSummary(String(opts.caseName)), { bundle: true, docNos })}</body></html>`;
+      const parts = [];
+      if (opts.proof) parts.push(cb.proofHtml(String(opts.caseName), store.proofView(String(opts.caseName)), docNos));
+      if (opts.caseSummary) parts.push(cb.html(store.caseSummary(String(opts.caseName)), { bundle: true, docNos }));
+      frontHtml = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"></head><body>${parts.join('<div style="page-break-before:always"></div>')}</body></html>`;
     }
     const r = await dialog.showSaveDialog(win, {
       title: 'Save bundle PDF',

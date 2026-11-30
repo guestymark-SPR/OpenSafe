@@ -293,6 +293,7 @@
         <label class="switch s3" style="font-weight:500;display:flex;gap:10px"><input type="checkbox" name="contents" checked> Contents page at the front (date, who from, title, reference, page numbers)</label>
         <label class="switch s3" style="font-weight:500;display:flex;gap:10px"><input type="checkbox" name="numbers" checked> Page numbers on every page (“Page 3 of 40”)</label>
         ${state.view === 'case' && title ? `<label class="switch s3" style="font-weight:500;display:flex;gap:10px"><input type="checkbox" name="caseSummary" checked> The case's summary and chronology after the contents page, with document numbers</label>` : ''}
+        ${state.view === 'case' && title && ((caseMetaOf(state.caseName) || {}).proof || []).length ? `<label class="switch s3" style="font-weight:500;display:flex;gap:10px"><input type="checkbox" name="proof" checked> What I need to prove, with the document numbers that show each point</label>` : ''}
         ${entries.some(e => (e.marks || []).length) ? `<label class="switch s3" style="font-weight:500;display:flex;gap:10px"><input type="checkbox" name="marks"> Show my highlights, with my notes listed on the contents page</label>` : ''}
         <details class="s3 hidebox" ${lsGet('redactOn', false) ? 'open' : ''}><summary><b>Hide private details</b> <span class="faint">(optional)</span></summary>
           <p class="faint small" style="margin:6px 0">Blacks out what you choose on every page of this PDF. Your own copies aren't changed. Pages become pictures, so the PDF is bigger and its text can't be copied.</p>
@@ -306,6 +307,7 @@
       ev.preventDefault();
       const f = ev.target, el = f.elements, opts = { title: el.title.value, order: el.order.value, contents: el.contents.checked, numbers: el.numbers.checked };
       if (el.caseSummary && el.caseSummary.checked) { opts.caseSummary = true; opts.caseName = state.caseName; }
+      if (el.proof && el.proof.checked) { opts.proof = true; opts.caseName = state.caseName; }
       if (el.marks) opts.marks = el.marks.checked;
       const kinds = ['ni', 'bank', 'card', 'phone', 'email'].filter(k => el['hide_' + k].checked);
       const words = el.hideWords.value.split(/\n+/).map(w => w.trim()).filter(Boolean);
@@ -2844,6 +2846,32 @@
       passages(q, `<div class="note" style="margin-bottom:10px">The secretary ${why}, so here are the passages in your papers that best match. <button type="button" class="linkbtn" data-action="aiSetup">Set up the secretary…</button></div>`);
     };
   }
+  // ---------- What I need to prove: the points of a case, and the letters that back each one up ----------
+  const proofOf = (name) => JSON.parse(JSON.stringify((caseMetaOf(name) || {}).proof || []));
+  async function proofPut(name, list, msg) { const r = await run(() => keep.proofSave(name, list), msg); if (r) await refresh(); return r; }
+  function proofWire() {
+    const f = $('#pfAdd'); if (!f || f.dataset.wired) return; f.dataset.wired = '1';
+    f.onsubmit = async (ev) => { ev.preventDefault(); const name = state.caseName, t = f.elements.text.value.trim(); if (!t) return;
+      const list = proofOf(name); list.push({ text: t, notes: '', links: [] }); await proofPut(name, list, '✓ Point added'); const n = $('#pfAdd'); if (n) n.elements.text.focus(); };
+  }
+  function proofHtml(name) {
+    const list = proofOf(name), lib = new Map((state.snap.data.library || []).map(e => [e.id, e])), backed = list.filter(p => p.links.some(l => lib.has(l.id))).length;
+    const finds = state.proofFinds || {};
+    const card = (p, i) => {
+      const links = p.links.filter(l => lib.has(l.id)), f = finds[p.id];
+      return `<div class="card proofpt${links.length ? '' : ' gap'}"><div class="pfhead"><span class="pfno">${i + 1}</span><div style="flex:1;min-width:0"><b>${esc(p.text)}</b>${p.notes ? `<div class="meta">${esc(p.notes)}</div>` : ''}</div>
+          <span class="pill ${links.length ? 'good' : 'warn'}">${links.length ? `${icon('check')}${links.length} letter${links.length === 1 ? '' : 's'}` : 'No evidence yet'}</span>
+          ${dd('', [{ label: 'Edit the point…', action: 'proofEdit', data: { case: name, id: p.id }, icon: 'edit' }, { label: 'Move up', action: 'proofMove', data: { case: name, id: p.id, n: '-1' }, icon: 'up' }, { label: 'Move down', action: 'proofMove', data: { case: name, id: p.id, n: '1' }, icon: 'down' }, '-', { label: 'Delete the point', action: 'proofDel', data: { case: name, id: p.id }, icon: 'trash' }], { iconName: 'more', title: 'More' })}</div>
+        ${links.map(l => { const e = lib.get(l.id); return `<div class="pflink"><a href="#" data-action="libOpen" data-lib="${esc(e.id)}"><b>${esc(e.title)}</b></a> <span class="meta">${esc([e.sent ? 'You sent' : e.from, ukDate(onDate(e))].filter(Boolean).join(' · '))}</span>${l.quote ? `<blockquote>${esc(l.quote)}</blockquote>` : ''}<button class="btn ghost small" data-action="proofUnlink" data-case="${esc(name)}" data-id="${esc(p.id)}" data-lib="${esc(e.id)}" title="Take this letter off the point">${icon('trash')}</button></div>`; }).join('')}
+        <div class="pfacts"><button class="btn small" data-action="proofLink" data-case="${esc(name)}" data-id="${esc(p.id)}">${icon('plus')}Link a letter…</button><button class="btn small" data-action="proofFind" data-case="${esc(name)}" data-id="${esc(p.id)}">${icon('search')}Find letters that might show it</button></div>
+        ${f ? `<div class="pffind"><div class="pffh"><span class="meta">Passages in this case that might show it (by their words${(state.snap.data.settings.ai || {}).meaning ? ' and meaning' : ''}); check each one:</span><button class="btn ghost small" data-action="proofFindClose" data-id="${esc(p.id)}">Close</button></div>${f.loading ? '<span class="meta">Looking…</span>' : f.hits.length ? f.hits.map(h => `<div class="pflink"><a href="#" data-action="libOpen" data-lib="${esc(h.id)}"><b>${esc(h.title)}</b></a> <span class="meta">${esc([h.from, ukDate(h.date)].filter(Boolean).join(' · '))}</span><blockquote>${esc(h.passage)}</blockquote>${p.links.some(l => l.id === h.id) ? '<span class="pill good">Linked</span>' : `<button class="btn small" data-action="proofUse" data-case="${esc(name)}" data-id="${esc(p.id)}" data-lib="${esc(h.id)}" data-q="${esc(h.passage)}">${icon('plus')}Link, with these words</button>`}</div>`).join('') : '<span class="meta">Nothing in this case matches. Try other words in the point, or link a letter yourself.</span>'}</div>` : ''}
+      </div>`;
+    };
+    return `<div class="proof">
+      <p class="muted" style="margin:0 0 8px">The points you need to show, for a tribunal, a review, a complaint or your MP, and the letters that back each one up, with the words that show it. ${list.length ? `<b>${backed} of ${list.length}</b> backed up${list.length - backed ? `; <b>${list.length - backed}</b> still need${list.length - backed === 1 ? 's' : ''} evidence` : ''}. It can go at the front of the case's bundle (Print or PDF → Bundle PDF).` : ''}</p>
+      ${list.map(card).join('')}
+      <form class="card pfadd" id="pfAdd"><input name="text" maxlength="500" placeholder="A point to prove, e.g. My income is my pension, not my Army salary" required><button class="btn primary" type="submit">${icon('plus')}Add</button></form></div>`;
+  }
   function viewCase() {
     const name = state.caseName || '';
     const list = libEntries('document').concat(libEntries('data')).filter(e => (e.caseName || '').toLowerCase() === name.toLowerCase())
@@ -2856,12 +2884,13 @@
         ${dd('Print or PDF', [{ label: 'Bundle PDF of the case…', action: 'libBundle', data: { ids }, icon: 'printer' }, { label: 'Summary & chronology PDF…', action: 'libCasePdf', icon: 'file' }], { iconName: 'printer', title: 'Print or PDF' })}
         ${dd('More', [{ label: 'Edit case: name, aim and notes…', action: 'libCaseEdit', icon: 'edit' }, '-', { label: 'Start a complaint…', action: 'libComplaintNew', icon: 'alert' }, { label: 'Subject access request…', action: 'libSarNew', icon: 'mail' }, { label: 'Draft a statement…', action: 'libStatementNew', icon: 'file' }, { label: 'Write a letter in this case…', action: 'libLetterNew', icon: 'edit' }, { label: 'Log a phone call…', action: 'libCallNew', icon: 'phone' }, { label: 'Add documents to this case…', action: 'libCaseAdd', icon: 'plus' }, '-', { label: 'Rename case…', action: 'libCaseEdit', icon: 'edit' }, { label: 'Delete case…', action: 'libCaseDelete', icon: 'trash', danger: true }])}</div>
       ${caseSummaryHtml(name)}
-      <div class="seg casetabs" role="tablist"><button class="${!['chron', 'plan'].includes(state.caseTab) ? 'on' : ''}" data-action="caseTab" data-v="time">${icon('calendar')}Timeline</button><button class="${state.caseTab === 'chron' ? 'on' : ''}" data-action="caseTab" data-v="chron">${icon('sheet')}Chronology</button><button class="${state.caseTab === 'plan' ? 'on' : ''}" data-action="caseTab" data-v="plan" title="Mind map, pros and cons, steps and budget for this case">${icon('mindmap')}Plan${(p => p && p.tasks.length ? ` (${p.tasks.filter(k => k.done).length}/${p.tasks.length})` : '')((caseMetaOf(name) || {}).plan)}</button></div>
+      <div class="seg casetabs" role="tablist"><button class="${!['chron', 'plan', 'proof'].includes(state.caseTab) ? 'on' : ''}" data-action="caseTab" data-v="time">${icon('calendar')}Timeline</button><button class="${state.caseTab === 'chron' ? 'on' : ''}" data-action="caseTab" data-v="chron">${icon('sheet')}Chronology</button><button class="${state.caseTab === 'plan' ? 'on' : ''}" data-action="caseTab" data-v="plan" title="Mind map, pros and cons, steps and budget for this case">${icon('mindmap')}Plan${(p => p && p.tasks.length ? ` (${p.tasks.filter(k => k.done).length}/${p.tasks.length})` : '')((caseMetaOf(name) || {}).plan)}</button><button class="${state.caseTab === 'proof' ? 'on' : ''}" data-action="caseTab" data-v="proof" title="The points you need to show, and the letters that back each one up">${icon('check')}What I need to prove${(p => p.length ? ` (${p.filter(x => x.links.length).length}/${p.length})` : '')((caseMetaOf(name) || {}).proof || [])}</button></div>
+      ${state.caseTab === 'proof' ? proofHtml(name) : ''}
       ${state.caseTab === 'plan' ? `<div class="caseplan">${dd('Ask about the plan', [{ label: 'What am I missing?', action: 'planAiWin', data: { kind: 'planReview' }, icon: 'alert' }, { label: 'What should I do next on the plan?', action: 'planAiWin', data: { kind: 'planNext' }, icon: 'check' }], { iconName: 'users', title: 'Secretary: an AI on this PC' })}<button class="btn" data-action="planPdf">${icon('printer')}PDF of the plan…</button><button class="btn" data-action="planCopy">${icon('copy')}Copy as text</button></div>${planHtml({ caseName: name }, name)}` : ''}
       ${state.caseTab === 'chron' ? caseChronHtml(name) : ''}
-      ${state.caseTab === 'plan' ? '' : complaintsHtml(name)}
-      ${state.caseTab === 'plan' ? '' : caseMoneyHtml(name)}
-      ${['chron', 'plan'].includes(state.caseTab) ? '' : !list.length ? '<div class="card empty">Nothing in this case yet. Add letters with <b>More → Add documents to this case…</b>, log a call, or write a letter in it.</div>' : `<div class="timeline">${list.map(e => {
+      ${['plan', 'proof'].includes(state.caseTab) ? '' : complaintsHtml(name)}
+      ${['plan', 'proof'].includes(state.caseTab) ? '' : caseMoneyHtml(name)}
+      ${['chron', 'plan', 'proof'].includes(state.caseTab) ? '' : !list.length ? '<div class="card empty">Nothing in this case yet. Add letters with <b>More → Add documents to this case…</b>, log a call, or write a letter in it.</div>' : `<div class="timeline">${list.map(e => {
         const d = onDate(e), y = d.slice(0, 4);
         const yr = y !== lastYear ? `<div class="tyear">${esc(y)}</div>` : ''; lastYear = y;
         return `${yr}<div class="titem ${e.call ? 'call' : e.sent ? 'sent' : 'recv'}" data-action="libOpen" data-lib="${esc(e.id)}">
@@ -3463,6 +3492,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.59.0', 'What I need to prove', ['A new tab on every case: the points you need to show, and the letters that back each one up, with the words that show it. Points with no evidence yet stand out.', '<b>Find letters that might show it</b> looks through the case for you; one click links a letter with the words it found.', 'In the case\'s <b>Bundle PDF</b>, the list can go at the front with the document number for each piece of evidence.']],
     ['2.58.0', 'Print the calendar; the secretary gets you ready', ['<b>Calendar → Print…</b>: the month or the week as a PDF to print.', 'In an appointment, <b>Suggest…</b>: the secretary reads the letter and the case and suggests questions to ask and things to bring. Tick the ones you want; they go into the appointment and its pack.']],
     ['2.57.0', 'Calendar and speaking on the phone', ['<b>OpenSafe Capture → Calendar</b>: a month with your appointments, reminders and bills. Add, change or delete appointments on the phone; they come to the PC with your next Send.', '<b>Speak instead of typing</b>: a microphone button on every box for writing in Capture. On the phone itself where Chrome can (after a one-time English download); otherwise it asks before using Chrome\'s online speech service.', 'Capture\'s quick buttons now include <b>Calendar</b> and <b>Log a call</b>.']],
     ['2.56.0', 'Week view and appointment packs', ['<b>Calendar → Week</b>: appointments as blocks at their times, side by side when they overlap. Click an empty half-hour to add one there.', 'Appointments can hold <b>your questions</b> and <b>what to bring</b>.', '<b>Appointment pack…</b> makes one PDF to take along: when and where, your questions with space for answers, a tick list of what to bring, the letter\'s key points, the latest events in the case, then the letters you choose.']],
@@ -4142,6 +4172,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     markTerms(v); a11y(v);
     if (state.view === 'phone') { loadCapture(); loadPhone(); const d = $('#wifiDetails'); if (d) d.ontoggle = () => { state.wifiOpen = d.open; }; }
     if (state.view === 'item') wireDrop();
+    if (state.view === 'case' && state.caseTab === 'proof') proofWire();
     wirePlan();
     if (state.view === 'docs' || state.view === 'files') wireLibrary();
     if (state.view === 'libitem') loadLibItem();
@@ -5912,7 +5943,31 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'findDupes': duplicatesView(); break;
         case 'findDupes2': dupesDialog(act.dataset.scope); break;
         case 'sortDlg': sortDialog(); break;
-        case 'caseTab': await planFlush(); state.caseTab = act.dataset.v; render(); break;
+        case 'caseTab': await planFlush(); state.caseTab = act.dataset.v; render(); if (state.caseTab === 'proof') proofWire(); break;
+        case 'proofEdit': { const name = act.dataset.case, list = proofOf(name), p = list.find(x => x.id === act.dataset.id); if (!p) break;
+          openModal(`<form class="dialog" id="pfEd"><div class="dh"><h2>Edit the point</h2></div><div class="db"><label class="f s3">The point<input name="text" maxlength="500" required value="${esc(p.text)}"></label><label class="f s3">Notes (why it matters, what's still needed)<textarea name="notes" rows="3" maxlength="2000">${esc(p.notes || '')}</textarea></label></div><div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
+          $('#pfEd').onsubmit = async (ev) => { ev.preventDefault(); p.text = ev.target.elements.text.value; p.notes = ev.target.elements.notes.value; closeModal(); await proofPut(name, list, 'Saved'); };
+          break; }
+        case 'proofMove': { const name = act.dataset.case, list = proofOf(name), i = list.findIndex(x => x.id === act.dataset.id), j = i + Number(act.dataset.n); if (i < 0 || j < 0 || j >= list.length) break; [list[i], list[j]] = [list[j], list[i]]; await proofPut(name, list); break; }
+        case 'proofDel': { const name = act.dataset.case, list = proofOf(name); if (!confirm('Delete this point? The letters stay in the case.')) break; await proofPut(name, list.filter(x => x.id !== act.dataset.id), 'Point deleted'); break; }
+        case 'proofUnlink': { const name = act.dataset.case, list = proofOf(name), p = list.find(x => x.id === act.dataset.id); if (!p) break; p.links = p.links.filter(l => l.id !== act.dataset.lib); await proofPut(name, list); break; }
+        case 'proofUse': { const name = act.dataset.case, list = proofOf(name), p = list.find(x => x.id === act.dataset.id); if (!p) break; p.links.push({ id: act.dataset.lib, quote: act.dataset.q }); await proofPut(name, list, '✓ Linked'); proofWire(); break; }
+        case 'proofFind': { const name = act.dataset.case, p = proofOf(name).find(x => x.id === act.dataset.id); if (!p) break;
+          state.proofFinds = state.proofFinds || {}; state.proofFinds[p.id] = { loading: true, hits: [] }; render(); proofWire();
+          let hits = []; try { hits = await keep.proofFind(name, p.text + (p.notes ? ' ' + p.notes : '')); } catch (_) {}
+          state.proofFinds[p.id] = { hits }; render(); proofWire(); break; }
+        case 'proofFindClose': if (state.proofFinds) delete state.proofFinds[act.dataset.id]; render(); break;
+        case 'proofLink': { const name = act.dataset.case, list = proofOf(name), p = list.find(x => x.id === act.dataset.id); if (!p) break;
+          const docs = (state.snap.data.library || []).filter(e => (e.caseName || '').toLowerCase() === name.toLowerCase()).sort((a, b) => onDate(b).localeCompare(onDate(a)));
+          openModal(`<form class="dialog" id="pfLk"><div class="dh"><h2>Letters that show: ${esc(p.text)}</h2></div><div class="db">
+            ${docs.length ? `<div class="rows s3" style="max-height:44vh;overflow:auto">${docs.map(e => `<label class="rowi"><input type="checkbox" name="d" value="${esc(e.id)}" ${p.links.some(l => l.id === e.id) ? 'checked' : ''}><span style="flex:1;min-width:0"><b>${esc(e.title)}</b> <span class="meta">${esc([e.sent ? 'You sent' : e.from, ukDate(onDate(e))].filter(Boolean).join(' · '))}</span></span></label>`).join('')}</div>` : '<p class="s3 meta">Nothing in this case yet.</p>'}
+            <label class="f s3">The words that show it (optional, copied from the letter)<textarea name="quote" rows="3" maxlength="700" placeholder="e.g. Your Armed Forces pension of £… a month starts on…"></textarea></label>
+            <p class="s3 faint small" style="margin:0">The words go with any letter you tick now that isn't already linked.</p></div>
+            <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
+          $('#pfLk').onsubmit = async (ev) => { ev.preventDefault(); const f = ev.target, on = new Set([...f.querySelectorAll('input[name=d]:checked')].map(x => x.value)), q = f.elements.quote.value.trim();
+            p.links = p.links.filter(l => on.has(l.id)); for (const id of on) if (!p.links.some(l => l.id === id)) p.links.push({ id, quote: q });
+            closeModal(); await proofPut(name, list, 'Saved'); proofWire(); };
+          break; }
         case 'caseSumToggle': state.sumOpen = state.sumOpen === false; render(); break;
         case 'ctNew': contactForm({}); break;
         case 'ctEdit': contactForm(state.cv.contacts[Number(act.dataset.i)]); break;

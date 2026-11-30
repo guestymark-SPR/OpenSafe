@@ -206,4 +206,12 @@ function ask(question, entries, { max = 12 } = {}) {
   return { terms: t.base, results };
 }
 
-module.exports = { chronology, summary, html, ask, terms, passages, partsOf, dateOf, stem, words };
+/** What I need to prove, for the front of a bundle: each point, with the documents (by their number in the bundle) and the words that show it. */
+function proofHtml(name, points, docNos = {}) {
+  const css = `<style>.pf{font:10.5pt/1.45 "Segoe UI",Arial,sans-serif;color:#111}.pf h1{font-size:17pt;margin:0 0 4pt}.pf table{border-collapse:collapse;width:100%;font-size:9.5pt}.pf th,.pf td{border:1px solid #ccc;padding:4pt 5pt;vertical-align:top;text-align:left}
+    .pf th{background:#f1f1f1}.pf td.n{width:16pt;font-weight:700}.pf .q{display:block;margin-top:2pt;font-style:italic;color:#333}.pf .gap{color:#a3271f;font-weight:600}.pf tr{page-break-inside:avoid}.pf .muted{color:#555;font-size:9pt}</style>`;
+  const rows = points.map((p, i) => `<tr><td class="n">${i + 1}</td><td><b>${esc(p.text)}</b>${p.notes ? `<div class="muted">${esc(p.notes)}</div>` : ''}</td><td>${p.links.length ? p.links.map(l => `<div>${docNos[l.id] ? `<b>Document ${docNos[l.id]}</b>: ` : ''}${esc(l.title)}${l.from ? ' (' + esc(l.from) + ')' : ''}${l.date ? ', ' + esc(ukDate(l.date)) : ''}${docNos[l.id] ? '' : ' <span class="muted">(not in this bundle)</span>'}${l.quote ? `<span class="q">“${esc(l.quote)}”</span>` : ''}</div>`).join('') : '<span class="gap">No evidence yet</span>'}</td></tr>`).join('');
+  return `${css}<div class="pf"><h1>${esc(name)}: what I need to show</h1><p class="muted">Each point, and the documents in this bundle that show it.</p>
+    <table><tr><th></th><th>Point</th><th>Evidence</th></tr>${rows || '<tr><td></td><td colspan="2">No points yet.</td></tr>'}</table></div>`;
+}
+module.exports = { proofHtml, chronology, summary, html, ask, terms, passages, partsOf, dateOf, stem, words };
