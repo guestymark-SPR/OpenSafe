@@ -204,7 +204,7 @@
       el.innerHTML = `${x.pic && /^image\//.test(x.pic.type) ? `<img src="${blobUrl(x.pic.blob)}" alt="">` : `<div class="ph">${window.icon ? icon('pound') : '£'}</div>`}<div class="t"><div class="n">${esc(x.shop || 'Receipt')} · ${esc(gbp(x.amount))}</div><div class="m">${esc([ukDate(x.date), x.category, x.paidWith === 'cash' ? 'Cash' : 'Card'].filter(Boolean).join(' · '))}</div>${x.note ? `<div class="m">${esc(x.note)}</div>` : ''}</div>${x.exportedAt ? '<span class="pill done">Sent</span>' : '<span class="pill">New</span>'}`;
       return el;
     }));
-    renderComing();
+    renderComing(); renderMoney();
     $('docsBox').classList.toggle('hidden', !docs.length);
     $('docList').replaceChildren(...docs.map(d => {
       const el = document.createElement('div'); el.className = 'item'; el.dataset.doc = d.id;
@@ -2071,6 +2071,37 @@
     const d = new Date(r.date + 'T00:00:00Z');
     return `<div class="crow ${r.days < 0 ? 'over' : r.days <= 7 ? 'soon' : ''}" ${r.itemId ? `data-act="invItemOpen" data-id="${esc(r.itemId)}"` : ''}><span class="cd">${d.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' })}<b>${d.getUTCDate()}</b></span><span class="ct"><div>${esc(r.kind)}: ${esc(r.name)}</div><div>${r.days < 0 ? 'Overdue, ' : ''}${whenText(r.days)}${r.phone ? ' · logged on this phone' : ''}</div></span></div>`;
   }
+  // ---------- money: safe to spend, bills due and spending against limits, from the PC ----------
+  const mgbp = (p) => (p < 0 ? '−' : '') + '£' + (Math.abs(p || 0) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  /** Safe to spend a day: what the PC worked out, shared over the days left from today on this phone. */
+  function moneyNow() {
+    const m = inv && inv.money; if (!m) return null;
+    const today = todayLocal(), s = m.safe;
+    if (!s) return { m };
+    const days = Math.max(1, Math.round((Date.parse(s.payday) - Date.parse(today)) / 864e5));
+    const passed = today >= s.payday;
+    return { m, days, passed, perDay: passed ? null : Math.floor(s.left / days) };
+  }
+  function renderMoney() {
+    const x = moneyNow();
+    $('moneyCard').classList.toggle('hidden', !x);
+    if (!x) return;
+    const { m } = x, s = m.safe, next = (m.due || []).find(d => d.date >= todayLocal());
+    $('moneyBody').innerHTML = s && !x.passed ? (s.left < 0 ? `<span class="mlbl">Short before payday</span><b class="mbig bad">${mgbp(-s.left)}</b>` : `<span class="mlbl">Safe to spend</span><b class="mbig">${mgbp(x.perDay)}<small> a day</small></b><span class="muted small">${mgbp(s.left)} until ${s.untilEnd ? 'the end of the month' : 'payday, ' + ukDate(s.payday)}</span>`)
+      : `<span class="mlbl">Money</span><span class="muted">${m.stale ? 'Import a newer statement on the PC, then send a new inventory file.' : x.passed ? 'Payday has passed: send a new inventory file from the PC.' : 'Bills and spending from the PC.'}</span>`;
+    if (next) $('moneyBody').innerHTML += `<span class="muted small">Next: ${esc(next.name)} ${next.kind === 'income' ? '+' : '−'}${mgbp(next.amount)}, ${ukDate(next.date)}</span>`;
+  }
+  function showMoney() {
+    const x = moneyNow(); if (!x) return;
+    const { m } = x, today = todayLocal(), due = (m.due || []).filter(d => d.date >= today);
+    sheet(`<h2>💷 Money</h2>
+      ${m.safe && !x.passed ? `<p>${m.safe.left < 0 ? `<b class="bad">Short by ${mgbp(-m.safe.left)}</b> before ${m.safe.untilEnd ? 'the end of the month' : 'payday'}.` : `<b>${mgbp(x.perDay)} a day</b> is safe to spend: ${mgbp(m.safe.left)} over the ${x.days} day${x.days === 1 ? '' : 's'} until ${m.safe.untilEnd ? 'the end of the month' : 'payday on ' + ukDate(m.safe.payday)}.`}</p>` : ''}
+      <h3>Due in the next two weeks</h3>${due.length ? `<ul class="stocklist">${due.map(d => `<li>${esc(d.name)}<small>${ukDate(d.date)} · ${d.kind === 'income' ? '+' : '−'}${mgbp(d.amount)}</small></li>`).join('')}</ul>` : '<p class="muted">Nothing due.</p>'}
+      ${(m.limits || []).length ? `<h3>Spending this month</h3><ul class="stocklist">${m.limits.map(c => `<li>${esc(c.name)}<small>${mgbp(c.spent)}${c.limit ? ` of ${mgbp(c.limit)} limit${c.spent > c.limit ? ' · over' : ` · ${mgbp(c.limit - c.spent)} left`}` : c.usual ? ` · usually ${mgbp(c.usual)}` : ''}</small></li>`).join('')}</ul>` : ''}
+      ${(m.tips || []).length ? `<h3>Tips</h3><ul class="stocklist">${m.tips.map(t => `<li>${esc(t.title)}<small>${esc(t.text)}</small></li>`).join('')}</ul>` : ''}
+      <p class="muted small">Worked out on your PC on ${ukDate(m.at)} from statements up to ${ukDate(m.latest)}${(m.leftOut || []).length ? ` (left out: ${esc(m.leftOut.join(', '))})` : ''}. Spending since then isn't counted here: import a newer statement on the PC and send a new inventory file to bring it up to date.</p>
+      <button class="btn" data-act="closeSheet">Close</button>`);
+  }
   function renderComing() {
     const all = comingList(), near = all.filter(r => r.days <= 30);
     $('coming').classList.toggle('hidden', !near.length);
@@ -2316,6 +2347,7 @@
       case 'grabFilter': grabOnly = !grabOnly; renderInv(); break;
       case 'trips': showTrips(); break;
       case 'projects': showProjects(); break;
+      case 'money': showMoney(); break;
       case 'project': showProject(a.dataset.id); break;
       case 'projTick': projTick(a.dataset.id, a.dataset.task); break;
       case 'docs': showDocs(''); break;

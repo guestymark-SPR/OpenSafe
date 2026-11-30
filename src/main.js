@@ -73,7 +73,7 @@ function budgetNow() {
   const carried = Object.fromEntries([...keys].map(k => [k, B.carried(b.categories, k, spentBy)]));
   // balances and forecast
   const balances = B.accountBalances(b.transactions);
-  const accounts = Object.entries(balances).map(([name, x]) => { const a = b.accounts[name] || {}; const kind = a.kind || 'current'; return { name, kind, forecast: a.forecast !== false && kind === 'current', ...x }; });
+  const accounts = Object.entries(balances).map(([name, x]) => { const a = b.accounts[name] || {}; const kind = a.kind || 'current'; return { name, kind, forecast: a.forecast !== false && kind === 'current', remind: !a.noReminder, ...x }; });
   // accounts counted in the forecast: not one whose latest balance is a month or more older than its latest payment
   // (a balance read from an old or wrongly dated row), nor one whose statements stop six weeks or more before the newest
   const counted = accounts.filter(a => a.forecast);
@@ -121,7 +121,8 @@ function budgetNow() {
   check.potential = (check.fees.perYear || 0) + check.small.reduce((t, g) => t + Math.round(g.perYear / 2), 0) + check.rising.reduce((t, r) => t + r.perYear, 0) + check.doubles.reduce((t, d) => t + d.amount, 0);
   check.made = { list: b.savingsMade.slice().reverse(), perYear: b.savingsMade.reduce((t, x) => t + x.perYear, 0) };
   let habits = null; try { habits = require('./habits').habits(b, today, b.tipsHidden || {}); } catch (_) { habits = null; }
-  return { leftOut, safe, week, habits, today, nowKey, periods, months, carried, accounts, forecast: fc, found, check, sinking: B.sinking(b.regular, today), netWorth: nw, debts, alerts,
+  let tidy = []; try { tidy = store.tidyRegularNames(false); } catch (_) { tidy = []; }
+  return { tidy, leftOut, safe, week, habits, today, nowKey, periods, months, carried, accounts, forecast: fc, found, check, sinking: B.sinking(b.regular, today), netWorth: nw, debts, alerts,
     flex: B.flexPlan(b, today, b.settings.flexLimit),
     plan: B.plan(b, today), goals: Object.fromEntries(b.goals.map(g => [g.id, B.goalStatus(g, b.transactions, today)])) };
 }
@@ -362,7 +363,7 @@ const UNDOABLE = {
   'asset:delete': 'Item deleted', 'asset:deleteMany': (ids) => `${(ids || []).length} items deleted`, 'asset:bulk': (ids) => `${(ids || []).length} item${(ids || []).length === 1 ? '' : 's'} changed`,
   'lib:delete': 'Deleted', 'lib:move': 'Moved', 'lib:folderAdd': 'New folder', 'dupes:libMerge': 'Merged', 'dupes:namesMerge': 'Merged', 'dupes:notDup': 'Marked as not duplicates', 'place:rename': 'Place renamed', 'lib:folderRename': 'Folder renamed', 'lib:folderRemove': 'Folder removed', 'lib:renameCase': 'Case renamed', 'lib:markRemove': 'Highlight removed',
   'trip:delete': 'Packing list deleted', 'policy:delete': 'Policy deleted', 'complaint:delete': 'Complaint deleted', 'policy:historyRemove': 'Premium year deleted', 'service:delete': 'Service entry deleted', 'value:remove': 'Valuation removed',
-  'budget:txCategory': 'Category changed', 'budget:txDelete': 'Transactions deleted', 'budget:txCase': 'Case changed', 'budget:txProject': 'Project changed', 'budget:txSplits': 'Split changed', 'budget:txGoal': 'Goal changed',
+  'budget:txCategory': 'Category changed', 'budget:txDelete': 'Transactions deleted', 'budget:txCase': 'Case changed', 'budget:txProject': 'Project changed', 'budget:txEdit': 'Transaction changed', 'budget:tidyNames': (c) => c ? 'Names tidied' : null, 'budget:txSplits': 'Split changed', 'budget:txGoal': 'Goal changed',
   'budget:review': (id, a) => a === 'cancel' ? 'Bill marked cancelled' : 'Bill kept', 'budget:regularDelete': 'Bill deleted', 'budget:goalDelete': 'Goal deleted', 'budget:debtDelete': 'Debt deleted',
   'budget:otherDelete': 'Deleted', 'budget:categories': 'Categories changed', 'budget:ruleDelete': 'Rule deleted', 'budget:undo': 'Import taken back', 'budget:dismiss': 'Hidden', 'budget:ignoreFound': 'Hidden',
   'budget:savingMadeRemove': 'Removed', 'budget:goalMoneyRemove': 'Removed',
@@ -1429,7 +1430,7 @@ function registerIpc() {
       res = { added: 0, duplicates: 0, categorised: 0, matched: 0, priceChanges: [], importIds: [], toGoals: 0 };
       const parts = f.parts.filter(pt => pt.result && pt.result.ok).sort((a, b) => (a.result.transactions[0] || {}).date > (b.result.transactions[0] || {}).date ? 1 : -1);
       for (const pt of parts) { const x = store.importTransactions(pt.result.transactions, { bank: f.bank, account: acct, loose: !!pt.result.fromPdf, file: pt.name });
-        for (const k of ['added', 'duplicates', 'categorised', 'matched', 'toGoals']) res[k] += x[k] || 0; res.priceChanges.push(...x.priceChanges); res.importIds.push(x.importId); }
+        for (const k of ['added', 'duplicates', 'categorised', 'matched', 'toGoals']) res[k] += x[k] || 0; res.priceChanges.push(...x.priceChanges); res.importIds.push(x.importId); (res.oddDates = res.oddDates || []).push(...(x.oddDates || [])); }
       res.importId = res.importIds[res.importIds.length - 1];
       res.files = parts.length;
     } else {
@@ -1448,6 +1449,8 @@ function registerIpc() {
   h('budget:undo', (id) => { const n = store.undoImport(id); notifyChanged(); return n; });
   h('budget:categories', (list) => { const r = store.saveBudgetCategories(list); notifyChanged(); return r; });
   h('budget:txCategory', (ids, cat, rule) => { const r = store.setTransactionCategory(ids, cat, rule); notifyChanged(); return r; });
+  h('budget:txEdit', (id, patch) => { const r = store.editTransaction(String(id), patch); notifyChanged(); return r; });
+  h('budget:tidyNames', (change) => { const r = store.tidyRegularNames(!!change); if (change) notifyChanged(); return r; });
   h('budget:tipHide', (key) => { const b = store.budget(); b.tipsHidden = b.tipsHidden || {}; const d = new Date(); d.setDate(d.getDate() + 90); b.tipsHidden[String(key).slice(0, 80)] = d.toISOString().slice(0, 10); store.save(); notifyChanged(); return true; });
   h('budget:txProject', (ids, id) => { const r = store.setTransactionProject(Array.isArray(ids) ? ids.map(String) : [], String(id || '')); notifyChanged(); return r; });
   h('budget:txCase', (ids, name) => { const r = store.setTransactionCase(ids, name); notifyChanged(); return r; });
@@ -1990,7 +1993,20 @@ function registerIpc() {
       htmlToPdf: renderHtmlToPdf,
       fileHtml: (name, buf) => bundle.fileHtml(name, buf, viewer)
     }) : { docs: [], skipped: [], pages: 0 };
-    const view = phoneview.buildView(store, { includeVault: withVault, makeThumb, makePhoto, docs: pd.docs });
+    // Money for the phone: safe to spend, bills due in the next two weeks, and spending against limits (as of now)
+    let money = null;
+    try {
+      const bn = budgetNow(), b = store.budget();
+      if (b.transactions.length) {
+        const by = (bn.months[bn.nowKey] || {}).by || {}, usual = Object.fromEntries(((bn.habits && bn.habits.categories) || []).map(r => [r.id, r.usual]));
+        money = { at: bn.today, safe: bn.safe && !bn.safe.stale ? { left: bn.safe.left, payday: bn.safe.payday, untilEnd: bn.safe.untilEnd, from: bn.safe.from } : null,
+          stale: !!(bn.safe && bn.safe.stale), latest: b.transactions.reduce((m, t) => t.date > m ? t.date : m, ''),
+          due: budgetCalc.dueSoon(b.regular, bn.today, 14), leftOut: (bn.leftOut || []).map(a => a.name),
+          limits: b.categories.filter(c => c.kind === 'spend' && (c.limit || by[c.id])).map(c => ({ name: c.name, limit: c.limit || 0, spent: by[c.id] || 0, usual: usual[c.id] || 0 })).sort((x, y) => y.spent - x.spent).slice(0, 12),
+          tips: ((bn.habits && bn.habits.tips) || []).slice(0, 3).map(t => ({ title: t.title, text: t.text, yearly: t.yearly })) };
+      }
+    } catch (_) { money = null; }
+    const view = phoneview.buildView(store, { includeVault: withVault, makeThumb, makePhoto, docs: pd.docs, money });
     const text = phoneview.encryptView(view, String(passphrase || ''));
     const r = await dialog.showSaveDialog(win, {
       title: 'Save inventory for your phone',

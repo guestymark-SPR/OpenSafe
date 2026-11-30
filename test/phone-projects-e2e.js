@@ -31,7 +31,9 @@ let plan = pc.planOp({ project: proj.id }, 'addNodes', { texts: ['Hull', 'Engine
 plan = pc.planOp({ project: proj.id }, 'addTasks', { texts: ['Order antifoul', 'Book the lift-out'], node: plan.map.nodes[1].id });
 plan.tasks[0].cost = 18550; plan.tasks[1].due = '2026-12-02'; plan.budget = 100000;
 pc.savePlan({ project: proj.id }, plan);
-const fileText = pv.encryptView(pv.buildView(pc, {}), 'phone pass 1');
+const iso = (d) => d.toISOString().slice(0, 10), inDays = (n) => iso(new Date(Date.now() + n * 864e5));
+const money = { at: inDays(0), latest: inDays(-2), safe: { left: 100000, payday: inDays(10), untilEnd: false, from: inDays(-2) }, due: [{ date: inDays(2), name: 'Rent', amount: 65000, kind: 'bill' }], limits: [{ name: 'Groceries', limit: 30000, spent: 12000, usual: 28000 }], tips: [{ title: 'Eating out and takeaways', text: 'About 5 times a month.', yearly: 36000 }], leftOut: [] };
+const fileText = pv.encryptView(pv.buildView(pc, { money }), 'phone pass 1');
 
 app.whenReady().then(async () => {
   await new Promise(r => server.listen(0, 'localhost', r));
@@ -51,6 +53,13 @@ app.whenReady().then(async () => {
     await js(`(() => { const dt = new DataTransfer(); dt.items.add(new File([${JSON.stringify(fileText)}], 'inv.opensafe-view')); const i = document.getElementById('invFile'); i.files = dt.files; i.dispatchEvent(new Event('change')); })()`);
     await wait(500);
     await js(`document.getElementById('invUnlock').pass.value = 'phone pass 1'; document.getElementById('invUnlock').requestSubmit()`); await wait(2000);
+    await js(`document.querySelector('#tabs [data-tab=home]').click()`); await wait(400);
+    R.moneyCard = await js(`document.getElementById('moneyCard').classList.contains('hidden') ? 'hidden' : document.getElementById('moneyBody').innerText.replace(/\\s+/g, ' ')`);
+    await js(`document.getElementById('moneyBody').click()`); await wait(400);
+    R.moneySheet = (await sheetText()).split('\n').filter(Boolean).slice(0, 8);
+    await shot('pp0-money');
+    await js(`document.querySelector('[data-act=closeSheet]').click()`); await wait(200);
+    await js(`document.querySelector('#tabs [data-tab=inv]').click()`); await wait(300);
     R.chip = await js(`!document.getElementById('projectsChip').classList.contains('hidden')`);
     await js(`document.getElementById('projectsChip').click()`); await wait(300);
     R.list = (await sheetText()).split('\n').filter(Boolean).slice(0, 3);

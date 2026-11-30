@@ -164,13 +164,13 @@ test('2.47.1: Found in your statements: older statements, references that change
   ['2026-07-05', '2026-08-05', '2026-09-05', '2026-10-05'].forEach((d, i) => t.push({ id: 'sky' + i, date: d, description: 'SKY DIGITAL REF X' + (i + 3) + 'Y', amount: -4500, account: 'Starling' }));
   const f = B.findRegular(t, [], [], '2026-11-30'); // statements end on 31 October; today is a month later
   const names = f.map(x => x.name).sort();
-  assert.deepEqual(names, ['COUNCIL TAX', 'O2 MOBILE', 'OCTOPUS ENERGY', 'SKY DIGITAL REF', 'VETERANS UK GIP']);
+  assert.deepEqual(names, ['COUNCIL TAX', 'O2 MOBILE', 'OCTOPUS ENERGY', 'SKY DIGITAL', 'VETERANS UK GIP']); // tidied: no trailing "REF"
   assert.ok(f.every(x => x.every === 'month'));
   assert.equal(f.find(x => x.name === 'VETERANS UK GIP').kind, 'income');
   // the text it matches is in every one of the payments, so future ones are picked up
   for (const x of f) assert.ok(t.filter(y => B.payeeKey(y.description) === x.key).every(y => y.description.toLowerCase().includes(x.match.toLowerCase())), x.name);
   // once added as a bill, it isn't suggested again
-  assert.ok(!B.findRegular(t, [], [{ match: 'SKY DIGITAL REF', kind: 'bill' }], '2026-11-30').some(x => x.name === 'SKY DIGITAL REF'));
+  assert.ok(!B.findRegular(t, [], [{ match: 'SKY DIGITAL REF', kind: 'bill' }], '2026-11-30').some(x => x.name === 'SKY DIGITAL'));
 });
 
 test('2.47.2: payments to well-known shops get a category (your rules first; money in left alone)', () => {
@@ -217,4 +217,30 @@ test('2.49: safe to spend until payday, due this week, and categories for found 
   assert.equal(guessCategory('Octopus Energy', 'bill'), 'Energy');
   assert.equal(guessCategory('Veterans UK', 'income'), 'Income');
   assert.equal(guessCategory('Somebody', 'bill'), '');
+});
+
+test('2.50: tidy names, odd dates, editing a transaction, and statement reminders', () => {
+  const B = require('../src/budget');
+  assert.equal(B.tidyName('Bank credit JS••••3744A DWP PIP ••••1356'), 'DWP PIP');
+  assert.equal(B.tidyName('CARD PAYMENT TO TESCO STORES 2231 ON 12-10'), 'TESCO STORES');
+  assert.equal(B.tidyName('O2 MOBILE'), 'O2 MOBILE');
+  const odd = B.oddDates([{ date: '2026-10-01' }, { date: '2026-10-05' }, { date: '2016-11-05' }, { date: '2026-10-20' }, { date: '2027-06-01' }], '2026-11-30');
+  assert.deepEqual(odd.map(t => t.date), ['2016-11-05', '2027-06-01']);
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const { Store } = require('../src/store');
+  const s = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'os250-'))); s.load();
+  const r = s.importTransactions([{ key: 'a', date: '2026-10-01', amount: -500, description: 'NETFLIX.COM', balance: 10000 }, { key: 'b', date: '2026-10-02', amount: -900, description: 'X' }, { key: 'c', date: '2016-10-03', amount: -100, description: 'OLD ROW', balance: 999900 }, { key: 'd', date: '2026-10-09', amount: -100, description: 'Y' }], { account: 'Starling' });
+  assert.equal(r.oddDates.length, 1);
+  const bill = s.saveRegular({ kind: 'bill', name: 'Bank credit JS••••3744A DWP PIP ••••1356', amount: 30680, every: 'month', next: '2026-12-01', match: 'DWP PIP' });
+  assert.deepEqual(s.tidyRegularNames(false).map(x => x.to), ['DWP PIP']);
+  s.tidyRegularNames(true); assert.equal(s.budget().regular[0].name, 'DWP PIP');
+  const t = s.editTransaction(r.oddDates[0].id, { date: '2026-10-03', balance: null, amount: -150 });
+  assert.equal(t.date, '2026-10-03'); assert.equal(t.amount, -150); assert.ok(!('balance' in t)); assert.ok(t.edited);
+  assert.throws(() => s.editTransaction(t.id, { amount: 0 }), /amount/);
+  // a statement a month old gets a reminder; one with reminders off doesn't
+  let rem = s.reminders(new Date('2026-11-20T12:00:00Z'), 30).filter(x => x.statement);
+  assert.equal(rem.length, 1); assert.match(rem[0].assetName, /Starling \(its latest statement ends 9 Oct 2026\)/);
+  s.saveBudgetAccount('Starling', { kind: 'current', remind: false });
+  assert.equal(s.reminders(new Date('2026-11-20T12:00:00Z'), 30).filter(x => x.statement).length, 0);
+  void bill;
 });

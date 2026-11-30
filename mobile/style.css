@@ -156,3 +156,7 @@ label.btn{display:flex;align-items:center;justify-content:center;cursor:pointer}
 pre.outline{white-space:pre-wrap;font:inherit;background:var(--line);padding:8px 10px;border-radius:8px;margin:4px 0 12px}
 #projStepForm,#projSpendForm{margin:8px 0 12px}
 .mtn4{margin-top:-4px}.mtn6{margin-top:-6px}.prewrap{white-space:pre-wrap}.grabwarn{background:#fde8e6;color:var(--danger)}.putbtn{flex-direction:column;gap:2px;width:100%}.putsub{display:block;font-weight:400;font-size:13px}.fullsearch{width:100%;margin:4px 0 8px}
+.moneycard{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;text-align:left;font:inherit;color:inherit;border:1px solid var(--line);cursor:pointer}
+.mlbl{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.mbig{font-size:28px;line-height:1.1}.mbig small{font-size:14px;font-weight:400;color:var(--muted)}
+.bad{color:var(--danger)}

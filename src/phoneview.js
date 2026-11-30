@@ -33,7 +33,7 @@ function decryptView(text, passphrase) { // used by tests; the phone does the sa
 /**
  * Build the read-only inventory. makeThumb(buffer, ext) returns a small JPEG data URL (or null).
  */
-function buildView(store, { includeVault = false, makeThumb, makePhoto = null, docs = null }) {
+function buildView(store, { includeVault = false, makeThumb, makePhoto = null, docs = null, money = null }) {
   let photoBytes = 0, photosLeftOut = 0;
   const assets = store.allAssets().filter(a => includeVault || !store.isVaultAsset(a));
   const policies = store.data.policies || [];
@@ -95,6 +95,7 @@ function buildView(store, { includeVault = false, makeThumb, makePhoto = null, d
     });
   } catch (_) { projects = []; }
   const out = { exportedAt: new Date().toISOString(), count: items.length, items, trips, coming, budgetCats, contacts, cases, projects };
+  if (money) out.money = money;
   if (makePhoto) { out.bigPhotos = true; out.photosLeftOut = photosLeftOut; }
   if (docs && docs.length) out.docs = docs.map(d => Object.assign({}, d, { assetIds: (d.assetIds || []).filter(id => ids.has(id)) }));
   return out;

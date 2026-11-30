@@ -22,7 +22,7 @@ const back = (n) => iso(new Date(today.getTime() - n * 864e5));
   add(back(31), 150000, 'DWP PIP', 'Starling', bal += 150000);
   add('2016-11-05', -500, 'OLD ROW', 'Nationwide', 999900);
   add(back(35), -2000, 'SOMETHING', 'Nationwide'); // newer payments in that account, without balances
-  s.saveRegular({ kind: 'income', name: 'DWP PIP', amount: 150000, every: 'month', next: iso(new Date(today.getTime() + 10 * 864e5)), match: 'DWP PIP' });
+  s.saveRegular({ kind: 'income', name: 'Bank credit JS••••3744A DWP PIP ••••1356', amount: 150000, every: 'month', next: iso(new Date(today.getTime() + 10 * 864e5)), match: 'DWP PIP' });
   s.save();
 }
 require('../src/main.js');
@@ -43,6 +43,18 @@ app.on('browser-window-created', (_e, win) => {
       fs.writeFileSync(path.join(OUT, 'today.png'), (await win.webContents.capturePage()).toPNG());
       await js(`document.querySelector('[data-action=bAcctTx]').click()`); await wait(700);
       R.acctRows = await js(`[...document.querySelectorAll('table.btx tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' ').slice(0, 60))`);
+      // fix the wrongly dated row: change its date and ignore its balance
+      await js(`[...document.querySelectorAll('.txdesc')].find(a => a.innerText === 'OLD ROW').click()`); await wait(400);
+      await js(`(() => { const f = document.getElementById('txEditForm'); f.elements.date.value = '${back(36)}'; f.elements.noBalance.checked = true; f.requestSubmit(); })()`); await wait(1200);
+      await js(`(b => { b.dataset.action = 'bTab'; b.dataset.t = 'today'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(900);
+      R.heroAfter = await js(`document.querySelector('.today-hero').innerText.replace(/\\s+/g, ' ')`);
+      // tidy names on Bills & income
+      await js(`(b => { b.dataset.action = 'bTab'; b.dataset.t = 'regular'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(700);
+      R.tidyNote = await js(`(document.querySelector('[data-action=bTidyNames]') || {}).parentElement ? document.querySelector('[data-action=bTidyNames]').parentElement.innerText.replace(/\\s+/g, ' ') : ''`);
+      await js(`document.querySelector('[data-action=bTidyNames]').click()`); await wait(900);
+      R.billNames = await js(`[...document.querySelectorAll('[data-action=bRegEdit] b')].map(b => b.innerText)`);
+      // the statement reminder
+      R.reminder = await js(`window.keep.getData().then(d => d.reminders.filter(r => r.statement).map(r => r.kind + ': ' + r.assetName))`);
       R.errors = await js(`window.__errs || []`);
     } catch (e) { R.fatal = e.stack; }
     fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(R, null, 2));

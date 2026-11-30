@@ -326,3 +326,4 @@ blockquote.pre{white-space:pre-wrap}
 @media (max-width:1000px){.today-top{grid-template-columns:1fr}}
 .foundcat{width:auto;font-size:12px;padding:1px 4px}
 .restcats{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:6px}.restcats .limitbox input{width:70px}
+.txdesc{color:inherit;text-decoration:none}.txdesc:hover{text-decoration:underline}

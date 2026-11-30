@@ -2312,6 +2312,16 @@ class Store {
       for (const p of this.data.projects || []) if (p.status !== 'Done') add(p.plan, { label: p.name, ref: { projectId: p.id } });
       for (const m of this.data.caseList || []) if (m.plan) add(m.plan, { label: m.name, ref: { caseName: m.name, casePlan: true } });
     }
+    { // a statement to import: an account whose latest payment is over a month old (but used in the last 4 months)
+      const last = {};
+      for (const t of ((this.data.budget || {}).transactions) || []) { if (t.importId === 'phone') continue; const a = t.account || 'Account'; if (!last[a] || t.date > last[a]) last[a] = t.date; }
+      const acc = ((this.data.budget || {}).accounts) || {};
+      for (const [a, d] of Object.entries(last)) {
+        if ((acc[a] || {}).noReminder || (acc[a] || {}).kind === 'closed') continue;
+        const due = addDaysIso(d, 31), n = diff(due);
+        if (n <= days && n >= -90) out.push({ statement: true, account: a, assetName: `${a} (its latest statement ends ${new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })})`, kind: 'Import a statement', date: due, daysLeft: n });
+      }
+    }
     // The same thing twice (an MOT date on the vehicle and the MOT's next-due date in its service log): show it once.
     const seenR = new Set();
     return out.filter(r => { if (!r.assetId) return true; const k = r.assetId + '|' + r.kind.toLowerCase() + '|' + r.date; if (seenR.has(k)) return false; seenR.add(k); return true; })
@@ -2388,6 +2398,7 @@ class Store {
     if (!key) throw new Error('Account not found');
     const kind = ['current', 'savings', 'credit'].includes(input && input.kind) ? input.kind : 'current';
     b.accounts[key] = { kind, forecast: kind === 'current' && !(input && input.forecast === false) };
+    if (input && input.remind === false) b.accounts[key].noReminder = true; // no "Import a statement" reminder for it
     this.save();
     return b.accounts[key];
   }
@@ -2510,6 +2521,7 @@ class Store {
       fresh.push(n);
     }
     fresh.sort((x, y) => x.date.localeCompare(y.date));
+    res.oddDates = B.oddDates(fresh, todayIso()).slice(0, 20).map(t => ({ id: t.id, date: t.date, description: t.description, amount: t.amount }));
     const savingsCat = (b.categories.find(c => c.kind === 'savings') || {}).id || '';
     for (const n of fresh) {
       const g = n.amount < 0 && b.goals.find(x => !x.done && x.match && n.description.toLowerCase().includes(x.match.toLowerCase()));
@@ -2897,6 +2909,28 @@ class Store {
   /** A project's payments from Money: [{ id, date, description, amount (pence, minus = paid out) }]. */
   projectTransactions(projectId) {
     return (((this.data.budget || {}).transactions) || []).filter(t => t.projectId && t.projectId === projectId).map(t => ({ id: t.id, date: t.date, description: t.description, amount: t.amount }));
+  }
+  /** Fix a transaction: its date, amount (pence, minus = money out), description or note. It's matched to bills again. */
+  editTransaction(id, patch) {
+    const B = require('./budget'), b = this.budget(), t = b.transactions.find(x => x.id === id);
+    if (!t) throw new Error('Transaction not found');
+    patch = patch || {};
+    if (patch.date !== undefined) { const d = cleanDate(patch.date); if (!d) throw new Error('Enter the date.'); t.date = d; }
+    if (patch.amount !== undefined) { const a = Math.round(Number(patch.amount)); if (!Number.isFinite(a) || !a) throw new Error('Enter the amount.'); if (a !== t.amount && (t.splits || []).length) t.splits = []; t.amount = a; }
+    if (patch.description !== undefined) { const d = cleanString(patch.description, 300); if (!d) throw new Error('Enter what it was.'); t.description = d; }
+    if (patch.note !== undefined) t.note = cleanString(patch.note, 500);
+    if (patch.balance === null) delete t.balance; // a balance from a row that was read wrongly
+    t.edited = nowIso();
+    if (t.billId && !b.regular.some(r => r.id === t.billId && B.matchesRegular(t, r))) t.billId = '';
+    if (!t.billId) { const r = b.regular.find(x => B.matchesRegular(t, x)); if (r) t.billId = r.id; }
+    this.save(); return t;
+  }
+  /** Bill and income names with bank wording or numbers in them, and the tidy name for each (change = true to rename them). */
+  tidyRegularNames(change) {
+    const B = require('./budget'), b = this.budget(), out = [];
+    for (const r of b.regular) { const t = B.tidyName(r.name); if (t && t !== r.name && t.length >= 2) { out.push({ id: r.id, from: r.name, to: t }); if (change) r.name = t; } }
+    if (change && out.length) this.save();
+    return out;
   }
   setTransactionNote(id, note) { const t = this.budget().transactions.find(x => x.id === id); if (!t) throw new Error('Transaction not found'); t.note = cleanString(note, 500); this.save(); }
   deleteTransactions(ids) { const b = this.budget(), want = new Set(ids || []); const before = b.transactions.length; b.transactions = b.transactions.filter(t => !want.has(t.id)); this.save(); return before - b.transactions.length; }

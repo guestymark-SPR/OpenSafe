@@ -341,6 +341,24 @@ function payeeKey(desc) {
   return String(desc || '').split(' — ')[0].replace(/••••\d{4}/g, ' ').toLowerCase().split(/\s+/).filter(w => w && !/\d/.test(w)).join(' ').replace(/[^a-z& ]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 /** The words every one of these payments starts with (stopping at the first word with a number in it), to match future ones. */
+/** A tidy name for a bill or income: no bank wording ("Bank credit", "Direct debit"), card numbers or reference codes.
+ *  "Bank credit JS••••3744A DWP PIP ••••1356" → "DWP PIP". */
+const BANK_WORDS = /^(bank credit|bank giro credit|credit|direct debit|dd|ddr|standing order|so|faster payments? (in|out|received|sent)?|faster payment|fpi|fpo|bgc|bacs|card payment( to)?|card purchase|contactless|payment to|payment from|transfer (to|from)|to|from|pos|visa|debit card|online banking|mobile payment)\b[\s:.-]*/i;
+function tidyName(desc) {
+  let parts = String(desc || '').split(' — ').map(x => x.trim()).filter(Boolean);
+  const clean = (x) => { let t = x.split(/\s+/).filter(w => w && !w.includes('•') && (w.match(/\d/g) || []).length < 2 && !/^[^a-z&]+$/i.test(w)).join(' ');
+    for (let i = 0; i < 4; i++) { const n = t.replace(BANK_WORDS, ''); if (n === t) break; t = n; }
+    t = t.replace(/(\s+(on|at|ref|reference|to|from|via))+$/i, '');
+    return t.replace(/[\s,.;:*#/-]+$/, '').replace(/^[\s,.;:*#/-]+/, '').trim(); };
+  for (const p of parts) { const t = clean(p); if (t.length >= 2) return t.slice(0, 60); }
+  return String(desc || '').slice(0, 60);
+}
+/** Dates in an import that don't fit the rest (years away from the others, or in the future): often read wrongly. */
+function oddDates(txs, today) {
+  const ds = txs.map(t => t.date).filter(Boolean).sort(); if (ds.length < 3) return [];
+  const mid = ds[Math.floor(ds.length / 2)], far = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
+  return txs.filter(t => t.date && (far(t.date, mid) > 400 || (today && t.date > addDays(today, 3))));
+}
 function commonStart(list) {
   const words = list.map(t => String(t.description || '').split(' — ')[0].replace(/••••\d{4}/g, ' ').split(/\s+/).filter(Boolean));
   const out = [];
@@ -402,7 +420,7 @@ function findRegular(txs, categories, regular, today) {
     const cats = {}; for (const t of list) if (t.categoryId) cats[t.categoryId] = (cats[t.categoryId] || 0) + 1;
     const categoryId = Object.entries(cats).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
     const match = commonStart(list) || ruleText(last.description);
-    const name = match || ruleText(last.description);
+    const name = tidyName(match) || tidyName(last.description) || match;
     out.push({ key: g.key, name, kind: g.income ? 'income' : 'bill', every, amount: Math.abs(last.amount), same, low: Math.min(...amounts), high: Math.max(...amounts),
       count: dates.length, first: dates[0], last: last.date, next, match: match.slice(0, 40), categoryId, yearly: Math.abs(last.amount) * PER_YEAR[every] });
   }
@@ -566,4 +584,4 @@ function checkup(b, today, { periods, months, nowKey }) {
 
 const pounds = (p) => (p < 0 ? '-' : '') + '£' + (Math.abs(p) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-module.exports = { safeToSpend, dueSoon, payeeKey, payingTwice, checkup, debtPlan, unusual, netWorth, flexPlan, flexSpent, PER_YEAR, parts, inPeriod, period, periodOf, periodStart, nextKey, carried, accountBalances, forecast, dailySpend, findRegular, sinking, addDays, goalStatus, plan, DEFAULT_CATEGORIES, EVERY, step, occurrences, monthly, categorise, ruleText, matchesRegular, monthSummary, priceChange, pounds };
+module.exports = { tidyName, oddDates, safeToSpend, dueSoon, payeeKey, payingTwice, checkup, debtPlan, unusual, netWorth, flexPlan, flexSpent, PER_YEAR, parts, inPeriod, period, periodOf, periodStart, nextKey, carried, accountBalances, forecast, dailySpend, findRegular, sinking, addDays, goalStatus, plan, DEFAULT_CATEGORIES, EVERY, step, occurrences, monthly, categorise, ruleText, matchesRegular, monthSummary, priceChange, pounds };
