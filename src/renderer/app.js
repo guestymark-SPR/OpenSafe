@@ -79,7 +79,7 @@
     catch (e) { toast('⚠ ' + e.message, 5000); throw e; }
   }
   async function refresh() {
-    state.snap = await keep.getData();
+    state.snap = await keep.getData(); state.calGen = (state.calGen || 0) + 1;
     if (state.snap.locked) { showLock(); return; }
     $('#lockscreen').classList.add('hidden'); $('#lockscreen').innerHTML = '';
     const rem = state.snap.reminders.filter(r => r.daysLeft <= 7).length;
@@ -96,7 +96,7 @@
     document.body.classList.toggle('anim', m === 'on' || (m === 'system' && !reduce));
   }
   // ---------- pick up where you left off: the page, and each list's sort and filters (saved on this PC) ----------
-  const RESUMABLE = ['dashboard', 'reminders', 'projects', 'inbox', 'items', 'item', 'docs', 'cases', 'files', 'places', 'trips', 'budget', 'policies', 'reports', 'phone', 'data', 'help', 'settings'];
+  const RESUMABLE = ['dashboard', 'calendar', 'reminders', 'projects', 'inbox', 'items', 'item', 'docs', 'cases', 'files', 'places', 'trips', 'budget', 'policies', 'reports', 'phone', 'data', 'help', 'settings'];
   function resumePage() {
     const p = lsGet('lastPage', null);
     if (p && p.f && typeof p.f === 'object') state.f = Object.assign({}, state.f, p.f);
@@ -1334,6 +1334,83 @@
     letterForm(d, null);
     toast('The draft is in the letter. Check every fact and fill in anything in [square brackets] before sending.', 7000);
   });
+  // ---------- the Calendar: a month of everything with a date, and your own appointments ----------
+  const CAL_KINDS = { appt: ['Appointments', 2], letter: ['From letters', 5], reminder: ['Reminders', 7], bill: ['Bills', 4], income: ['Income', 1] };
+  const isoD = (d) => d.toISOString().slice(0, 10);
+  const calToday = () => (state.snap.data.budgetCalc && state.snap.data.budgetCalc.today) || isoD(new Date(Date.now() - new Date().getTimezoneOffset() * 6e4));
+  // the grid runs Monday to Sunday and covers whole weeks
+  function calRange(month) {
+    const first = new Date(month + '-01T00:00:00Z'), start = new Date(first); start.setUTCDate(1 - ((first.getUTCDay() + 6) % 7));
+    const last = new Date(first); last.setUTCMonth(last.getUTCMonth() + 1); last.setUTCDate(0);
+    const end = new Date(last); end.setUTCDate(last.getUTCDate() + (7 - ((last.getUTCDay() + 6) % 7) - 1));
+    return [isoD(start), isoD(end)];
+  }
+  async function calLoad() {
+    const c = state.cal; const [from, to] = calRange(c.month), key = from + to + '|' + state.calGen;
+    if (c.key === key && c.events) return;
+    c.key = key; const ev = await keep.calendarEvents(from, to).catch(() => null);
+    if (c.key !== key) return; c.events = ev || []; if (state.view === 'calendar') render();
+  }
+  const calRef = (x) => { const r = x.ref || {};
+    return r.appointmentId && x.kind === 'appt' ? `data-action="apptEdit" data-id="${esc(r.appointmentId)}"` : r.appointmentId ? `data-action="apptEdit" data-id="${esc(r.appointmentId)}"`
+      : r.awardId ? 'data-action="bTab" data-t="awards"' : r.statement ? 'data-action="bStatementRem"' : r.projectId ? `data-action="projOpen" data-id="${esc(r.projectId)}"`
+      : r.casePlan ? `data-action="planCaseOpen" data-case="${esc(r.caseName)}"` : r.regularId ? `data-action="bOpenRegular" data-id="${esc(r.regularId)}"`
+      : r.complaintId ? `data-action="libCaseOpen" data-case="${esc(r.caseName || '')}"` : r.libraryId ? `data-action="libOpen" data-lib="${esc(r.libraryId)}"`
+      : r.policyId ? 'data-nav="policies"' : r.assetId ? `data-open="${esc(r.assetId)}"` : ''; };
+  const calChip = (x, long) => `<button type="button" class="calchip k${CAL_KINDS[x.kind][1]}" ${calRef(x)} title="${esc([x.time, x.title, x.sub].filter(Boolean).join(' · '))}">${x.time ? `<i>${esc(x.time)}</i> ` : ''}${esc(x.kind === 'bill' || x.kind === 'income' ? `${x.title} ${gbp(x.kind === 'bill' ? -x.amount : x.amount, true)}` : x.title)}${long && x.sub ? `<small>${esc(x.sub)}</small>` : ''}</button>`;
+  function viewCalendar() {
+    const today = calToday();
+    state.cal = state.cal || { month: today.slice(0, 7), day: today, hide: lsGet('calHide', []) || [] };
+    const c = state.cal, [from, to] = calRange(c.month); calLoad();
+    const ev = (c.events || []).filter(x => !c.hide.includes(x.kind)), byDay = {};
+    for (const x of ev) (byDay[x.date] = byDay[x.date] || []).push(x);
+    const days = []; for (let d = new Date(from + 'T00:00:00Z'); isoD(d) <= to; d.setUTCDate(d.getUTCDate() + 1)) days.push(isoD(d));
+    const title = new Date(c.month + '-01T00:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const cell = (d) => { const L = byDay[d] || [], more = L.length - 4;
+      return `<div class="calday${d.slice(0, 7) !== c.month ? ' other' : ''}${d === today ? ' today' : ''}${d === c.day ? ' sel' : ''}" data-action="calDay" data-d="${d}"><span class="calnum">${+d.slice(8)}</span>${L.slice(0, 4).map(x => calChip(x)).join('')}${more > 0 ? `<span class="calmore">+${more} more</span>` : ''}</div>`; };
+    const dayL = byDay[c.day] || [];
+    return `<div class="head"><h1>Calendar</h1><span class="sub">Everything with a date in one place: your appointments, dates in letters, reminders, and bills and income</span><span class="spacer"></span>
+      <button class="btn" data-action="calIcs" title="A calendar file for Google Calendar, Outlook or your phone">${icon('download')}Export…</button><button class="btn primary" data-action="apptNew" data-d="${esc(c.day)}">${icon('plus')}Add appointment</button></div>
+      <div class="calbar"><button class="btn" data-action="calMove" data-n="-1" aria-label="Previous month">‹</button><h2 class="calt">${esc(title)}</h2><button class="btn" data-action="calMove" data-n="1" aria-label="Next month">›</button><button class="btn" data-action="calMove" data-n="0">Today</button>
+        <span class="spacer"></span>${Object.entries(CAL_KINDS).map(([k, [l, n]]) => `<label class="calkind k${n}"><input type="checkbox" data-action="calKind" data-k="${k}" ${c.hide.includes(k) ? '' : 'checked'}> ${esc(l)}</label>`).join('')}</div>
+      <div class="calwrap"><div class="calgrid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(w => `<div class="calwd">${w}</div>`).join('')}${days.map(cell).join('')}</div>
+      <div class="card calside"><h2>${esc(new Date(c.day + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }))}</h2>
+        ${c.events ? dayL.length ? dayL.map(x => calChip(x, true) + (x.kind === 'letter' ? `<button type="button" class="btn sm" data-action="apptFromLetter" data-lib="${esc(x.ref.libraryId)}" data-d="${esc(x.date)}" data-t="${esc(x.title)}">${icon('plus')}Make it an appointment</button>` : '')).join('') : '<p class="meta">Nothing on this day.</p>' : '<p class="meta">Loading…</p>'}
+        <button class="btn" data-action="apptNew" data-d="${esc(c.day)}">${icon('plus')}Add an appointment on this day</button></div></div>`;
+  }
+  function calIcsForm() {
+    openModal(`<form class="dialog" id="ciForm"><div class="dh"><h2>Export to Google, Outlook or your phone</h2></div><div class="db">
+      <p class="s3">This saves the next 12 months as a calendar file (.ics). Import it in Google Calendar (Settings → Import &amp; export), Outlook (File → Open &amp; Export → Import/Export) or open it on your phone. It's a copy: export again after changes. A calendar may add a second copy of an entry when you import again, so it's tidiest to import into a calendar of its own (e.g. "OpenSafe") that you can clear and re-import.</p>
+      ${Object.entries(CAL_KINDS).map(([k, [l]]) => `<label class="switch s3"><input type="checkbox" name="${k}" ${k === 'bill' || k === 'income' ? '' : 'checked'}> ${esc(l)}</label>`).join('')}
+      <div class="err s3" id="ciErr"></div></div><div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Save file…</button></div></form>`);
+    $('#ciForm').onsubmit = async (ev) => {
+      ev.preventDefault(); const kinds = Object.keys(CAL_KINDS).filter(k => ev.target.elements[k].checked);
+      if (!kinds.length) { $('#ciErr').textContent = 'Tick at least one kind.'; return; }
+      const r = await run(() => keep.calendarIcs(kinds)); if (!r) return;
+      closeModal(); toast(`✓ Saved ${r.count} date${r.count === 1 ? '' : 's'} to the calendar file`, 6000);
+    };
+  }
+  function apptForm(a, date) {
+    a = a || { date: date || calToday(), remind: true };
+    const cases = (state.snap.data.libCases || []).map(c => c.name);
+    openModal(`<form class="dialog" id="apForm"><div class="dh"><h2>${a.id ? 'Edit appointment' : 'Add an appointment'}</h2></div><div class="db">
+      <label class="f s3">What<input name="title" maxlength="160" required value="${esc(a.title || '')}" placeholder="e.g. PIP assessment, dentist, tribunal hearing"></label>
+      <label class="f">Day<input type="date" name="date" required value="${esc(a.date || '')}"></label>
+      <label class="f">From (optional)<input type="time" name="time" value="${esc(a.time || '')}"></label><label class="f">To<input type="time" name="endTime" value="${esc(a.endTime || '')}"></label>
+      <label class="f s2">Where<input name="where" maxlength="200" value="${esc(a.where || '')}"></label>
+      <label class="f">Case<select name="caseName"><option value="">(none)</option>${cases.map(c => opt(c, c, a.caseName || '')).join('')}</select></label>
+      <label class="f s3">Notes<textarea name="notes" rows="3" maxlength="2000">${esc(a.notes || '')}</textarea></label>
+      <label class="switch s3"><input type="checkbox" name="remind" ${a.remind !== false ? 'checked' : ''}> Show it in Reminders the week before</label>
+      <div class="err s3" id="apErr"></div></div>
+      <div class="df">${a.id ? `<button type="button" class="btn danger" data-action="apptDelete" data-id="${esc(a.id)}" style="margin-right:auto">${icon('trash')}Delete</button>` : ''}<button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
+    $('#apForm').onsubmit = async (ev) => {
+      ev.preventDefault(); const el = ev.target.elements;
+      if (el.endTime.value && (!el.time.value || el.endTime.value <= el.time.value)) { $('#apErr').textContent = 'The end time must be after the start time.'; return; }
+      try { await keep.apptSave({ id: a.id, libraryId: a.libraryId, title: el.title.value, date: el.date.value, time: el.time.value, endTime: el.endTime.value, where: el.where.value, caseName: el.caseName.value, notes: el.notes.value, remind: el.remind.checked }); }
+      catch (err) { $('#apErr').textContent = String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); return; }
+      closeModal(); toast('✓ Appointment saved'); if (state.cal) { state.cal.month = el.date.value.slice(0, 7); state.cal.day = el.date.value; } await refresh();
+    };
+  }
   // ---------- the Inbox: new letters, with what the secretary made of each, dealt with one click at a time ----------
   const inboxList = () => libEntries('document').filter(e => e.inbox === 'new').sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   const inboxCount = () => ((state.snap && state.snap.data && state.snap.data.library) || []).filter(e => e.inbox === 'new').length;
@@ -3311,6 +3388,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.54.0', 'Calendar', ['<b>Home → Calendar</b>: a month of everything with a date: your appointments, dates found in letters (assessments, hearings), reminders, and bills and income. Tick the kinds you want to see.', 'Click a day to see it in full, and anything on it to open it. <b>Add appointment</b> with a time and place; it shows in Reminders the week before. A date from a letter can be made an appointment in one click.', '<b>Export…</b> saves the next 12 months as a calendar file for Google Calendar, Outlook or your phone. It\'s a copy, so export again after changes.']],
     ['2.53.0', 'Inbox, with the secretary reading in the background', ['<b>Paperwork → Inbox</b>: new letters from other people land here (added, scanned, from the watched folder or your phone).', 'If the secretary is set up, it reads each one in the background, one at a time, and says what it is, what to do and by when (with the letter\'s own words), which case it belongs to, and drafts a reply when one is needed. It waits while you\'re using the secretary yourself.', 'One click each: <b>Done</b>, <b>Remind me by…</b>, <b>Put in the case</b>, <b>Use the draft reply</b>. Without the secretary, the key points show instead.']],
     ['2.52.0', 'Benefits & pensions', ['<b>Money → Benefits &amp; pensions</b>: each benefit, pension or compensation award with its amount, how often it\'s paid, its parts (e.g. PIP daily living and mobility), the award period, review date, reference and case.', 'Every payment is checked against your bank statements: ✓ arrived, ≠ a different amount, ✗ not found. You\'re reminded before a review (60 days) or the end of an award (90 days), and when a payment doesn\'t arrive.', 'Income in Bills &amp; income that looks like a benefit or pension is suggested, so one click starts tracking it. An award is kept in Bills &amp; income for you, so Today and the forecast count it once.']],
     ['2.51.0', 'Statements out, statements in', ['<b>Income and expenditure statement</b> (Money → More): your monthly income and spending averaged over 3, 6 or 12 whole months, grouped like such statements usually are, with your regular bills, debts and a line to sign, as a PDF, and a copy in Documents (in a case) if you want. For CMS, benefits, a debt adviser or a landlord.', '<b>Export</b> the Transactions list as it\'s filtered, to Excel or CSV (Transactions → More).', '<b>Search everything</b> finds payments too, by name, category, account or amount (type 45.99).', 'Bank statements saved into your <b>watched folder</b> are recognised, kept in Documents, and offered on Money → Today to import.', '<b>Ask the secretary about my spending</b> now reads the payments your question is about, with the totals worked out for it, so it can answer "how much did I spend at Tesco in October?"']],
@@ -3720,6 +3798,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     items: ['Items', 'Everything you own that\'s worth recording. Add photos, receipts, serial numbers and where it is. Tick several to change or move them together; drag one onto a place to move it.'],
     item: ['An item', 'Everything about one thing you own: details, photos, documents and its service log. The value history shows how its value has changed.'],
     docs: ['Documents', 'Letters and paperwork: drag files in, or add a whole folder. OpenSafe reads the words in them so you can search, and you can group them into cases, reply to letters and set deadlines.'],
+    calendar: ['Calendar', 'Everything with a date on one page: appointments you add, appointments and hearings found in your letters, reminders (warranties, MOTs, renewals, replies due, case and project steps, benefit reviews) and your bills and income. Tick or untick the kinds at the top. Click a day to see it in full; click anything to open it. Export saves the next 12 months as a calendar file (.ics) that Google Calendar, Outlook or your phone can import; it is a copy, so it does not update by itself.'],
     inbox: ['Inbox', 'New letters from other people wait here until you\'ve dealt with them: scanned, added, from your watched folder or your phone. If the secretary is set up, it reads each one in the background and says what it is, what to do and by when, which case it belongs to, and drafts a reply when one is needed. Done takes a letter out of the Inbox; it stays in Documents.'],
     cases: ['Cases', 'Each case gathers the letters, phone calls and files about one matter (a complaint, a claim, a dispute) so you can see it in order. New case starts one, even before any letters arrive. Open a case for its summary, chronology, plan, bundle PDF, and Secretary → Ask about this case.'],
     files: ['Data', 'Any other files you want to keep safely: spreadsheets, emails, photos, downloads. Organise them into folders. Drag the arrow on a row to copy a file back out.'],
@@ -3863,7 +3942,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- the five sections (hubs) and the pages inside each ----------
   // [view, label, icon, colour]; Money's pages are the tabs of Bills & budget.
   const HUBS = [
-    { id: 'home', label: 'Home', icon: 'home', c: 1, pages: [['dashboard', 'Overview', 'home', 1], ['reminders', 'Reminders', 'bell', 7], ['projects', 'Projects', 'flag', 4]] },
+    { id: 'home', label: 'Home', icon: 'home', c: 1, pages: [['dashboard', 'Overview', 'home', 1], ['calendar', 'Calendar', 'calendar', 2], ['reminders', 'Reminders', 'bell', 7], ['projects', 'Projects', 'flag', 4]] },
     { id: 'things', label: 'Things', icon: 'box', c: 2, pages: [['places', 'Places', 'pin', 6], ['items', 'All items', 'box', 2], ['trips', 'Packing lists', 'bag', 4]] },
     { id: 'paperwork', label: 'Paperwork', icon: 'letter', c: 5, pages: [['inbox', 'Inbox', 'mail', 3], ['folders', 'Folders', 'folder', 5], ['docs', 'Documents', 'letter', 7], ['cases', 'Cases', 'clipboard', 3], ['files', 'Data', 'sheet', 8], ['contacts', 'Contacts', 'users', 4], ['policies', 'Insurance', 'shield', 1], ['vault', 'Vault', 'lock', 5]] },
     { id: 'money', label: 'Money', icon: 'pound', c: 3, pages: [['budget:today', 'Today', 'home', 1], ['budget:tx', 'Transactions', 'sheet', 3], ['budget:regular', 'Bills & income', 'calendar', 2], ['budget:awards', 'Benefits & pensions', 'shield', 4], ['budget:budgets', 'Budgets & goals', 'check', 5], ['budget:save', 'Save more', 'pound', 6], ['budget:reports', 'Reports', 'chart', 7]] },
@@ -3977,7 +4056,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const pageKey = [state.view, state.itemId, state.libId, state.view === 'budget' ? state.btab : '', state.view === 'item' ? state.tab : ''].join('|');
     if (pageKey !== state.lastPageKey) { state.lastPageKey = pageKey; v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
     else v.classList.remove('enter');
-    const views = { inbox: viewInbox, projects: viewProjects, project: viewProject, dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, folders: viewFolders, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, cases: viewCases, budget: viewBudget, contacts: viewContacts };
+    const views = { calendar: viewCalendar, inbox: viewInbox, projects: viewProjects, project: viewProject, dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, folders: viewFolders, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, cases: viewCases, budget: viewBudget, contacts: viewContacts };
     v.innerHTML = (hub ? hubBar(hub, cur) : '') + (views[state.view] || viewDashboard)();
     const h1 = $('.head h1', v);
     if (h1 && PAGE_HELP[state.view]) h1.insertAdjacentHTML('beforeend', `<button type="button" class="helpq" data-action="pageHelp" title="What's this page for?" aria-label="What's this page for?">?</button>`);
@@ -4074,7 +4153,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       <div class="card" style="--page:var(--c3)"><h2>${icon('check')}Needs you${need.length ? ` <span class="pill warn">${need.length}</span>` : ''}</h2>
         ${need.length ? `<div class="rows">${need.map(([cls, ic, t, attr]) => `<div class="rowi need ${cls}" ${attr}>${icon(ic)}<span style="flex:1">${t}</span>${icon('chevron')}</div>`).join('')}</div>` : `<div class="muted">${icon('check')} Nothing needs you right now.</div>`}</div>
       <div class="card" style="--page:var(--c7)"><h2>${icon('bell')}Coming up<span class="spacer"></span><a href="#" class="meta" data-nav="reminders" style="font-weight:500">All reminders</a></h2>
-        ${rem.length ? `<div class="rows">${rem.map(r => `<div class="rowi" ${r.awardId ? `data-action="bTab" data-t="awards"` : r.statement ? `data-action="bStatementRem"` : r.projectId ? `data-action="projOpen" data-id="${esc(r.projectId)}"` : r.casePlan ? `data-action="planCaseOpen" data-case="${esc(r.caseName)}"` : r.regularId ? 'data-action="bOpenRegular" data-id="' + esc(r.regularId) + '"' : r.libraryId ? `data-action="libOpen" data-lib="${esc(r.libraryId)}"` : r.policyId ? 'data-nav="policies"' : `data-open="${r.assetId}"`}>
+        ${rem.length ? `<div class="rows">${rem.map(r => `<div class="rowi" ${r.appointmentId ? `data-action="apptEdit" data-id="${esc(r.appointmentId)}"` : r.awardId ? `data-action="bTab" data-t="awards"` : r.statement ? `data-action="bStatementRem"` : r.projectId ? `data-action="projOpen" data-id="${esc(r.projectId)}"` : r.casePlan ? `data-action="planCaseOpen" data-case="${esc(r.caseName)}"` : r.regularId ? 'data-action="bOpenRegular" data-id="' + esc(r.regularId) + '"' : r.libraryId ? `data-action="libOpen" data-lib="${esc(r.libraryId)}"` : r.policyId ? 'data-nav="policies"' : `data-open="${r.assetId}"`}>
             <span class="pill ${r.daysLeft < 0 ? 'bad' : 'warn'}">${esc(r.kind)}</span>
             <span style="flex:1">${esc(r.assetName)}</span><span class="meta nowrap">${dueText(r.daysLeft)}</span></div>`).join('')}</div>`
           : '<div class="muted">Nothing due in the next ' + d.settings.reminderDays + ' days.</div>'}</div>
@@ -4568,7 +4647,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const r = state.snap.reminders;
     const over = r.filter(x => x.daysLeft < 0), soon = r.filter(x => x.daysLeft >= 0);
     const block = (title, list, cls) => `<div class="card" style="margin-bottom:16px"><h2>${title}</h2>${list.length ? `<div class="rows">${list.map(x => `
-      <div class="rowi" ${x.awardId ? `data-action="bTab" data-t="awards"` : x.statement ? `data-action="bStatementRem"` : x.projectId ? `data-action="projOpen" data-id="${esc(x.projectId)}"` : x.casePlan ? `data-action="planCaseOpen" data-case="${esc(x.caseName)}"` : x.regularId ? 'data-action="bOpenRegular" data-id="' + esc(x.regularId) + '"' : x.complaintId ? `data-action="libCaseOpen" data-case="${esc(x.caseName || '')}"` : x.libraryId ? `data-action="libOpen" data-lib="${esc(x.libraryId)}"` : x.policyId ? 'data-nav="policies"' : `data-open="${x.assetId}" data-opentab="${x.source === 'item' ? 'overview' : 'service'}"`}><span class="pill ${cls}">${esc(x.kind)}</span><span style="flex:1"><b>${esc(x.assetName)}</b></span>
+      <div class="rowi" ${x.appointmentId ? `data-action="apptEdit" data-id="${esc(x.appointmentId)}"` : x.awardId ? `data-action="bTab" data-t="awards"` : x.statement ? `data-action="bStatementRem"` : x.projectId ? `data-action="projOpen" data-id="${esc(x.projectId)}"` : x.casePlan ? `data-action="planCaseOpen" data-case="${esc(x.caseName)}"` : x.regularId ? 'data-action="bOpenRegular" data-id="' + esc(x.regularId) + '"' : x.complaintId ? `data-action="libCaseOpen" data-case="${esc(x.caseName || '')}"` : x.libraryId ? `data-action="libOpen" data-lib="${esc(x.libraryId)}"` : x.policyId ? 'data-nav="policies"' : `data-open="${x.assetId}" data-opentab="${x.source === 'item' ? 'overview' : 'service'}"`}><span class="pill ${cls}">${esc(x.kind)}</span><span style="flex:1"><b>${esc(x.assetName)}</b></span>
       <span class="meta">${ukDate(x.date)}</span><span class="nowrap" style="width:130px;text-align:right">${dueText(x.daysLeft)}</span></div>`).join('')}</div>` : '<div class="muted">None.</div>'}</div>`;
     return `<div class="head"><h1>Reminders</h1><span class="sub">Warranties, service and MOT dates, things lent or borrowed, insurance renewals and letters to reply to, looking ${state.snap.data.settings.reminderDays} days ahead</span><span class="spacer"></span><button class="btn" data-action="remIcs" title="A calendar file for Outlook, Google Calendar or your phone">${icon('calendar')}Add to my calendar…</button></div>
       ${block('Overdue', over, 'bad')}${block('Coming up', soon, 'warn')}`;
@@ -5601,6 +5680,14 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'bIe': ieForm(); break;
         case 'bPendingNo': e.preventDefault(); await run(() => keep.budgetPendingDismiss()); await refresh(); toast('They\'re still in Documents if you want them later.'); break;
         case 'bSearchTx': e.preventDefault(); state.bq = state.gq || ''; state.bAll = true; state.bchip = ''; state.bc = ''; state.bacct = ''; openPage('budget:tx'); break;
+        case 'calMove': { const c = state.cal, n = +act.dataset.n; if (!n) { c.day = calToday(); c.month = c.day.slice(0, 7); } else { const d = new Date(c.month + '-01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); c.month = isoD(d).slice(0, 7); c.day = c.month + '-01'; } c.events = null; c.key = ''; render(); break; }
+        case 'calDay': { const ch = e.target.closest('.calchip'); if (ch) { if (ch.dataset.open) go('item', { itemId: ch.dataset.open, tab: 'overview' }); break; } } state.cal.day = act.dataset.d; render(); break;
+        case 'calKind': { const c = state.cal, k = act.dataset.k; c.hide = act.checked ? c.hide.filter(x => x !== k) : [...c.hide, k]; lsSet('calHide', c.hide); render(); break; }
+        case 'calIcs': calIcsForm(); break;
+        case 'apptNew': apptForm(null, act.dataset.d); break;
+        case 'apptFromLetter': apptForm({ date: act.dataset.d, title: act.dataset.t, libraryId: act.dataset.lib, caseName: (libEntry(act.dataset.lib) || {}).caseName || '', remind: true }); break;
+        case 'apptEdit': e.preventDefault(); { const a = (state.snap.data.appointments || []).find(x => x.id === act.dataset.id); if (a) apptForm(a); } break;
+        case 'apptDelete': if (confirm('Delete this appointment?')) { closeModal(); await run(() => keep.apptDelete(act.dataset.id), 'Appointment deleted'); await refresh(); } break;
         case 'awNew': awardForm(null); break;
         case 'awEdit': e.preventDefault(); awardForm((state.snap.data.awards || []).find(x => x.id === act.dataset.id)); break;
         case 'awDelete': if (confirm('Delete this award? (Its payments stay in Transactions.)')) { closeModal(); await run(() => keep.awardDelete(act.dataset.id), 'Award deleted'); await refresh(); } break;

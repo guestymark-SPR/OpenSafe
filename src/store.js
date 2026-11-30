@@ -173,6 +173,7 @@ function emptyData() {
     library: [], // Documents and Data entries (see _normaliseLibrary)
     libBin: [], // deleted Documents and Data entries, kept for BIN_DAYS: [{ entry, deletedAt }]
     caseList: [], // cases: [{ name, createdAt, aim, notes, plan }] (a case can exist before anything is in it)
+    appointments: [], // your own: [{ id, date, time, endTime, title, where, notes, caseName, remind }]
     awards: [], // benefits, pensions and compensation: see saveAward and src/awards.js
     projects: [], // projects: [{ id, name, kind, aim, status, assetIds, docIds, plan }] (plan: src/plan.js)
     contacts: [], // organisations you deal with: [{ id, name, aliases, address, phone, phone2, email, website, myRef, person, hours, notes }]
@@ -276,6 +277,7 @@ class Store {
     out.libFolderList = Array.isArray(out.libFolderList) ? out.libFolderList.filter(f => f && LIBRARY_KINDS.includes(f.kind)).map(f => ({ kind: f.kind, path: libFolderPath(f.path) })).filter(f => f.path) : [];
     out.caseList = Array.isArray(out.caseList) ? out.caseList.filter(c => c && c.name) : [];
     for (const c of out.caseList) if (c.plan) c.plan = require('./plan').normPlan(c.plan, c.name);
+    out.appointments = Array.isArray(out.appointments) ? out.appointments.filter(a => a && a.id && a.date) : [];
     out.awards = Array.isArray(out.awards) ? out.awards.filter(a => a && a.id && a.name) : [];
     out.projects = Array.isArray(out.projects) ? out.projects.filter(p => p && p.id && p.name).map(p => this._normaliseProject(p, p)) : [];
     out.contacts = Array.isArray(out.contacts) ? out.contacts.filter(c => c && c.id && c.name) : [];
@@ -2336,6 +2338,10 @@ class Store {
         if (miss && diff(miss.date) >= -45) out.push({ awardId: a.id, assetName: `${a.name}: due ${new Date(miss.date + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}, not in your statements`, kind: 'Payment missing', date: miss.date, daysLeft: diff(miss.date) });
       }
     }
+    for (const a of this.data.appointments || []) { // your own appointments: from a week before
+      if (a.remind === false) continue; const n = diff(a.date);
+      if (n <= Math.min(days, 7) && n >= 0) out.push({ appointmentId: a.id, assetName: `${a.title}${a.time ? ' at ' + a.time : ''}${a.where ? ', ' + a.where : ''}`, kind: 'Appointment', date: a.date, daysLeft: n });
+    }
     { // a statement to import: an account whose latest payment is over a month old (but used in the last 4 months)
       const last = {};
       for (const t of ((this.data.budget || {}).transactions) || []) { if (t.importId === 'phone') continue; const a = t.account || 'Account'; if (!last[a] || t.date > last[a]) last[a] = t.date; }
@@ -2633,6 +2639,42 @@ class Store {
     b.phoneSpends = b.phoneSpends.slice(-5000);
     this.save();
     return res;
+  }
+  // ---------- the calendar: your appointments, and everything else with a date ----------
+  saveAppointment(input) {
+    input = input || {};
+    const list = this.data.appointments = this.data.appointments || [];
+    const old = input.id ? list.find(a => a.id === input.id) : null;
+    if (input.id && !old) throw new Error('Appointment not found');
+    const date = cleanDate(input.date); if (!date) throw new Error('Choose the day.');
+    const title = cleanString(input.title, 160); if (!title) throw new Error('Say what it is.');
+    const tm = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || '')) ? String(v) : '';
+    const a = { id: old ? old.id : uid(), date, time: tm(input.time), endTime: tm(input.endTime), title, where: cleanString(input.where, 200), notes: cleanString(input.notes, 2000),
+      caseName: cleanString(input.caseName, 120), libraryId: cleanString(input.libraryId, 60), remind: input.remind !== false, createdAt: old ? old.createdAt : nowIso() };
+    if (old) Object.assign(old, a); else list.push(a);
+    this.save(); return old || a;
+  }
+  deleteAppointment(id) { const n = (this.data.appointments || []).length; this.data.appointments = (this.data.appointments || []).filter(a => a.id !== id); if (this.data.appointments.length === n) throw new Error('Appointment not found'); this.save(); return true; }
+  /**
+   * Everything with a date between from and to: your appointments, appointments read from letters, reminders
+   * (warranties, MOTs, renewals, replies due, case and project steps, award reviews…), and bills and income.
+   * [{ date, time, kind: 'appt'|'letter'|'reminder'|'bill'|'income', title, sub, ref: { … } }]
+   */
+  calendarEvents(from, to, today) {
+    const out = [], inR = (d) => d && d >= from && d <= to;
+    for (const a of this.data.appointments || []) if (inR(a.date)) out.push({ date: a.date, time: a.time, endTime: a.endTime, kind: 'appt', title: a.title, sub: [a.where, a.caseName].filter(Boolean).join(' · '), ref: { appointmentId: a.id } });
+    // "Happening on a date" in letters you received (an assessment, a hearing…), unless you've made it an appointment
+    const linked = new Set((this.data.appointments || []).map(a => a.libraryId).filter(Boolean));
+    for (const e of this._allLibrary()) for (const p of e.points || []) if (p.kind === 'event' && !p.hidden && inR(p.date) && !linked.has(e.id)) out.push({ date: p.date, kind: 'letter', title: e.title, sub: p.text.slice(0, 160), ref: { libraryId: e.id } });
+    // reminders: look far enough ahead to reach the end of the range
+    const t0 = today || todayIso(), ahead = Math.max(30, Math.round((Date.parse(to) - Date.parse(t0)) / 864e5) + 1);
+    for (const r of this.reminders(new Date(t0 + 'T12:00:00Z'), ahead)) {
+      if (!inR(r.date) || r.regularId || r.appointmentId) continue;
+      out.push({ date: r.date, kind: 'reminder', title: `${r.kind}: ${r.assetName}`, sub: '', ref: Object.fromEntries(['assetId', 'libraryId', 'policyId', 'projectId', 'caseName', 'casePlan', 'awardId', 'statement', 'complaintId', 'appointmentId'].filter(k => r[k] !== undefined).map(k => [k, r[k]])) });
+    }
+    const B = require('./budget');
+    for (const r of ((this.data.budget || {}).regular) || []) for (const d of B.occurrences(r, from, to)) out.push({ date: d, kind: r.kind === 'income' ? 'income' : 'bill', title: r.name, sub: '', amount: r.amount, ref: { regularId: r.id } });
+    return out.sort((x, y) => (x.date + (x.time || '99')).localeCompare(y.date + (y.time || '99')));
   }
   // ---------- benefits, pensions and compensation ----------
   awards() { return this.data.awards || []; }

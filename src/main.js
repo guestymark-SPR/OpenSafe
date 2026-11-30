@@ -363,7 +363,7 @@ const UNDOABLE = {
   'asset:delete': 'Item deleted', 'asset:deleteMany': (ids) => `${(ids || []).length} items deleted`, 'asset:bulk': (ids) => `${(ids || []).length} item${(ids || []).length === 1 ? '' : 's'} changed`,
   'lib:delete': 'Deleted', 'lib:move': 'Moved', 'lib:folderAdd': 'New folder', 'dupes:libMerge': 'Merged', 'dupes:namesMerge': 'Merged', 'dupes:notDup': 'Marked as not duplicates', 'place:rename': 'Place renamed', 'lib:folderRename': 'Folder renamed', 'lib:folderRemove': 'Folder removed', 'lib:renameCase': 'Case renamed', 'lib:markRemove': 'Highlight removed',
   'trip:delete': 'Packing list deleted', 'policy:delete': 'Policy deleted', 'complaint:delete': 'Complaint deleted', 'policy:historyRemove': 'Premium year deleted', 'service:delete': 'Service entry deleted', 'value:remove': 'Valuation removed',
-  'budget:txCategory': 'Category changed', 'budget:txDelete': 'Transactions deleted', 'budget:txCase': 'Case changed', 'budget:txProject': 'Project changed', 'budget:txEdit': 'Transaction changed', 'award:delete': 'Award deleted', 'budget:tidyNames': (c) => c ? 'Names tidied' : null, 'budget:txSplits': 'Split changed', 'budget:txGoal': 'Goal changed',
+  'budget:txCategory': 'Category changed', 'budget:txDelete': 'Transactions deleted', 'budget:txCase': 'Case changed', 'budget:txProject': 'Project changed', 'budget:txEdit': 'Transaction changed', 'award:delete': 'Award deleted', 'appt:delete': 'Appointment deleted', 'budget:tidyNames': (c) => c ? 'Names tidied' : null, 'budget:txSplits': 'Split changed', 'budget:txGoal': 'Goal changed',
   'budget:review': (id, a) => a === 'cancel' ? 'Bill marked cancelled' : 'Bill kept', 'budget:regularDelete': 'Bill deleted', 'budget:goalDelete': 'Goal deleted', 'budget:debtDelete': 'Debt deleted',
   'budget:otherDelete': 'Deleted', 'budget:categories': 'Categories changed', 'budget:ruleDelete': 'Rule deleted', 'budget:undo': 'Import taken back', 'budget:dismiss': 'Hidden', 'budget:ignoreFound': 'Hidden',
   'budget:savingMadeRemove': 'Removed', 'budget:goalMoneyRemove': 'Removed',
@@ -1368,6 +1368,26 @@ function registerIpc() {
   h('summary:set', (on) => { const p = readPrefs(); p.weekly = !!on; writePrefs(p); return !!on; });
   h('summary:show', () => weeklySummary(true));
   h('summary:text', () => { writeSchedule(); return summaryText(readPrefs().schedule, localISO()); });
+  h('calendar:events', (from, to) => store.calendarEvents(String(from), String(to), budgetNow().today));
+  h('appt:save', (a) => { const r = store.saveAppointment(a); notifyChanged(); return r; });
+  h('appt:delete', (id) => { const r = store.deleteAppointment(String(id)); notifyChanged(); return r; });
+  // the calendar as a file for Google, Outlook or the phone: the next 12 months of what you choose
+  h('calendar:ics', async (kinds) => {
+    const want = new Set(Array.isArray(kinds) && kinds.length ? kinds : ['appt', 'letter', 'reminder', 'bill', 'income']);
+    const today = budgetNow().today, d = new Date(today + 'T00:00:00Z'); d.setUTCFullYear(d.getUTCFullYear() + 1);
+    const ev = store.calendarEvents(today, d.toISOString().slice(0, 10), today).filter(x => want.has(x.kind));
+    const NAME = { appt: 'Appointment', letter: 'From a letter', reminder: '', bill: 'Bill', income: 'Income' };
+    const gbp = (p) => '£' + (p / 100).toFixed(2);
+    const list = ev.map(x => ({ date: x.date, time: x.time, endTime: x.endTime, where: x.kind === 'appt' ? (x.sub || '').split(' · ')[0] : '', kind: NAME[x.kind] || 'Reminder',
+      assetName: x.title, summary: x.kind === 'reminder' ? x.title : x.kind === 'bill' || x.kind === 'income' ? `${x.title} ${x.kind === 'income' ? '+' : '−'}${gbp(x.amount)}` : x.kind === 'letter' ? `${x.title} (from a letter)` : x.title,
+      desc: x.kind === 'letter' ? x.sub : undefined, appointmentId: x.ref.appointmentId, uid: `${x.kind}-${Object.values(x.ref)[0] || ''}-${x.date}`.replace(/[^a-z0-9-]/gi, '') }));
+    const r = await dialog.showSaveDialog(win, { title: 'Save calendar file', defaultPath: path.join(app.getPath('documents'), `OpenSafe calendar ${today}.ics`), filters: [{ name: 'Calendar', extensions: ['ics'] }] });
+    if (r.canceled || !r.filePath) return null;
+    const out = ics.build(list);
+    fs.writeFileSync(r.filePath, out.text.replace('X-WR-CALNAME:OpenSafe reminders', 'X-WR-CALNAME:OpenSafe'), 'utf8');
+    shell.showItemInFolder(r.filePath);
+    return { path: r.filePath, count: out.count };
+  });
   h('reminders:ics', async () => {
     const list = store.reminders(new Date(), 366).filter(r => r.daysLeft >= 0);
     if (!list.length) throw new Error('There are no reminders in the next 12 months.');
