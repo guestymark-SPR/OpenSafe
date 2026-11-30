@@ -777,6 +777,106 @@
       <p class="faint small" style="margin-bottom:0">Click one to open what it belongs to and decide there. A deleted item, document or Data entry stays in Deleted for 30 days in case you change your mind; a single photo or file taken off something is gone straight away.</p></div>
       <div class="df"><button class="btn primary" data-action="close">OK</button></div></div>`);
   }
+  // ---------- the secretary: an AI model on this PC, through Ollama ----------
+  /** Settings → Secretary: is Ollama there, is the model downloaded, on or off. */
+  async function aiCardFill() {
+    const box = $('#aiBody'); if (!box) return;
+    let r; try { r = await keep.aiStatus(); } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+    if (!$('#aiBody')) return;
+    const st = r.settings, have = new Set(r.status.models.map(m => m.name)), chosen = r.models.find(m => m.name === st.model) || { name: st.model, label: st.model, size: '' };
+    const hasModel = have.has(st.model) || have.has(st.model + ':latest');
+    box.innerHTML = `<p class="muted" style="margin-top:0">It reads your letters and files and explains them, drafts replies, briefs you on a case and says what to do next, always pointing to the letter each thing came from. It runs on this PC through <b>Ollama</b> (free): your papers are never sent over the internet. It can be slow (a few seconds to a minute or two), and it can get things wrong, so check what it says against the letters. It isn't legal advice.</p>
+      <div class="aisteps">
+        <div class="aistep ${r.status.running ? 'done' : ''}"><b>1. Ollama</b> ${r.status.running ? `<span class="pill good">${icon('check')}Running${r.status.version ? ' (' + esc(r.status.version) + ')' : ''}</span>` : `<span class="pill warn">Not found</span><div class="faint small">Install Ollama for Windows (Windows 10 22H2 or newer; with an NVIDIA card, drivers 551.61 or newer). Once installed it starts with Windows. Then click Check again.</div><div class="acts"><button class="btn" data-action="aiGetOllama">${icon('download')}Get Ollama…</button><button class="btn ghost" data-action="aiRecheck">Check again</button></div>`}</div>
+        <div class="aistep ${hasModel ? 'done' : ''}"><b>2. The model</b> <select id="aiModel" style="width:auto">${r.models.map(m => `<option value="${esc(m.name)}" ${m.name === st.model ? 'selected' : ''}>${esc(m.label)} · ${esc(m.size)}${have.has(m.name) ? ' · downloaded' : ''}</option>`).join('')}${r.status.models.filter(m => !r.models.some(x => x.name === m.name)).map(m => `<option value="${esc(m.name)}" ${m.name === st.model ? 'selected' : ''}>${esc(m.name)} · downloaded</option>`).join('')}</select>
+          ${hasModel ? `<span class="pill good">${icon('check')}On this PC</span>` : r.status.running ? `<button class="btn" data-action="aiPullBtn" data-model="${esc(st.model)}">${icon('download')}Download it (${esc(chosen.size || 'a few GB')})</button>` : ''}
+          <div id="aiPullBar" class="hidden"><div class="aibar"><span id="aiPullFill"></span></div><span class="faint small" id="aiPullText"></span> <button class="btn small ghost" data-action="aiStop">Stop</button></div></div>
+        <div class="aistep"><label class="switch"><input type="checkbox" id="aiOn" ${st.on ? 'checked' : ''} ${r.status.running && hasModel ? '' : 'disabled'}> <b>3. Use the secretary</b></label> <span class="faint small">Adds a <b>Secretary</b> menu to letters and cases, and <b>Ask the secretary</b> to Ask your paperwork.</span></div>
+      </div>`;
+    $('#aiModel').onchange = async (ev) => { await run(() => keep.aiSettings({ model: ev.target.value })); aiCardFill(); };
+    $('#aiOn').onchange = async (ev) => { await run(() => keep.aiSettings({ on: ev.target.checked })); await refresh(); };
+  }
+  async function aiPull(model) {
+    const job = 'pull-' + Date.now(); state.aiJob = job;
+    if ($('#aiPullBar')) $('#aiPullBar').classList.remove('hidden');
+    const r = await run(() => keep.aiPull(model, job));
+    state.aiJob = null;
+    if (r) toast('✓ Downloaded. Tick "Use the secretary" to turn it on.', 5000);
+    aiCardFill();
+  }
+  /** Ready to use? If not, say what's missing and offer to set it up. */
+  async function aiReady() {
+    let r; try { r = await keep.aiStatus(); } catch (_) { r = null; }
+    const have = r ? new Set(r.status.models.map(m => m.name)) : new Set();
+    const ok = r && r.status.running && (have.has(r.settings.model) || have.has(r.settings.model + ':latest')) && r.settings.on;
+    if (ok) return true;
+    openModal(`<div class="dialog narrow"><div class="dh"><h2>${icon('users')}Set up the secretary first</h2></div><div class="db"><p>The secretary is an AI that runs on this PC, so your papers stay here. It needs <b>Ollama</b> (free) and a model downloaded once (about 5 GB). ${!r || !r.status.running ? 'Ollama isn\'t running on this PC yet.' : !(have.has(r.settings.model) || have.has(r.settings.model + ':latest')) ? 'The model isn\'t downloaded yet.' : 'It\'s set up but turned off.'}</p></div>
+      <div class="df"><button class="btn" data-action="close">Not now</button><button class="btn primary" data-action="aiSetup">Set it up…</button></div></div>`);
+    return false;
+  }
+  // a little formatting for what it writes: paragraphs, lists, **bold**, and [1] links to the papers
+  function aiHtml(t, sources) {
+    const link = (h) => h.replace(/\[(\d{1,2})\]/g, (m, n) => { const x = (sources || []).find(y => y.n === Number(n)); return x ? `<a href="#" class="aisrc" data-action="libOpen" data-lib="${esc(x.id)}" title="${esc(x.title)}">[${n}]</a>` : m; });
+    const inline = (l) => link(esc(l).replace(/^#{1,4}\s*/, '')).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+    return String(t).split(/\n{2,}/).map(par => {
+      const ls = par.split('\n').filter(l => l.trim());
+      if (!ls.length) return '';
+      const isList = ls.every(l => /^\s*([-*•]|\d+[.)])\s+/.test(l));
+      if (isList) { const ol = /^\s*\d/.test(ls[0]); return `<${ol ? 'ol' : 'ul'}>${ls.map(l => `<li>${inline(l.replace(/^\s*([-*•]|\d+[.)])\s+/, ''))}</li>`).join('')}</${ol ? 'ol' : 'ul'}>`; }
+      return `<p>${ls.map(inline).join('<br>')}</p>`;
+    }).join('');
+  }
+  /** Ask the secretary something, showing the answer as it's written. */
+  async function aiDialog(title, kind, args, opts = {}) {
+    if (!(await aiReady())) return null;
+    const job = 'ai-' + Date.now(); state.aiJob = job; state.aiLast = ''; state.aiTyping = job;
+    openModal(`<div class="dialog wide" id="aiDlg"><div class="dh"><h2>${icon('users')}${esc(title)}</h2></div><div class="db" style="display:block">
+      <div id="aiOut" class="aiout"><p class="muted">Reading… On this PC this can take a few seconds to a minute or two.</p></div><div id="aiSrc"></div>
+      <p class="faint small" style="margin-bottom:0">Written by an AI on this PC from your papers. It can get things wrong: check it against the letters (click a [number] to open one). It isn't legal advice.</p></div>
+      <div class="df"><button class="btn ghost" data-action="aiStop" id="aiStopBtn">Stop</button>${opts.saveTo ? `<button class="btn" data-action="aiSaveNote" data-id="${esc(opts.saveTo)}" id="aiSaveBtn" disabled>${icon('file')}Save in its notes</button>` : ''}<button class="btn" data-action="aiCopy">${icon('copy')}Copy</button><button class="btn primary" data-action="close">Close</button></div></div>`);
+    let res;
+    try { res = await keep.aiRun(kind, args, job); } catch (e) {
+      state.aiJob = null;
+      if ($('#aiOut') && state.aiTyping === job) $('#aiOut').innerHTML = /abort/i.test(e.message) ? '<p class="muted">Stopped.</p>' : `<p class="err">${esc(String(e.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))}</p>`;
+      return null;
+    }
+    state.aiJob = null; state.aiLast = res.text;
+    if (state.aiTyping !== job || !$('#aiOut')) return res;
+    $('#aiOut').innerHTML = aiHtml(res.text, res.sources);
+    $('#aiSrc').innerHTML = res.sources.length ? `<div class="section-title" style="margin-top:12px">Read from</div>${res.sources.map(x => `<a href="#" class="aisrcrow" data-action="libOpen" data-lib="${esc(x.id)}"><b>[${x.n}]</b> ${esc(x.title)}<span class="faint"> · ${esc([x.from, x.date ? ukDate(x.date) : '', x.where].filter(Boolean).join(' · '))}</span></a>`).join('')}` : '';
+    if ($('#aiStopBtn')) $('#aiStopBtn').remove();
+    if ($('#aiSaveBtn')) $('#aiSaveBtn').disabled = false;
+    return res;
+  }
+  /** Draft a reply: say what it's for, then it's written into a new letter you can change. */
+  async function aiReplyForm(id) {
+    if (!(await aiReady())) return;
+    const e = libEntry(id); if (!e) return;
+    openModal(`<form class="dialog" id="aiReplyForm"><div class="dh"><h2>${icon('edit')}Draft a reply to "${esc(e.title)}"</h2></div><div class="db">
+      <label class="f s3">What should the reply do?<select name="aim">${['Ask them to explain their decision and how they worked it out', 'Ask them to look at the decision again (a mandatory reconsideration or review)', 'Send the information or evidence they asked for', 'Complain about a delay or a missed deadline', 'Accept it and confirm what happens next', 'Ask for copies of the information they hold about me (a subject access request)', 'Something else (say below)'].map(a => `<option>${esc(a)}</option>`).join('')}</select></label>
+      <label class="f s3">Points to make (optional)<textarea name="points" rows="4" maxlength="2000" placeholder="e.g. my income is my Armed Forces pension and EDP, not my old Army salary; I sent payslips on 3 October"></textarea></label>
+      <p class="faint small s3" style="margin:0">The secretary writes the middle of the letter from this letter${e.caseName ? ' and the case\'s timeline' : ''}. It then opens as a new letter for you to check, change and send. Anything it isn't sure of is in [square brackets].</p></div>
+      <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button type="submit" class="btn primary">${icon('edit')}Write the draft</button></div></form>`);
+    $('#aiReplyForm').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(ev.target), aim = fd.get('aim'), points = fd.get('points');
+      const res = await aiDialog('Drafting a reply to ' + e.title, 'reply', { id, aim, points }, {});
+      if (!res || !res.text) return;
+      const d = await run(() => keep.letterDraft(id)); if (!d) return;
+      closeModal();
+      d.letter.body = res.text.replace(/^\s*dear [^\n]*\n+/i, '').replace(/\n+\s*yours (sincerely|faithfully)[\s\S]*$/i, '').trim();
+      letterForm(d, null);
+      toast('The draft is in the letter. Check every fact and fill in anything in [square brackets] before sending.', 7000);
+    };
+  }
+  /** Key points read from a letter you received, with the sentence each came from. */
+  function keyPointsHtml(e) {
+    const pts = e.points || []; if (!pts.length) return '';
+    const shown = pts.filter(p => !p.hidden), hid = pts.filter(p => p.hidden);
+    return `<div class="card kpcard"><h2>${icon('search')}Key points</h2><p class="faint small" style="margin-top:-4px">Read from the letter by its wording. Check each one against the letter; hide any that are wrong.${e.caseName ? ' They show on the case\'s timeline too.' : ''}</p>
+      <ul class="kpts">${shown.map(p => `<li class="kp-${p.kind}"><b>${esc(p.label)}${p.date ? ' ' + ukDate(p.date) : ''}:</b> ${esc(p.text)} <button class="linkbtn faint" data-action="kpHide" data-lib="${esc(e.id)}" data-key="${esc(p.key)}">Hide</button></li>`).join('')}</ul>
+      ${hid.length ? `<details class="faint small"><summary>${hid.length} hidden</summary>${hid.map(p => `<div>${esc(p.text)} <button class="linkbtn" data-action="kpShow" data-lib="${esc(e.id)}" data-key="${esc(p.key)}">Show</button></div>`).join('')}</details>` : ''}</div>`;
+  }
   /** What OpenSafe read from a letter: tick what to use. */
   function sugBarHtml(e) {
     const g = e.suggest || {};
@@ -1826,6 +1926,7 @@
     const open = state.sumOpen !== false;
     return `<div class="card casesum"><div class="ch"><h2>${icon('file')}Summary</h2><span class="spacer"></span><button class="btn small ghost" data-action="caseSumToggle">${open ? 'Hide' : 'Show'}</button></div>
       ${open ? `${sm.paras.map(p => `<p>${esc(p)}</p>`).join('')}
+        ${(sm.said || []).length ? `<div class="sumlist"><b>What they've said</b> <span class="faint small">(read from their letters: check each one)</span>${sm.said.map(x => `<a href="#" data-action="libOpen" data-lib="${esc(x.id)}"><b>${esc(x.label)}${x.on ? ' ' + ukDate(x.on) : ''}:</b> ${esc(x.text.length > 200 ? x.text.slice(0, 199) + '…' : x.text)} <span class="faint">(${esc(x.title)}, ${ukDate(x.date)})</span></a>`).join('')}</div>` : ''}
         ${sm.missed.length ? `<div class="sumlist"><b class="bad">Their missed deadlines</b>${sm.missed.map(m => `<a href="#" ${m.id ? `data-action="libOpen" data-lib="${esc(m.id)}"` : ''}>${esc(m.title)}: ${esc(m.text)}</a>`).join('')}</div>` : ''}
         ${sm.yourMissed.length ? `<div class="sumlist"><b class="warn">Yours, not marked done</b>${sm.yourMissed.map(m => `<a href="#" data-action="libOpen" data-lib="${esc(m.id)}">${esc(m.title)}: ${esc(m.text)}</a>`).join('')}</div>` : ''}
         ${!sm.aim ? '<p class="faint small" style="margin:6px 0 0"><a href="#" data-action="libCaseEdit">Add what you want from this case</a>: it goes at the top of the summary.</p>' : ''}
@@ -1838,7 +1939,7 @@
     return `<div class="card" style="padding:0"><table class="list chron"><thead><tr><th style="width:110px">Date</th><th style="width:230px">What</th><th style="width:170px">Who</th><th>Details</th></tr></thead><tbody>
       ${sm.rows.map(r => `<tr ${r.id ? `data-action="libOpen" data-lib="${esc(r.id)}"` : ''}><td class="nowrap">${ukDate(r.date)}${r.time ? `<div class="meta">${esc(r.time)}</div>` : ''}</td>
         <td>${icon(kinds[r.kind][1])}<b>${kinds[r.kind][0]}</b><div>${esc(r.title)}</div>${r.ref ? `<div class="meta">Ref ${esc(r.ref)}</div>` : ''}</td><td class="meta">${esc(r.who || '')}</td>
-        <td>${r.text ? `<div>${esc(r.text)}</div>` : ''}${r.flags.map(f => `<div><span class="pill ${f.kind === 'missed' ? 'bad' : f.kind === 'late' ? 'warn' : f.kind === 'waiting' ? '' : 'good'}">${esc(f.text)}</span></div>`).join('')}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nothing yet.</td></tr>'}</tbody></table></div>`;
+        <td>${r.text ? `<div>${esc(r.text)}</div>` : ''}${(r.points || []).length ? `<ul class="kpts">${r.points.map(p => `<li class="kp-${p.kind}"><b>${esc(p.label)}${p.date ? ' ' + ukDate(p.date) : ''}:</b> ${esc(p.text.length > 240 ? p.text.slice(0, 239) + '…' : p.text)} <button class="linkbtn faint" data-action="kpHide" data-lib="${esc(r.id)}" data-key="${esc(p.key)}" title="Hide this point: it's wrong or doesn't matter">Hide</button></li>`).join('')}</ul>` : ''}${r.flags.map(f => `<div><span class="pill ${f.kind === 'missed' ? 'bad' : f.kind === 'late' ? 'warn' : f.kind === 'waiting' ? '' : 'good'}">${esc(f.text)}</span></div>`).join('')}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Nothing yet.</td></tr>'}</tbody></table></div>`;
   }
   function caseForm(name) {
     const c = (state.snap.data.libCases || []).find(x => x.name.toLowerCase() === String(name || '').toLowerCase());
@@ -1861,11 +1962,12 @@
     openModal(`<form class="dialog wide" id="askForm"><div class="dh"><h2>${icon('search')}Ask your paperwork</h2></div><div class="db" style="display:block">
       <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><label class="f" style="flex:1;min-width:300px">Your question<input name="q" maxlength="300" autocomplete="off" placeholder="e.g. what did CMS say about my pension?" value="${esc(state.askQ || '')}"></label>
         <label class="f" style="width:240px">Look in<select name="c"><option value="">All documents and files</option>${cases.map(c => opt(c, c, caseName)).join('')}</select></label>
-        <button class="btn primary" type="submit">${icon('search')}Find</button></div>
+        <button class="btn primary" type="submit">${icon('search')}Find</button>${(state.snap.data.settings.ai || {}).on ? `<button class="btn" type="button" id="askAi">${icon('users')}Ask the secretary</button>` : ''}</div>
       <p class="faint small" style="margin:8px 0">It finds the passages in your letters, files, call notes and highlights that best match your question, and quotes them with where they're from. It doesn't write an answer, so read the quotes, and open the letter for the full picture.</p>
       <div id="askOut"></div></div><div class="df"><button class="btn" type="button" data-action="close">Close</button></div></form>`);
     const f = $('#askForm');
     f.elements.q.focus();
+    if ($('#askAi')) $('#askAi').onclick = () => { const q = f.elements.q.value.trim(); if (!q) { toast('Type a question first.'); return; } state.askQ = q; aiDialog('Ask: ' + q, 'ask', { q, caseName: f.elements.c.value }, {}); };
     f.onsubmit = async (ev) => {
       ev.preventDefault();
       const q = f.elements.q.value.trim(); state.askQ = q;
@@ -1888,6 +1990,7 @@
     let lastYear = '';
     return `<div class="backline"><button class="btn ghost" data-nav="cases">${icon('back')}Cases</button></div><div class="head"><h1>${esc(name)}</h1><span class="sub">${(n => `${n} letter${n === 1 ? '' : 's'}`)(list.filter(x => !x.call).length)}${list.some(x => x.call) ? ` · ${list.filter(x => x.call).length} call${list.filter(x => x.call).length === 1 ? '' : 's'}` : ''}${c && c.refs.length ? ' · Ref ' + esc(c.refs.join(', ')) : ''}</span><span class="spacer"></span>
         <button class="btn askbtn" data-action="libAsk" data-case="${esc(name)}">${icon('search')}Ask about this case…</button>
+        ${dd('Secretary', [{ label: 'Brief me on this case', action: 'aiCase', data: { case: name, mode: 'caseBrief' }, icon: 'clipboard' }, { label: 'What should I do next?', action: 'aiCase', data: { case: name, mode: 'caseNext' }, icon: 'check' }], { iconName: 'users', title: 'Secretary: an AI on this PC that reads your papers' })}
         ${dd('Print or PDF', [{ label: 'Bundle PDF of the case…', action: 'libBundle', data: { ids }, icon: 'printer' }, { label: 'Summary & chronology PDF…', action: 'libCasePdf', icon: 'file' }], { iconName: 'printer', title: 'Print or PDF' })}
         ${dd('More', [{ label: 'Edit case: name, aim and notes…', action: 'libCaseEdit', icon: 'edit' }, '-', { label: 'Start a complaint…', action: 'libComplaintNew', icon: 'alert' }, { label: 'Subject access request…', action: 'libSarNew', icon: 'mail' }, { label: 'Draft a statement…', action: 'libStatementNew', icon: 'file' }, { label: 'Write a letter in this case…', action: 'libLetterNew', icon: 'edit' }, { label: 'Log a phone call…', action: 'libCallNew', icon: 'phone' }, { label: 'Add documents to this case…', action: 'libCaseAdd', icon: 'plus' }, '-', { label: 'Rename case…', action: 'libCaseEdit', icon: 'edit' }, { label: 'Delete case…', action: 'libCaseDelete', icon: 'trash', danger: true }])}</div>
       ${caseSummaryHtml(name)}
@@ -1902,7 +2005,8 @@
           <div class="tdot">${icon(e.call ? 'phone' : e.sent ? 'upload' : 'download')}</div>
           <div class="tcard card"><div class="tmeta">${dateHtml(e)}${e.call && e.call.time ? ' ' + esc(e.call.time) : ''} · ${e.call ? `<b>Phone call</b>${e.call.direction === 'in' ? ' from ' : ' to '}${esc(e.from || '')}${e.call.person ? ` (${esc(e.call.person)})` : ''}${e.call.minutes ? ` · ${e.call.minutes} min` : ''}` : e.sent ? `<b>Sent</b>${e.from ? ' to ' + esc(e.from) : ''}${e.posting && e.posting.method ? ` · ${esc(e.posting.method)}` : ''}${e.posting && e.posting.deliveredOn ? ` · delivered ${ukDate(e.posting.deliveredOn)}` : ''}` : `<b>Received</b>${e.from ? ' from ' + esc(e.from) : ''}`}</div>
             <div><b>${esc(e.title)}</b> ${replyPill(e)} ${e.actBy && !e.actDone ? `<span class="pill ${e.actBy < new Date().toISOString().slice(0, 10) ? 'bad' : 'warn'}">${icon('calendar')}${e.call ? 'Promised by' : 'Reply by'} ${ukDate(e.actBy)}</span>` : ''}</div>
-            ${e.ref ? `<div class="meta">${e.call ? 'Call ref' : 'Ref'} ${esc(e.ref)}</div>` : ''}${e.call && e.call.promise ? `<div class="meta">Promised: ${esc(e.call.promise)}</div>` : ''}${e.notes ? `<div class="meta snippet">${esc(e.notes)}</div>` : ''}</div></div>`;
+            ${e.ref ? `<div class="meta">${e.call ? 'Call ref' : 'Ref'} ${esc(e.ref)}</div>` : ''}${e.call && e.call.promise ? `<div class="meta">Promised: ${esc(e.call.promise)}</div>` : ''}${e.notes ? `<div class="meta snippet">${esc(e.notes)}</div>` : ''}
+            ${(e.points || []).some(p => !p.hidden) ? `<ul class="kpts">${e.points.filter(p => !p.hidden).map(p => `<li class="kp-${p.kind}"><b>${esc(p.label)}${p.date ? ' ' + ukDate(p.date) : ''}:</b> ${esc(p.text.length > 220 ? p.text.slice(0, 219) + '…' : p.text)} <button class="linkbtn faint" data-action="kpHide" data-lib="${esc(e.id)}" data-key="${esc(p.key)}" title="Hide this point: it's wrong or doesn't matter">Hide</button></li>`).join('')}</ul>` : ''}</div></div>`;
       }).join('')}</div>`}`;
   }
   function libListHtml(kind) {
@@ -1978,6 +2082,7 @@
     const row = (label, v) => v ? `<div class="lkv"><span class="k">${label}</span><span class="v">${v}</span></div>` : '';
     const today = new Date().toISOString().slice(0, 10);
     return `<div class="head"><button class="btn ghost" data-nav="${libKindPage(e.kind)}">${icon('back')}${L.title}</button><span class="spacer"></span>
+      ${dd('Secretary', [{ label: e.kind === 'document' ? 'Explain this letter' : 'Explain this', action: 'aiExplain', data: { id: e.id }, icon: 'search' }, e.kind === 'document' && !e.sent && !e.call && { label: 'Draft a reply…', action: 'aiReply', data: { id: e.id }, icon: 'edit' }, e.caseName && '-', e.caseName && { label: `Brief me on "${e.caseName}"`, action: 'aiCase', data: { case: e.caseName, mode: 'caseBrief' }, icon: 'clipboard' }], { iconName: 'users', title: 'Secretary: an AI on this PC that reads your papers' })}
       <span class="menuwrap"><button class="btn" data-action="moreMenu">${icon('more')}More</button><div class="menu hidden">
         ${state.snap.security.vault.unlocked ? `<button data-action="libVault" data-to="${e.inVault ? '' : '1'}">${icon(e.inVault ? 'unlock' : 'lock')}${e.inVault ? 'Move out of the vault' : 'Move into the vault'}</button>` : state.snap.security.vault.exists ? '' : ''}
         ${e.statement ? `<button data-action="libStatementEdit">${icon('edit')}Change this statement…</button>` : ''}
@@ -1991,6 +2096,7 @@
       <div>${e.inVault ? `<span class="pill vault">${icon('lock')}Vault</span> ` : ''}${e.onPhone ? `<span class="pill">${icon('phone')}On my phone</span> ` : ''}${e.sent ? `<span class="pill">${icon('upload')}Sent by me</span> ${replyPill(e)} ` : ''}${e.caseName ? `<span class="pill case" data-action="libCaseOpen" data-case="${esc(e.caseName)}">${icon('folder')}${esc(e.caseName)}</span> ` : ''}${e.actBy ? (e.actDone ? `<span class="pill good">${icon('check')}Done (was due ${ukDate(e.actBy)})</span>` : `<span class="pill ${e.actBy < today ? 'bad' : 'warn'}">${icon('calendar')}Reply or act by ${ukDate(e.actBy)}</span>`) : ''}</div></div></div>
     ${e.autoSorted && e.folder === e.autoSorted.folder && !e.autoSorted.reviewed ? `<div class="sugbar">${icon('folder')}<span><b>Put in ${esc(e.folder)} automatically.</b> ${esc(e.autoSorted.why)}.</span><span class="spacer"></span><button class="btn small" data-action="libSortUndo">Undo</button></div>` : ''}
     ${sugBarHtml(e)}
+    ${keyPointsHtml(e)}
     <div class="libgrid"><div class="libleft">
       <div class="card" id="libFiles"><h2>${icon('file')}Files <span class="faint">(${e.files.length})</span></h2>
         ${e.files.length ? `<div class="rows">${e.files.map(x => { const k = fileKind(x.name); return `<div class="rowi libfile ${x.id === sel.id ? 'on' : ''}" data-libsel="${esc(x.id)}" title="Click to preview, double-click to open. Drag the arrow to your desktop or a folder to copy it there.">${icon(k[1])}<span style="flex:1;min-width:0"><b class="ell">${esc(x.name)}</b><div class="meta">${k[0]} · ${fileSize(x.size || 0)} · ${(e.textByFile || {})[x.id] !== undefined ? '' : ''}<span data-textstate="${esc(x.id)}">${libTextState(e, x)}</span></div></span><span class="dragout" draggable="true" data-dragout="${esc(e.id)}" data-file="${esc(x.id)}" title="Drag to your desktop, a folder or an email to copy this file there">${icon('download')}</span>
@@ -2493,6 +2599,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.44.0', 'Key points, and a secretary on your PC', ['<b>Key points</b>: when OpenSafe reads a letter, it picks out decisions, money, levels, what they want, dates, deadlines and your right to challenge it, with the letter\'s own sentence. They show on the letter, on the case\'s timeline, and in the case summary as <b>What they\'ve said</b>. Hide any that are wrong.', '<b>The secretary</b>: an AI that runs on this PC (through the free Ollama app), so your papers never leave it. <b>Explain this letter</b>, <b>Draft a reply…</b>, <b>Brief me on this case</b>, <b>What should I do next?</b> and <b>Ask the secretary</b>, each pointing to the letters it read. Set it up in Settings → Look &amp; layout → Secretary.']],
     ['2.43.1', 'Fix: menus closing by themselves', ['A menu (such as <b>More</b> on a letter) no longer closes by itself when OpenSafe finishes reading a file in the background.', 'Behind the scenes: the automatic checks that had stopped working (password protection and the vault, the document reader, letters) work again.']],
     ['2.43.0', 'Phone app: sort, edit, share, stolen, wish list, parking', ['Capture (the phone app): sort the inventory by name, value, place or type, show one type or place, and see what it\'s worth.', '<b>Edit details</b> on the phone: name, make, serial number, prices, dates and mileage, sent to the PC like other changes.', '<b>Share</b> an item, and <b>It\'s been stolen</b>: what to do, and a report with the serial number, registration and photos for the police and your insurer.', '<b>Wish list</b> and <b>Where I parked</b> (with walking directions back), on the phone only.', 'A reminder on the phone when things have been waiting two days to go to the PC.', '<b>Can take it back until</b> on items (PC and phone): the last day to return it, with a reminder.', '<b>Include manuals</b> when saving the inventory for the phone, to read them offline.']],
     ['2.42.0', 'Upkeep, fuel, meters, pets, emails and faulty goods', ['A new <b>Upkeep</b> tab on every item: jobs that come round again (a service every year or 10,000 miles, flea treatment every month, a boiler service), with reminders. <b>Done…</b> notes it in the service log and sets the next one. Quick-add buttons suggest the usual ones.', '<b>Spares and parts</b> on Upkeep: what you keep for it, the part number and where.', 'Vehicles and boats get a <b>Fuel</b> tab: fill-ups, miles per gallon, cost per mile and what you spent in the last year.', 'New kinds of item: <b>a pet</b> (microchip, vet, food; a vet and care log) and <b>a meter</b> (gas, electricity, water) with a <b>Readings</b> tab showing use per day.', '<b>More → It\'s faulty: letter to the seller…</b> on an item writes a letter under the Consumer Rights Act 2015, worded for how long you\'ve had it (30 days, six months, after that).', '<b>Import emails from a mailbox file (.mbox)</b>: Gmail\'s download from Google Takeout, or Thunderbird. Pick which emails to keep by sender, subject, label or date.']],
@@ -3155,6 +3262,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (state.view === 'settings' && !state.bg) keep.bgGet().then(b => { state.bg = b; if (state.view === 'settings' && $('#bgOn')) { $('#bgOn').checked = b.enabled; $('#weeklyOn').checked = b.weekly !== false; } }).catch(() => {});
     if (state.view === 'settings' && $('#simpleOn')) $('#simpleOn').onchange = (ev) => setSimple(ev.target.checked);
     if (state.view === 'settings' && $('#resumeOn')) $('#resumeOn').onchange = (ev) => { lsSet('resume', ev.target.checked); toast(ev.target.checked ? '✓ OpenSafe will open where you left off' : 'OpenSafe will open on Home', 2500); };
+    if (state.view === 'settings' && $('#aiBody')) aiCardFill();
     if (state.view === 'settings' && $('#subnavOn')) $('#subnavOn').onchange = (ev) => { lsSet('subnav', ev.target.checked); render(); };
     if (state.view === 'settings') $$('[data-navshow]').forEach(c => { c.onchange = () => setNavHidden(c.dataset.navshow, !c.checked); });
     if (state.view === 'settings' && $('#weeklyOn')) $('#weeklyOn').onchange = async (ev) => { const on = ev.target.checked; await run(() => keep.summarySet(on), on ? '✓ Monday summary on' : 'Monday summary off'); if (state.bg) state.bg.weekly = on; };
@@ -4179,6 +4287,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         <div style="border-top:1px solid var(--line2);padding-top:12px;margin-top:14px"><label class="switch" style="font-weight:500"><input type="checkbox" id="simpleOn" ${lsGet('simple', false) ? 'checked' : ''}> Simple mode: hide the advanced options</label><p class="muted small" style="margin:4px 0 0">Tucks away Plan and Net worth in Bills &amp; budget, splitting payments, carry-over, Two PCs and Watch a folder. Nothing is deleted; turn it off to see them again.</p></div>
         <div style="border-top:1px solid var(--line2);padding-top:12px;margin-top:14px"><label class="switch" style="font-weight:500"><input type="checkbox" id="resumeOn" ${lsGet('resume', true) ? 'checked' : ''}> When OpenSafe opens, go back to the page I was on</label></div></div>
       ${sidebarCard()}
+      <div class="card" id="aiCard"><h2>${icon('users')}Secretary (AI on this PC)</h2><div id="aiBody"><p class="muted">Checking…</p></div></div>
       <div class="card"><h2>${icon('download')}Updates</h2>
         <p style="margin-top:0">You're running version <b>${esc(state.snap.version)}</b>.</p>
         <p class="muted" id="updMsg">${esc(updText())}</p>
@@ -4571,6 +4680,18 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'new': itemForm(); break;
         case 'close': closeModal(); break;
         case 'storageDlg': await storageDialog(); break;
+        case 'aiExplain': { const en = libEntry(act.dataset.id); await aiDialog('Explain: ' + (en ? en.title : ''), 'explain', { id: act.dataset.id }, { saveTo: act.dataset.id }); break; }
+        case 'aiReply': await aiReplyForm(act.dataset.id); break;
+        case 'aiCase': await aiDialog((act.dataset.mode === 'caseNext' ? 'What next: ' : 'Briefing: ') + act.dataset.case, act.dataset.mode, { caseName: act.dataset.case }, {}); break;
+        case 'aiSetup': closeModal(); state.stab = 'app'; go('settings'); setTimeout(() => { const c = $('#aiCard'); if (c) c.scrollIntoView({ block: 'start' }); }, 80); break;
+        case 'aiPullBtn': await aiPull(act.dataset.model); break;
+        case 'aiStop': if (state.aiJob) keep.aiCancel(state.aiJob); break;
+        case 'aiGetOllama': keep.openOllama(); break;
+        case 'aiRecheck': aiCardFill(); break;
+        case 'aiCopy': { const t = state.aiLast || ''; try { await navigator.clipboard.writeText(t); toast('✓ Copied'); } catch (_) { toast("Couldn't copy"); } break; }
+        case 'aiSaveNote': { const id = act.dataset.id, en = libEntry(id); if (!en || !state.aiLast) break; const note = `Secretary (${new Date().toLocaleDateString('en-GB')}):\n${state.aiLast}`; await run(() => keep.libSave(Object.assign({}, en, { notes: ((en.notes || '') + (en.notes ? '\n\n' : '') + note).slice(0, 20000) })), '✓ Saved in its notes'); await refresh(); break; }
+        case 'kpHide': await run(() => keep.pointHide(act.dataset.lib, act.dataset.key, true), 'Hidden. Show it again on the letter\'s page.'); state.caseSums = {}; await refresh(); break;
+        case 'kpShow': await run(() => keep.pointHide(act.dataset.lib, act.dataset.key, false)); state.caseSums = {}; await refresh(); break;
         case 'mboxImport': await mboxDialog(act.dataset.kind || 'data'); break;
         case 'storageOpen': { const o = JSON.parse(act.dataset.o || '{}'); closeModal(); if (o.item) go('item', { itemId: o.item }); else if (o.lib) go('libitem', { libId: o.lib }); else if (o.place !== undefined) { state.place = o.place; go('places'); } break; }
         case 'navBack': navBack(); break;
@@ -4949,6 +5070,17 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   window.addEventListener('resize', () => { if (vstate.model && (vstate.model.kind === 'pdf' || vstate.model.kind === 'image')) libViewLayout(); });
   // Documents and Data changed in the background (for example words read from a new file).
   let libTimer = null;
+  keep.onAiToken(({ job, t }) => {
+    if (state.aiTyping !== job) return;
+    const o = $('#aiOut'); if (!o) return;
+    if (!o.dataset.live) { o.dataset.live = '1'; o.innerHTML = '<pre class="ailive"></pre>'; }
+    state.aiLast = (state.aiLast || '') + t; o.querySelector('.ailive').textContent = state.aiLast;
+  });
+  keep.onAiProgress((p) => {
+    const f = $('#aiPullFill'), tx = $('#aiPullText'); if (!f) return;
+    const pc = p.total ? Math.floor(p.completed / p.total * 100) : 0;
+    f.style.width = pc + '%'; tx.textContent = p.total ? `Downloading: ${(p.completed / 1073741824).toFixed(2)} of ${(p.total / 1073741824).toFixed(2)} GB` : (p.status || '');
+  });
   keep.onLibrary(() => {
     clearTimeout(libTimer);
     libTimer = setTimeout(async () => {

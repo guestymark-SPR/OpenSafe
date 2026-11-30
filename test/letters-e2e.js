@@ -43,7 +43,7 @@ app.on('browser-window-created', (_e, win) => {
     // open More and choose an item; the page can be redrawn (and the menu closed) when OpenSafe finishes reading a file, so try again
     const more = async (action) => {
       for (let t = 0; t < 6; t++) {
-        await js(`(document.querySelector('.viewer:not(.hidden) .libhead [data-action=moreMenu]') || document.querySelector('#view .head [data-action=moreMenu]')).click()`); await wait(300);
+        await js(`[...document.querySelectorAll('#view .head [data-action=moreMenu]')].find(b => b.innerText.trim() === 'More').click()`); await wait(300);
         const ok = await js(`(() => { const b = [...document.querySelectorAll('[data-action=${action}]')].find(x => x.offsetParent); if (!b) return false; b.click(); return true; })()`);
         if (ok) { await wait(700); return; }
         await js(`document.body.click()`); await wait(500);

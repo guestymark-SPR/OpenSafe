@@ -953,6 +953,72 @@ function registerIpc() {
   h('lib:link', (ids, assetId, on) => libNote(store.linkLibrary(Array.isArray(ids) ? ids.map(String) : [String(ids)], String(assetId), on !== false)));
   h('search:all', (q) => store.searchAll(String(q || '').slice(0, 200)));
   h('lib:save', (e) => { const r = libNote(store.saveLibraryEntry(e || {})); if (r && (r.caseName || r.ref)) refreshSuggestionsSoon(); return r; });
+  // ---------- the secretary: an AI model on this PC (Ollama) ----------
+  const ai = require('./ai');
+  const aiJobs = new Map(); // job id → AbortController
+  const aiSettings = () => Object.assign({ on: false, model: ai.MODELS[0].name }, store.data.settings.ai || {});
+  h('ai:status', async () => ({ settings: aiSettings(), status: await ai.status(), models: ai.MODELS }));
+  h('ai:settings', (patch) => {
+    const cur = aiSettings(), p = patch || {};
+    if (p.model !== undefined) { if (ai.isCloud(p.model) || !/^[\w.:/-]{1,80}$/.test(String(p.model))) throw new Error('Choose a model that runs on this PC.'); cur.model = String(p.model); }
+    if (p.on !== undefined) cur.on = !!p.on;
+    store.data.settings.ai = cur; store.save(); notifyChanged();
+    return cur;
+  });
+  h('ai:pull', async (model, job) => {
+    const ac = new AbortController(); aiJobs.set(String(job), ac);
+    try {
+      let lastSend = 0;
+      await ai.pull(String(model), (p) => { const now = Date.now(); if (now - lastSend > 250 || p.status === 'success') { lastSend = now; if (win && !win.isDestroyed()) win.webContents.send('ai:progress', { job, ...p }); } }, ac.signal);
+      return true;
+    } finally { aiJobs.delete(String(job)); }
+  });
+  h('ai:cancel', (job) => { const ac = aiJobs.get(String(job)); if (ac) ac.abort(); return true; });
+  // what each request reads: a letter, a case or the passages found for a question
+  const letterText = (e) => Object.entries(e.text || {}).map(([fid, t]) => t).join('\n\n') + (e.notes ? `\n\n${e.sent ? 'Notes' : 'Notes made by the user'}: ${e.notes}` : '');
+  function caseMaterial(name) {
+    const k = name.toLowerCase(), list = store._allLibrary().filter(e => (e.caseName || '').toLowerCase() === k);
+    if (!list.length) throw new Error('There is nothing in this case yet.');
+    const sum = store.caseSummary(name); // the same timeline as the case page
+    const timeline = sum.rows.map(r => `${r.date} · ${({ received: 'Received', sent: 'Sent', call: 'Phone call', complaint: 'Complaint' })[r.kind]}: ${r.title}${r.who ? ' (' + r.who + ')' : ''}${r.text ? ' — ' + r.text : ''}${(r.points || []).map(p => `\n    ${p.label}${p.date ? ' ' + p.date : ''}: ${p.text}`).join('')}${r.flags.map(f => `\n    [${f.text}]`).join('')}`).join('\n');
+    // the newest papers in full-ish, older ones shorter, up to about 30,000 characters in all
+    const byDate = list.slice().sort((a, b) => ((b.docDate || b.textDate || '') + b.createdAt).localeCompare((a.docDate || a.textDate || '') + a.createdAt));
+    let budget = 30000, n = 0; const papers = [], used = [];
+    for (const e of byDate) { const t = letterText(e); if (!t.trim()) continue; const share = Math.max(1500, Math.min(8000, budget)); if (budget < 1500) break; n++; papers.push(ai.paper(n, e, t, share)); used.push({ n, id: e.id, title: e.title, from: e.from || '', date: e.docDate || e.textDate || '' }); budget -= Math.min(share, t.length); }
+    return { timeline, papers: papers.join('\n'), used, list };
+  }
+  h('ai:run', async (kind, args, job) => {
+    const st = aiSettings(); args = args || {};
+    const me = (store.data.settings.letterFrom || {}).name; ai.setName(me);
+    let messages, sources = [];
+    if (kind === 'explain' || kind === 'reply') {
+      const e = store._allLibrary().find(x => x.id === String(args.id)); if (!e) throw new Error('Document not found');
+      const t = letterText(e); if (!t.trim()) throw new Error("OpenSafe hasn't read any words in this one yet (a photo may still be being read). Try again in a minute.");
+      sources = [{ n: 1, id: e.id, title: e.title, from: e.from || '', date: e.docDate || e.textDate || '' }];
+      if (kind === 'explain') messages = ai.explainPrompt(e, t);
+      else {
+        let history = '';
+        if (e.caseName) { try { history = caseMaterial(e.caseName).timeline; } catch (_) {} }
+        messages = ai.replyPrompt(e, t, String(args.aim || 'Reply to this letter').slice(0, 500), String(args.points || '').slice(0, 2000), history);
+      }
+    } else if (kind === 'caseBrief' || kind === 'caseNext') {
+      const name = String(args.caseName || ''); const meta = (store.data.caseList || []).find(c => c.name.toLowerCase() === name.toLowerCase()) || {};
+      const m = caseMaterial(name); sources = m.used;
+      messages = ai.casePrompt(name, meta.aim || '', m.timeline, m.papers, kind === 'caseNext' ? 'next' : 'brief');
+    } else if (kind === 'ask') {
+      const r = store.askPaperwork(String(args.q || ''), String(args.caseName || ''));
+      const hits = r.results.slice(0, 8);
+      if (!hits.length) throw new Error('Nothing in your papers matches that question. Try other words.');
+      sources = hits.map((h, i) => ({ n: i + 1, id: h.id, title: h.title, from: h.from, date: h.date, where: h.where, passage: h.passage }));
+      messages = ai.askPrompt(String(args.q), hits);
+    } else throw new Error('Unknown request');
+    const ac = new AbortController(); aiJobs.set(String(job), ac);
+    try {
+      const text = await ai.chat({ model: st.model, messages, signal: ac.signal, onToken: (t) => { if (win && !win.isDestroyed()) win.webContents.send('ai:token', { job, t }); } });
+      return { text, sources, model: st.model };
+    } finally { aiJobs.delete(String(job)); }
+  });
+  h('lib:pointHide', (id, key, hide) => libNote(store.setPointHidden(String(id), String(key), !!hide)));
   h('lib:suggestion', (id, use, keys) => { const r = libNote(store.useSuggestion(String(id), !!use, Array.isArray(keys) ? keys.map(String) : null)); if (r && r.caseName) refreshSuggestionsSoon(); return r; });
   h('lib:get', (id) => store.getLibraryEntry(String(id)));
   h('lib:text', (id, fileId) => store.libraryText(String(id), String(fileId)));
@@ -1921,7 +1987,7 @@ function registerIpc() {
     return totals;
   });
   h('capture:info', async () => ({ url: CAPTURE_URL, qr: await QRCode.toDataURL(CAPTURE_URL, { margin: 1, width: 360, errorCorrectionLevel: 'M' }) }));
-  h('open:external', (which) => { if (which === 'capture') shell.openExternal(CAPTURE_URL); return true; });
+  h('open:external', (which) => { if (which === 'capture') shell.openExternal(CAPTURE_URL); if (which === 'ollama') shell.openExternal('https://ollama.com/download/windows'); return true; });
   // Opens an item's saved web page. The link comes from the store, not from the window, and must be http(s).
   h('open:itemLink', (id) => {
     const a = store.getAsset(String(id));

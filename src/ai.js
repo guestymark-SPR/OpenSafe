@@ -1,0 +1,108 @@
+'use strict';
+// The secretary: an AI model running on this PC through Ollama (https://ollama.com), at http://127.0.0.1:11434.
+// Nothing is sent over the internet: only this computer's own address is used, and Ollama's cloud models are refused.
+// The prompts ask for plain UK English, only from the papers given, with [1], [2] pointing to where each thing came from.
+
+const BASE = 'http://127.0.0.1:11434';
+// Ones that fit an 8 GB graphics card. Sizes and context from ollama.com/library (checked 30 Nov 2026).
+const MODELS = [
+  { name: 'llama3.1:8b', label: 'Llama 3.1 8B (recommended)', size: '4.9 GB', ctx: 16384 },
+  { name: 'qwen3:8b', label: 'Qwen3 8B', size: '5.2 GB', ctx: 16384, noThink: true },
+  { name: 'qwen3:4b', label: 'Qwen3 4B (smaller and quicker, less careful)', size: '2.5 GB', ctx: 16384, noThink: true }
+];
+const isCloud = (m) => /cloud/i.test(String(m || ''));
+const info = (m) => MODELS.find(x => x.name === m) || { name: m, ctx: 8192, noThink: /qwen3/i.test(m) };
+
+async function get(p, ms = 2500) {
+  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms);
+  try { const r = await fetch(BASE + p, { signal: ac.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); } finally { clearTimeout(t); }
+}
+/** Is Ollama running, which version, and which models it has on this PC (cloud ones left out). */
+async function status() {
+  try {
+    const v = await get('/api/version');
+    const t = await get('/api/tags');
+    const models = (t.models || []).filter(m => !isCloud(m.name)).map(m => ({ name: m.name, size: m.size || 0 }));
+    return { running: true, version: v.version || '', models };
+  } catch (_) { return { running: false, version: '', models: [] }; }
+}
+/** Read a stream of JSON lines (Ollama's streamed replies). */
+async function lines(res, each) {
+  const reader = res.body.getReader(), dec = new TextDecoder(); let buf = '';
+  for (;;) {
+    const { done, value } = await reader.read(); if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (l) each(JSON.parse(l)); }
+  }
+  if (buf.trim()) each(JSON.parse(buf));
+}
+/** Download a model into Ollama on this PC. onProgress({ status, total, completed }). */
+async function pull(model, onProgress, signal) {
+  if (isCloud(model)) throw new Error("That's one of Ollama's cloud models, which would send your papers over the internet. Choose one that runs on this PC.");
+  const res = await fetch(BASE + '/api/pull', { method: 'POST', body: JSON.stringify({ model, stream: true }), signal });
+  if (!res.ok) throw new Error(`Ollama couldn't download ${model} (${res.status}).`);
+  let last = null;
+  await lines(res, (j) => { if (j.error) throw new Error(j.error); last = j; if (onProgress) onProgress({ status: j.status || '', total: j.total || 0, completed: j.completed || 0 }); });
+  if (!last || last.status !== 'success') throw new Error('The download stopped before it finished. Try again.');
+  return true;
+}
+/** Ask the model. onToken(text) for each piece as it's written. Returns the whole answer. */
+async function chat({ model, messages, onToken, signal }) {
+  if (isCloud(model)) throw new Error('Cloud models are not used: OpenSafe only uses a model on this PC.');
+  const m = info(model);
+  const body = { model, messages, stream: true, options: { num_ctx: m.ctx, temperature: 0.2 } };
+  if (m.noThink) body.think = false;
+  let res;
+  try { res = await fetch(BASE + '/api/chat', { method: 'POST', body: JSON.stringify(body), signal }); } catch (e) {
+    if (e.name === 'AbortError') throw e;
+    throw new Error("Ollama isn't running. Open Ollama (it starts with Windows once installed), then try again.");
+  }
+  if (res.status === 404) throw new Error(`The model ${model} isn't on this PC yet. Settings → Secretary → Download.`);
+  if (!res.ok) throw new Error(`Ollama said no (${res.status}).`);
+  let out = '';
+  await lines(res, (j) => { if (j.error) throw new Error(j.error); const t = (j.message && j.message.content) || ''; if (t) { out += t; if (onToken) onToken(t); } });
+  return out.replace(/<think>[\s\S]*?<\/think>\s*/g, '').trim();
+}
+
+// ---------- what to ask ----------
+let WHO = 'the user'; // their name, from the letter settings
+const setName = (n) => { WHO = String(n || '').trim().split(/\s+/)[0] || 'the user'; };
+const rules = () => `You are a careful personal secretary helping ${WHO} with their own paperwork.
+Rules:
+- Use UK English and plain, short sentences. No jargon; explain any official term in brackets.
+- Use only the papers given below. Never invent facts, dates, amounts, names or rules. If the papers don't say, say "The papers don't say".
+- After each fact, put the number of the paper it came from in square brackets, like [2].
+- Quote the exact words for decisions, amounts and deadlines.
+- Dates as "12 January 2027". Money as £1,234.56.
+- You are not a lawyer or adviser: where it matters, suggest checking with Citizens Advice, the Veterans Welfare Service or a welfare rights adviser.`;
+const cut = (t, n) => { t = String(t || '').replace(/\s+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(); return t.length > n ? t.slice(0, n) + '\n[…the rest is left out to fit]' : t; };
+const longDate = (d) => d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'date not known';
+function paper(n, e, text, max) {
+  const head = [`[${n}] ${e.sent ? `Letter ${WHO} sent` : e.call ? 'Phone call' : 'Letter received'}: "${e.title}"`, e.from && `${e.sent ? 'To' : 'From'}: ${e.from}`, `Date: ${longDate(e.docDate || e.textDate)}`, e.ref && `Reference: ${e.ref}`, e.caseName && `Case: ${e.caseName}`].filter(Boolean).join('\n');
+  return `${head}\n---\n${cut(text, max)}\n`;
+}
+const today = () => longDate(new Date().toISOString().slice(0, 10));
+
+/** Explain one letter. */
+function explainPrompt(e, text) {
+  return [{ role: 'system', content: rules() }, { role: 'user', content: `Today is ${today()}.\n\nThe paper:\n${paper(1, e, text, 24000)}\n\nExplain this letter to ${WHO} under these headings:\n1. What it is (one or two sentences).\n2. What they have decided or said (quote the key words).\n3. Any money: amounts, how often, from when.\n4. What they want from ${WHO}, and by when.\n5. The options, including any right to challenge it and the time limit.\n6. Anything that looks wrong or unclear and worth asking about.\nKeep it short. Leave out a heading if the letter says nothing about it.` }];
+}
+/** Draft the body of a reply. */
+function replyPrompt(e, text, aim, points, history) {
+  return [{ role: 'system', content: rules() + `\n- When writing a letter, write it as ${WHO}, in the first person, polite and firm. Write only the body: no addresses, no date, no "Dear…" and no sign-off. Don't put [1] numbers in the letter itself.` },
+    { role: 'user', content: `Today is ${today()}.\n\nThe letter being replied to:\n${paper(1, e, text, 18000)}\n${history ? `\nEarlier in this case (newest last):\n${cut(history, 6000)}\n` : ''}\nWhat ${WHO} wants this reply to do: ${aim}\n${points ? `Points to make: ${points}\n` : ''}\nWrite the body of the reply. Quote their reference and the date of their letter in the first sentence. Ask for a reply within a reasonable time (say 14 days) unless their letter gives a time. Put anything you are not sure of in [square brackets] for ${WHO} to fill in.` }];
+}
+/** Brief on a whole case, or what to do next. */
+function casePrompt(name, aim, timeline, papers, mode) {
+  const ask = mode === 'next'
+    ? `Say what ${WHO} should do next, in order of urgency: for each step, what to do, by when (from the papers), and why. Then list anything still waiting on the other side and how long it has been. Keep it to the steps that matter.`
+    : `Brief ${WHO} on this case:\n1. Where it stands now, in two or three sentences.\n2. The key decisions and amounts so far, with dates.\n3. What is outstanding: from ${WHO}, and from them (with how overdue).\n4. Dates coming up.\n5. Anything that looks inconsistent between letters, or worth challenging.`;
+  return [{ role: 'system', content: rules() }, { role: 'user', content: `Today is ${today()}.\nCase: ${name}${aim ? `\nWhat ${WHO} wants from it: ${aim}` : ''}\n\nTimeline (from OpenSafe, oldest first):\n${cut(timeline, 9000)}\n\nThe papers (newest first, some shortened):\n${papers}\n\n${ask}` }];
+}
+/** Answer a question from the passages found by Ask your paperwork. */
+function askPrompt(question, hits) {
+  const src = hits.map((h, i) => `[${i + 1}] "${h.title}"${h.from ? ` from ${h.from}` : ''}, ${longDate(h.date)}${h.where ? ` (${h.where})` : ''}:\n${h.passage}`).join('\n\n');
+  return [{ role: 'system', content: rules() }, { role: 'user', content: `Today is ${today()}.\n\nPassages from ${WHO}'s papers:\n${src}\n\nQuestion: ${question}\n\nAnswer in a few sentences using only these passages, with [numbers]. If they don't answer it, say so and suggest what to look for.` }];
+}
+
+module.exports = { setName, BASE, MODELS, isCloud, status, pull, chat, explainPrompt, replyPrompt, casePrompt, askPrompt, cut, paper };

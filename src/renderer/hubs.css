@@ -178,3 +178,28 @@ body.sidepages .hubbar:not(.settingsbar){display:none}
 /* on a narrow window, a page's main button that has to drop to the next line stays on the right */
 .head > .btn.primary:last-child{margin-left:auto}
 @media (max-width:1180px){.head .ddbtn[title="Print or PDF"] > span{display:none}}
+
+/* 2.44: key points read from letters */
+.kpts{margin:6px 0 2px;padding-left:18px}
+.kpts li{margin:2px 0 4px;line-height:1.4}
+.kpts .kp-decision b{color:var(--accent-2)}
+.kpts .kp-deadline b,.kpts .kp-rights b{color:var(--warn)}
+.kpts .kp-money b,.kpts .kp-level b{color:var(--good,#256b3a)}
+.kpcard{padding:14px 18px}
+.kpts .linkbtn{font-size:12px;padding:0 2px}
+
+/* 2.44: the secretary */
+.aisteps{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.aistep{padding:10px 12px;border:1px solid var(--line);border-radius:10px}
+.aistep.done{border-color:color-mix(in srgb,var(--good,#256b3a) 40%,var(--line))}
+.aistep .acts{margin-top:8px}
+.aibar{height:8px;background:var(--line);border-radius:6px;overflow:hidden;margin:8px 0 4px;max-width:420px}
+.aibar span{display:block;height:100%;width:0;background:var(--accent-2);transition:width .2s}
+.aiout{max-height:56vh;overflow:auto;line-height:1.55}
+.aiout p{margin:0 0 10px}
+.aiout ol,.aiout ul{margin:0 0 10px;padding-left:22px}
+.aiout li{margin:0 0 4px}
+.ailive{white-space:pre-wrap;font:inherit;margin:0}
+.aisrc{font-size:12px;text-decoration:none;font-weight:600}
+.aisrcrow{display:block;padding:4px 0;color:inherit;text-decoration:none}
+.aisrcrow:hover b{text-decoration:underline}

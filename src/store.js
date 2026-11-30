@@ -97,6 +97,8 @@ function cleanMoney(v) {
   if (!Number.isFinite(n) || n < 0) return null;
   return Math.round(n * 100) / 100;
 }
+const KEYPOINTS_V = 1; // raise when the way key points are found changes, so letters are read again
+const pointKey = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9£]+/g, ' ').trim().slice(0, 100);
 const refNorm = (r) => String(r || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const refOk = (n) => n.length >= 5 && /\d/.test(n);
 function addMonthsIso(d, n) { const [y, m, dd] = d.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 + n, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); t.setUTCDate(Math.min(dd, last)); return t.toISOString().slice(0, 10); }
@@ -567,6 +569,10 @@ class Store {
     if (existing && LIBRARY_DOC_TYPES.includes(existing.prevDocType)) e.prevDocType = existing.prevDocType;
     if (existing && existing.suggestDone) e.suggestDone = true;
     if (existing && existing.sugMoreDone) e.sugMoreDone = true;
+    if (existing && Array.isArray(existing.points)) e.points = existing.points.slice(0, 20);
+    if (existing && existing.pointsV) e.pointsV = existing.pointsV;
+    if (existing && Array.isArray(existing.pointsHidden)) e.pointsHidden = existing.pointsHidden.slice(0, 200).map(String);
+    if (existing && (e.sent !== existing.sent || e.docDate !== existing.docDate)) e.pointsV = 0; // sent, or the date changed: look again
     if (existing && existing.sortChecked) e.sortChecked = true;
     if (existing && /^\d{4}-\d{2}-\d{2}$/.test(existing.textDate || '')) e.textDate = existing.textDate; // the date read from its words // looked at once by the folder sorter; never sorted again on its own
     if (existing && existing.autoSorted && existing.autoSorted.folder === e.folder) e.autoSorted = existing.autoSorted; // put there by the sorter (it can be undone)
@@ -633,6 +639,7 @@ class Store {
     if (input.id) {
       const { e, list } = this._libFind(input.id);
       const next = this._normaliseLibrary(Object.assign({}, input, { kind: e.kind }), e);
+      if (next.pointsV === 0) this._keyPoints(next); // marked sent, or its date changed
       list[list.indexOf(e)] = next;
       this.save();
       return next;
@@ -681,6 +688,7 @@ class Store {
     found.e.text[fileId] = String(text || '').replace(/\u0000/g, '').slice(0, 300000);
     this._suggestDetails(found.e);
     this._textDate(found.e);
+    this._keyPoints(found.e);
     if (found.e.files.every(f => typeof found.e.text[f.id] === 'string')) this._autoSortOne(found.e); // all its files read
     this.save();
     return true;
@@ -809,6 +817,25 @@ class Store {
     }
     return best && !best.tie ? best : null;
   }
+  /** Key points read from a letter you received (decisions, money, dates, what they want, your rights). Points you hid stay hidden. */
+  _keyPoints(e) {
+    if (e.kind !== 'document' || e.sent || e.call) { delete e.points; e.pointsV = KEYPOINTS_V; return; }
+    const text = Object.values(e.text || {}).join('\n\n');
+    const pts = text.trim() ? require('./keypoints').keyPoints(text, e.docDate || e.textDate || '') : [];
+    const hidden = new Set(e.pointsHidden || []);
+    e.points = pts.map(p => Object.assign(p, { key: pointKey(p.text) }, hidden.has(pointKey(p.text)) ? { hidden: true } : {}));
+    if (!e.points.length) delete e.points;
+    e.pointsV = KEYPOINTS_V;
+  }
+  /** Hide (or show again) a key point that's wrong or doesn't matter. */
+  setPointHidden(id, key, hide) {
+    const { e } = this._libFind(id);
+    const set = new Set(e.pointsHidden || []); if (hide) set.add(String(key)); else set.delete(String(key));
+    e.pointsHidden = [...set].slice(0, 200);
+    for (const p of e.points || []) { if (p.key === key) { if (hide) p.hidden = true; else delete p.hidden; } }
+    e.updatedAt = nowIso(); this.save();
+    return e;
+  }
   /** The case whose letters have the same reference as this one (its own, the one read from it, or one in its words). */
   _caseRefs() { // reference (letters and numbers only) → the cases whose letters have it
     const byRef = new Map(), norm = refNorm, ok = refOk;
@@ -838,7 +865,9 @@ class Store {
   refreshSuggestionsPart(today = todayIso(), from = 0, count = 40, byRef) {
     const all = this._libAll(); byRef = byRef || this._caseRefs();
     let n = 0;
-    for (const e of all.slice(from, from + count)) { if (e.sugMoreDone) continue; const before = JSON.stringify(e.suggest || null); this._suggestDetails(e, today, byRef); if (JSON.stringify(e.suggest || null) !== before) n++; }
+    for (const e of all.slice(from, from + count)) {
+      if (e.pointsV !== KEYPOINTS_V && e.kind === 'document') { this._keyPoints(e); n++; } // letters read before key points existed
+      if (e.sugMoreDone) continue; const before = JSON.stringify(e.suggest || null); this._suggestDetails(e, today, byRef); if (JSON.stringify(e.suggest || null) !== before) n++; }
     return { changed: n, next: from + count < all.length ? from + count : -1 }; // saved by the caller when done
   }
   /** Use the suggested details (use = true), or dismiss them. */

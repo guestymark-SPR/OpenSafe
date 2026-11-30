@@ -58,7 +58,8 @@ function chronology(entries, cps = [], today = new Date().toISOString().slice(0,
     }
     let text = e.notes ? firstWords(e.notes) : '';
     if (e.actBy) flags.push(e.actDone ? { kind: 'done', text: `You acted by ${ukDate(e.actBy)}` } : e.actBy < today ? { kind: 'missed', text: `Your deadline passed: ${ukDate(e.actBy)}` } : { kind: 'waiting', text: `You must reply or act by ${ukDate(e.actBy)}` });
-    rows.push({ date: d, time: '', kind: 'received', who: e.from, title: e.title, ref: e.ref, id: e.id, text, flags });
+    const points = (e.points || []).filter(p => !p.hidden).map(p => ({ kind: p.kind, label: p.label, text: p.text, date: p.date || '', key: p.key }));
+    rows.push({ date: d, time: '', kind: 'received', who: e.from, title: e.title, ref: e.ref, id: e.id, text, flags, points });
   }
   for (const c of cps) {
     let st; try { st = complaints.status(c, today); } catch (_) { continue; }
@@ -104,12 +105,16 @@ function summary(name, entries, cps = [], meta = {}, today = new Date().toISOStr
     + (avg !== null ? ` They have replied to ${replyDays.length} of your ${plural(sent.length, 'letter')}, taking ${avg} days on average (longest ${Math.max(...replyDays)} days).` : sent.length ? ' They haven\'t replied in writing to any letter you sent yet.' : ''));
   if (theirMissed.length || late.length) paras.push(`Their delays: ${[theirMissed.length && `${plural(theirMissed.length, 'deadline')} missed and still outstanding`, late.length && `${late.length} ${late.length === 1 ? 'reply' : 'replies'} came late`].filter(Boolean).join('; ')}.`);
   if (yourMissed.length) paras.push(`Your deadlines passed without being marked done: ${yourMissed.map(f => `${f.row.title} (${f.text.replace(/^Your deadline passed: /, '')})`).join('; ')}.`);
+  // what they've said: the decisions, money and challenge rights read from their letters, newest first (key points)
+  const said = rows.filter(r => r.kind === 'received' && (r.points || []).length).slice().reverse()
+    .flatMap(r => r.points.filter(p => ['decision', 'money', 'level', 'rights', 'deadline', 'event'].includes(p.kind)).map(p => ({ row: r, p }))).slice(0, 8);
   if (lastRecv) paras.push(`Latest from them: "${lastRecv.title}"${lastRecv.from ? ` from ${lastRecv.from}` : ''}, ${longDate(dateOf(lastRecv))}.`);
   if (nextUp) paras.push(`Next date: ${nextUp.f.text} (${nextUp.f.row.title}).`);
   if (money && (money.in || money.out)) paras.push(`Money on this case: ${money.in ? `£${(money.in / 100).toFixed(2)} in` : ''}${money.in && money.out ? ', ' : ''}${money.out ? `£${(money.out / 100).toFixed(2)} out` : ''}.`);
   return { name, first, last, months, counts: { received: recv.length, sent: sent.length, calls: calls.length, complaints: cps.length }, who, refs, avgReplyDays: avg, replies: replyDays.length,
     missed: theirMissed.map(f => ({ id: f.row.id, title: f.row.title, date: f.row.date, text: f.text })), late: late.map(f => ({ id: f.row.id, title: f.row.title, date: f.row.date, text: f.text })),
-    yourMissed: yourMissed.map(f => ({ id: f.row.id, title: f.row.title, text: f.text })), waiting: waiting.map(f => ({ id: f.row.id, title: f.row.title, text: f.text })), paras, rows };
+    yourMissed: yourMissed.map(f => ({ id: f.row.id, title: f.row.title, text: f.text })),
+    said: said.map(x => ({ id: x.row.id, title: x.row.title, date: x.row.date, kind: x.p.kind, label: x.p.label, text: x.p.text, on: x.p.date })), waiting: waiting.map(f => ({ id: f.row.id, title: f.row.title, text: f.text })), paras, rows };
 }
 
 /** The summary and chronology as a page for a PDF (and the front of a case bundle). */
@@ -121,10 +126,11 @@ function html(sum, opts = {}) {
   const kinds = { received: 'Received', sent: 'Sent', call: 'Phone call', complaint: 'Complaint' };
   return `${css}<h1>${esc(sum.name)}: summary and chronology</h1><p class="muted">Prepared ${longDate(opts.today || new Date().toISOString().slice(0, 10))} from the letters, calls and dates recorded in OpenSafe.${opts.bundle ? ' Document numbers are as in this bundle.' : ''}</p>
     <h2>Summary</h2>${sum.paras.map(p => `<p>${esc(p)}</p>`).join('')}
+    ${(sum.said || []).length ? `<h2>What they've said</h2><p class="muted">Read from their letters by their wording; check each against the letter.</p><ul>${sum.said.map(x => `<li><b>${esc(x.label)}</b> (${esc(x.title)}, ${esc(ukDate(x.date))}): "${esc(x.text)}"</li>`).join('')}</ul>` : ''}
     ${sum.missed.length ? `<h2>Missed deadlines (theirs)</h2><ul>${sum.missed.map(m => `<li><b>${esc(m.title)}</b> (${esc(ukDate(m.date))}): ${esc(m.text)}</li>`).join('')}</ul>` : ''}
     <h2>Chronology</h2><table><thead><tr><th>Date</th>${opts.docNos ? '<th>Doc</th>' : ''}<th>What</th><th>Who</th><th>Details</th></tr></thead><tbody>
     ${sum.rows.map(r => `<tr><td class="d">${esc(ukDate(r.date))}${r.time ? '<br>' + esc(r.time) : ''}</td>${opts.docNos ? `<td>${opts.docNos[r.id] || ''}</td>` : ''}<td><span class="k">${kinds[r.kind]}</span><br>${esc(r.title)}${r.ref ? `<br><span class="muted">Ref ${esc(r.ref)}</span>` : ''}</td>
-      <td>${esc(r.who || '')}</td><td>${esc(r.text)}${r.flags.map(f => `<span class="f ${f.kind}">${esc(f.text)}</span>`).join('')}</td></tr>`).join('')}</tbody></table>`;
+      <td>${esc(r.who || '')}</td><td>${esc(r.text)}${(r.points || []).length ? `<span class="f">${r.points.map(p => `<b>${esc(p.label)}:</b> ${esc(p.text)}`).join('<br>')}</span>` : ''}${r.flags.map(f => `<span class="f ${f.kind}">${esc(f.text)}</span>`).join('')}</td></tr>`).join('')}</tbody></table>`;
 }
 
 // ---------- Ask your paperwork: find and quote the passages that answer a question ----------
