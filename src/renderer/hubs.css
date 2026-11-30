@@ -327,3 +327,14 @@ blockquote.pre{white-space:pre-wrap}
 .foundcat{width:auto;font-size:12px;padding:1px 4px}
 .restcats{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:6px}.restcats .limitbox input{width:70px}
 .txdesc{color:inherit;text-decoration:none}.txdesc:hover{text-decoration:underline}
+/* 2.52 benefits and pensions */
+.awards{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px}
+.award{display:flex;flex-direction:column;gap:8px}
+.awhead{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.awname{font-size:16px}.awamt{text-align:right;font-weight:700;font-size:18px}.awamt .meta{font-weight:400;font-size:12px}
+.awfacts{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:13px}.awfacts .warn{color:var(--warn);font-weight:600}
+.awpays{display:flex;flex-wrap:wrap;gap:4px}
+.awpay{display:inline-flex;flex-direction:column;align-items:center;min-width:40px;padding:3px 4px;border-radius:6px;font-weight:700;background:var(--surface2)}
+.awpay small{font-weight:400;font-size:10px;color:var(--muted)}
+.awpay.good{background:var(--good-bg);color:var(--good)}.awpay.warn{background:var(--warn-bg);color:var(--warn)}.awpay.bad{background:var(--bad-bg);color:var(--bad)}
+.awacts{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:auto}

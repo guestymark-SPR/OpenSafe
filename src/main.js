@@ -363,7 +363,7 @@ const UNDOABLE = {
   'asset:delete': 'Item deleted', 'asset:deleteMany': (ids) => `${(ids || []).length} items deleted`, 'asset:bulk': (ids) => `${(ids || []).length} item${(ids || []).length === 1 ? '' : 's'} changed`,
   'lib:delete': 'Deleted', 'lib:move': 'Moved', 'lib:folderAdd': 'New folder', 'dupes:libMerge': 'Merged', 'dupes:namesMerge': 'Merged', 'dupes:notDup': 'Marked as not duplicates', 'place:rename': 'Place renamed', 'lib:folderRename': 'Folder renamed', 'lib:folderRemove': 'Folder removed', 'lib:renameCase': 'Case renamed', 'lib:markRemove': 'Highlight removed',
   'trip:delete': 'Packing list deleted', 'policy:delete': 'Policy deleted', 'complaint:delete': 'Complaint deleted', 'policy:historyRemove': 'Premium year deleted', 'service:delete': 'Service entry deleted', 'value:remove': 'Valuation removed',
-  'budget:txCategory': 'Category changed', 'budget:txDelete': 'Transactions deleted', 'budget:txCase': 'Case changed', 'budget:txProject': 'Project changed', 'budget:txEdit': 'Transaction changed', 'budget:tidyNames': (c) => c ? 'Names tidied' : null, 'budget:txSplits': 'Split changed', 'budget:txGoal': 'Goal changed',
+  'budget:txCategory': 'Category changed', 'budget:txDelete': 'Transactions deleted', 'budget:txCase': 'Case changed', 'budget:txProject': 'Project changed', 'budget:txEdit': 'Transaction changed', 'award:delete': 'Award deleted', 'budget:tidyNames': (c) => c ? 'Names tidied' : null, 'budget:txSplits': 'Split changed', 'budget:txGoal': 'Goal changed',
   'budget:review': (id, a) => a === 'cancel' ? 'Bill marked cancelled' : 'Bill kept', 'budget:regularDelete': 'Bill deleted', 'budget:goalDelete': 'Goal deleted', 'budget:debtDelete': 'Debt deleted',
   'budget:otherDelete': 'Deleted', 'budget:categories': 'Categories changed', 'budget:ruleDelete': 'Rule deleted', 'budget:undo': 'Import taken back', 'budget:dismiss': 'Hidden', 'budget:ignoreFound': 'Hidden',
   'budget:savingMadeRemove': 'Removed', 'budget:goalMoneyRemove': 'Removed',
@@ -790,6 +790,7 @@ function snapshot() {
   data.libReplies = store.replyStatus();
   data.complaints = store.complaints();
   data.budgetCalc = budgetNow();
+  try { data.awardsView = store.awardsView(data.budgetCalc.today); data.awardSuggest = require('./awards').suggestions(store.budget().regular, store.awards()); } catch (_) { data.awardsView = []; data.awardSuggest = []; }
   data.complaintInfo = Object.fromEntries(data.complaints.map(c => [c.id, complaints.status(c)]));
   return {
     data,
@@ -1544,6 +1545,9 @@ function registerIpc() {
     fs.writeFileSync(r.filePath, pdf); shell.openPath(r.filePath);
     return { path: r.filePath, kept: !!opts.keep };
   });
+  h('award:list', () => ({ awards: store.awardsView(budgetNow().today), suggest: require('./awards').suggestions(store.budget().regular, store.awards()), types: require('./awards').TYPES }));
+  h('award:save', (a) => { const r = store.saveAward(a); notifyChanged(); return r; });
+  h('award:delete', (id) => { const r = store.deleteAward(String(id)); notifyChanged(); return r; });
   h('budget:tipHide', (key) => { const b = store.budget(); b.tipsHidden = b.tipsHidden || {}; const d = new Date(); d.setDate(d.getDate() + 90); b.tipsHidden[String(key).slice(0, 80)] = d.toISOString().slice(0, 10); store.save(); notifyChanged(); return true; });
   h('budget:txProject', (ids, id) => { const r = store.setTransactionProject(Array.isArray(ids) ? ids.map(String) : [], String(id || '')); notifyChanged(); return r; });
   h('budget:txCase', (ids, name) => { const r = store.setTransactionCase(ids, name); notifyChanged(); return r; });

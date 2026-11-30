@@ -173,6 +173,7 @@ function emptyData() {
     library: [], // Documents and Data entries (see _normaliseLibrary)
     libBin: [], // deleted Documents and Data entries, kept for BIN_DAYS: [{ entry, deletedAt }]
     caseList: [], // cases: [{ name, createdAt, aim, notes, plan }] (a case can exist before anything is in it)
+    awards: [], // benefits, pensions and compensation: see saveAward and src/awards.js
     projects: [], // projects: [{ id, name, kind, aim, status, assetIds, docIds, plan }] (plan: src/plan.js)
     contacts: [], // organisations you deal with: [{ id, name, aliases, address, phone, phone2, email, website, myRef, person, hours, notes }]
     libFolderList: [], // folders made in Folders before anything is in them: [{ kind: 'document'|'data', path: 'Tax / 2026' }]
@@ -275,6 +276,7 @@ class Store {
     out.libFolderList = Array.isArray(out.libFolderList) ? out.libFolderList.filter(f => f && LIBRARY_KINDS.includes(f.kind)).map(f => ({ kind: f.kind, path: libFolderPath(f.path) })).filter(f => f.path) : [];
     out.caseList = Array.isArray(out.caseList) ? out.caseList.filter(c => c && c.name) : [];
     for (const c of out.caseList) if (c.plan) c.plan = require('./plan').normPlan(c.plan, c.name);
+    out.awards = Array.isArray(out.awards) ? out.awards.filter(a => a && a.id && a.name) : [];
     out.projects = Array.isArray(out.projects) ? out.projects.filter(p => p && p.id && p.name).map(p => this._normaliseProject(p, p)) : [];
     out.contacts = Array.isArray(out.contacts) ? out.contacts.filter(c => c && c.id && c.name) : [];
     out.docText = out.docText && typeof out.docText === 'object' && !Array.isArray(out.docText) ? out.docText : {};
@@ -2321,6 +2323,15 @@ class Store {
       for (const p of this.data.projects || []) if (p.status !== 'Done') add(p.plan, { label: p.name, ref: { projectId: p.id } });
       for (const m of this.data.caseList || []) if (m.plan) add(m.plan, { label: m.name, ref: { caseName: m.name, casePlan: true } });
     }
+    { // benefits and pensions: the review, the end of the award, and a payment that didn't arrive
+      const A = require('./awards'), txs = ((this.data.budget || {}).transactions) || [], todayS = new Date(t0).toISOString().slice(0, 10);
+      for (const a of this.data.awards || []) {
+        if (a.review) { const n = diff(a.review); if (n <= Math.max(days, 60) && n >= -30) out.push({ awardId: a.id, assetName: `${a.name}${a.payer ? ' (' + a.payer + ')' : ''}`, kind: 'Award review', date: a.review, daysLeft: n }); }
+        if (a.to) { const n = diff(a.to); if (n <= Math.max(days, 90) && n >= -30) out.push({ awardId: a.id, assetName: `${a.name}${a.payer ? ' (' + a.payer + ')' : ''}`, kind: 'Award ends: renew or ask what happens next', date: a.to, daysLeft: n }); }
+        const c = A.check(a, txs, todayS), miss = c.expected.filter(x => x.state === 'missing').slice(-1)[0];
+        if (miss && diff(miss.date) >= -45) out.push({ awardId: a.id, assetName: `${a.name}: due ${new Date(miss.date + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}, not in your statements`, kind: 'Payment missing', date: miss.date, daysLeft: diff(miss.date) });
+      }
+    }
     { // a statement to import: an account whose latest payment is over a month old (but used in the last 4 months)
       const last = {};
       for (const t of ((this.data.budget || {}).transactions) || []) { if (t.importId === 'phone') continue; const a = t.account || 'Account'; if (!last[a] || t.date > last[a]) last[a] = t.date; }
@@ -2618,6 +2629,50 @@ class Store {
     b.phoneSpends = b.phoneSpends.slice(-5000);
     this.save();
     return res;
+  }
+  // ---------- benefits, pensions and compensation ----------
+  awards() { return this.data.awards || []; }
+  /** Save an award. With inPlan (the default), it's also kept as regular income in Bills & income, so the forecast counts it once. */
+  saveAward(input) {
+    const A = require('./awards'); input = input || {};
+    const list = this.data.awards = this.data.awards || [];
+    const old = input.id ? list.find(a => a.id === input.id) : null;
+    if (input.id && !old) throw new Error('Award not found');
+    const name = cleanString(input.name, 80); if (!name) throw new Error('Give it a name, e.g. PIP.');
+    const every = A.EVERY.includes(input.every) ? input.every : 'month';
+    const a = {
+      id: old ? old.id : uid(), name, payer: cleanString(input.payer, 120), type: A.TYPES.includes(input.type) ? input.type : 'Benefit',
+      amount: Math.max(0, Math.round(Number(input.amount) || 0)), every, match: cleanString(input.match, 60),
+      firstPay: cleanDate(input.firstPay), from: cleanDate(input.from), to: cleanDate(input.to), review: cleanDate(input.review),
+      ref: cleanString(input.ref, 80), caseName: cleanString(input.caseName, 120), notes: cleanString(input.notes, 3000),
+      parts: (Array.isArray(input.parts) ? input.parts : []).slice(0, 8).map(x => ({ name: cleanString(x && x.name, 60), amount: Math.max(0, Math.round(Number(x && x.amount) || 0)) })).filter(x => x.name),
+      inPlan: input.inPlan !== false && every !== 'once', regularId: old ? old.regularId || '' : cleanString(input.regularId, 60),
+      createdAt: old ? old.createdAt : nowIso(), updatedAt: nowIso()
+    };
+    if (old) Object.assign(old, a); else list.push(a);
+    this._awardPlan(old || a);
+    this.save();
+    return old || a;
+  }
+  /** Keep the award's regular income in Bills & income in step (or take it out). */
+  _awardPlan(a) {
+    const b = this.budget(); let r = a.regularId ? b.regular.find(x => x.id === a.regularId) : null;
+    if (!a.inPlan || !a.amount) { if (r && r.awardId === a.id) b.regular = b.regular.filter(x => x !== r); if (r && r.awardId === a.id) a.regularId = ''; return; }
+    const A = require('./awards'), next = A.check(a, b.transactions, todayIso()).next || a.firstPay || todayIso();
+    const inc = (b.categories.find(c => c.kind === 'income') || {}).id || '';
+    const fields = { kind: 'income', name: a.name, amount: a.amount, every: a.every, next, match: a.match, categoryId: inc, ends: a.to };
+    if (r) { Object.assign(r, { name: fields.name, amount: fields.amount, every: fields.every, match: fields.match || r.match, ends: fields.ends || '' }); r.awardId = a.id; }
+    else { const saved = this.saveRegular(fields); saved.awardId = a.id; a.regularId = saved.id; }
+  }
+  deleteAward(id) {
+    const list = this.data.awards || [], a = list.find(x => x.id === id); if (!a) throw new Error('Award not found');
+    const b = this.budget(); b.regular = b.regular.filter(r => !(r.id === a.regularId && r.awardId === a.id));
+    this.data.awards = list.filter(x => x !== a); this.save(); return true;
+  }
+  /** Each award with its payments checked against the statements. */
+  awardsView(today) {
+    const A = require('./awards'), txs = ((this.data.budget || {}).transactions) || [];
+    return this.awards().map(a => Object.assign({}, a, { yearly: A.yearly(a), check: A.check(a, txs, today || todayIso()) }));
   }
   // ---------- projects (a boat restoration, house plans…) and the Plan tab on cases ----------
   _normaliseProject(input, existing) {
