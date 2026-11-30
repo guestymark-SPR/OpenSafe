@@ -51,6 +51,7 @@ const LIBRARY_DOC_TYPES = ['Letter', 'Phone call', 'Bill', 'Bank statement', 'Be
 const BLOCKED_EXT = new Set(['.exe', '.com', '.bat', '.cmd', '.msi', '.msp', '.scr', '.pif', '.cpl', '.ps1', '.psm1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.wsh', '.hta', '.jar', '.lnk', '.reg', '.dll', '.sys', '.appx', '.msix', '.application', '.gadget', '.inf', '.url', '.scf']);
 const BIN_DAYS = 30;
 const PROJECT_STATUSES = ['Active', 'On hold', 'Done'];
+const SHOPS_V = 1; // raise when src/shops.js changes, so payments with no category are looked at again
 
 function uid() { return crypto.randomUUID(); }
 function nowIso() { return new Date().toISOString(); }
@@ -2332,8 +2333,17 @@ class Store {
     if (!b.accounts || typeof b.accounts !== 'object') b.accounts = {};
     if (!Array.isArray(b.ignored)) b.ignored = [];
     for (const k of ['debts', 'other', 'netWorth', 'savingsMade', 'dismissed', 'receiptsWaiting', 'phoneSpends']) if (!Array.isArray(b[k])) b[k] = [];
+    // well-known shops (src/shops.js): fill in payments already here with no category, once per list change
+    if (b.shopsV !== SHOPS_V) { b.shopsV = SHOPS_V; let n = 0; for (const t of b.transactions) if (!t.categoryId && !t.billId && !t.goalId && !(t.splits || []).length) { const c = this._shopCat(t, b); if (c) { t.categoryId = c; n++; } } if (n) { b.shopsFilled = (b.shopsFilled || 0) + n; this.save(); } }
     b.settings = Object.assign({ monthStart: { day: 1, weekend: '' }, buffer: 0, everyday: true, style: 'categories', flexLimit: 0, debtExtra: 0, debtOrder: 'avalanche', belongings: true }, b.settings || {});
     return b;
+  }
+  /** The category for a payment to a well-known shop (Tesco, Asda, Morrisons, Shell…), by its standard name, or ''. Money in is left alone. */
+  _shopCat(t, b) {
+    if (!(t.amount < 0)) return '';
+    const name = require('./shops').shopCategory(t.description); if (!name) return '';
+    const c = (b || this.budget()).categories.find(x => x.name.toLowerCase() === name.toLowerCase() && x.kind === 'spend');
+    return c ? c.id : '';
   }
   _budgetCat(id) { return id && this.budget().categories.some(c => c.id === id) ? id : ''; }
   saveBudgetCategories(list) {
@@ -2495,7 +2505,7 @@ class Store {
       if (!date || !Number.isFinite(amount)) continue;
       const n = { id: uid(), key: String(t.key).slice(0, 40), importId: imp.id, account: imp.account, date, amount, description: cleanString(t.description, 300), type: cleanString(t.type, 60), bankCategory: cleanString(t.bankCategory, 60), categoryId: '', billId: '', caseName: '', note: '' };
       if (Number.isFinite(t.balance)) n.balance = Math.round(t.balance);
-      n.categoryId = B.categorise(n.description, b.rules);
+      n.categoryId = B.categorise(n.description, b.rules) || this._shopCat(n, b); // your rules first, then well-known shops
       if (n.categoryId) res.categorised++;
       fresh.push(n);
     }

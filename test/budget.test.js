@@ -172,3 +172,29 @@ test('2.47.1: Found in your statements: older statements, references that change
   // once added as a bill, it isn't suggested again
   assert.ok(!B.findRegular(t, [], [{ match: 'SKY DIGITAL REF', kind: 'bill' }], '2026-11-30').some(x => x.name === 'SKY DIGITAL REF'));
 });
+
+test('2.47.2: payments to well-known shops get a category (your rules first; money in left alone)', () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const { Store } = require('../src/store');
+  const s = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'osshop-'))); s.load();
+  const b = s.budget();
+  const cat = (n) => b.categories.find(c => c.name === n).id;
+  b.rules.push({ text: 'ASDA', categoryId: cat('Home') }); // his own rule wins
+  const r = s.importTransactions([
+    { key: 'a', date: '2026-11-01', amount: -2310, description: 'TESCO STORES 2231' },
+    { key: 'b', date: '2026-11-02', amount: -5000, description: 'TESCO PFS 4412' },
+    { key: 'c', date: '2026-11-03', amount: -1999, description: 'WM MORRISONS STORE' },
+    { key: 'd', date: '2026-11-04', amount: -800, description: 'ASDA SUPERSTORE' },
+    { key: 'e', date: '2026-11-05', amount: 1500, description: 'TESCO REFUND' },
+    { key: 'f', date: '2026-11-06', amount: -1200, description: 'SOME LOCAL CAFE' }
+  ], { bank: 'starling', account: 'Starling', file: 'x.csv' });
+  const by = Object.fromEntries(s.budget().transactions.map(t => [t.key, (b.categories.find(c => c.id === t.categoryId) || {}).name || '']));
+  assert.deepEqual(by, { a: 'Groceries', b: 'Fuel and transport', c: 'Groceries', d: 'Home', e: '', f: '' });
+  assert.equal(r.categorised, 4);
+  // payments already in OpenSafe with no category are filled in once
+  const s2 = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'osshop-'))); s2.load();
+  s2.data.budget = { transactions: [{ id: 'x', key: 'x', date: '2026-10-01', amount: -900, description: 'LIDL GB SHELDON', categoryId: '' }, { id: 'y', key: 'y', date: '2026-10-02', amount: -900, description: 'ALDI 55', categoryId: 'c99' }] };
+  const t2 = s2.budget().transactions;
+  assert.equal(s2.budget().categories.find(c => c.id === t2[0].categoryId).name, 'Groceries');
+  assert.equal(t2[1].categoryId, 'c99'); // one he'd already chosen isn't changed
+});
