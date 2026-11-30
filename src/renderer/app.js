@@ -672,7 +672,7 @@
     const binN = (state.snap.data.libBin || []).filter(b => b.kind === kind).length;
     const vaultLocked = state.snap.security.vault.exists && !state.snap.security.vault.unlocked;
     const head = `<div class="head"><h1>${L.title}</h1><span class="sub">${all.length} ${all.length === 1 ? L.one : L.many}</span><span class="spacer"></span>
-      <button class="btn askbtn" data-action="libAsk" title="Find what your letters and notes say about something">${icon('search')}Ask your paperwork…</button>
+      <button class="btn askbtn" data-action="libAsk" title="Ask anything about your papers, items and projects">${icon('users')}Ask the secretary…</button>
       ${dd('More', [kind === 'document' && { label: 'New case…', action: 'libCaseNew', icon: 'clipboard' }, kind === 'document' && { label: 'Log a phone call…', action: 'libCallNew', icon: 'phone' }, kind === 'document' && '-',
         { label: `Add a folder of ${kind === 'data' ? 'files' : 'documents'} from the PC…`, action: 'libAddFolder', data: { kind }, icon: 'folder' },
         { label: 'Import emails from a mailbox file (.mbox)…', action: 'mboxImport', data: { kind }, icon: 'mail' }, binN && '-', binN && { label: `Deleted (${binN})`, action: 'libBin', data: { kind }, icon: 'trash' }])}
@@ -1140,7 +1140,7 @@
   function viewCases() {
     const cs = state.snap.data.libCases || [];
     return `<div class="head"><h1>Cases</h1><span class="sub">${cs.length ? `${cs.length} case${cs.length === 1 ? '' : 's'}` : 'None yet'}</span><span class="spacer"></span>
-      <button class="btn askbtn" data-action="libAsk" title="Find what your letters and notes say about something">${icon('search')}Ask your paperwork…</button>
+      <button class="btn askbtn" data-action="libAsk" title="Ask anything about your papers, items and projects">${icon('users')}Ask the secretary…</button>
       <button class="btn" data-action="libCallNew">${icon('phone')}Log a phone call…</button>
       <button class="btn primary" data-action="libCaseNew" id="casesNewBtn">${icon('plus')}New case…</button></div>
       ${cs.length ? '' : `<p class="lead">A case keeps everything about one matter together: a complaint, a claim, a dispute, a benefit application. Start one now and say what you want from it; letters, calls and files can be added to it later (open a document and choose its case, or drag it onto the case in Folders).</p>`}
@@ -1290,7 +1290,12 @@
     if (r) toast('The secretary is working in its own window. Carry on: it flashes in the taskbar when it\'s ready.', 5000);
   }
   // from the secretary's window: open a letter it read, or put a drafted reply into a new letter
-  keep.onNavLibOpen((id) => { if (libEntry(id)) { closeModal(); go('libitem', { libId: id }); } else toast('That one has been deleted, or it\'s in the locked vault.'); });
+  keep.onNavLibOpen((id) => {
+    id = String(id || '');
+    if (id.startsWith('item:')) { const a = asset(id.slice(5)); if (a) { closeModal(); go('item', { itemId: a.id }); } else toast('That item has been deleted, or it\'s in the locked vault.'); return; }
+    if (id.startsWith('project:')) { if (projOf(id.slice(8))) { closeModal(); go('project', { projId: id.slice(8) }); } else toast('That project has been deleted.'); return; }
+    if (libEntry(id)) { closeModal(); go('libitem', { libId: id }); } else toast('That one has been deleted, or it\'s in the locked vault.');
+  });
   keep.onAiToLetter(async ({ id, text }) => {
     const d = await run(() => keep.letterDraft(id)); if (!d) return;
     d.letter.body = String(text || '').replace(/^\s*dear [^\n]*\n+/i, '').replace(/\n+\s*yours (sincerely|faithfully)[\s\S]*$/i, '').trim();
@@ -2384,30 +2389,39 @@
       if (ok) { closeModal(); state.caseSums = {}; await refresh(); go('case', { caseName: ok.name }); }
     };
   }
-  // ---------- Ask your paperwork: the passages that answer a question, quoted ----------
+  // ---------- Ask the secretary: one place to ask anything about your papers, items and projects ----------
+  // With the secretary set up, the answer opens in its own window, with [numbers] to where it came from.
+  // Without it (or with "Show the matching passages"), the passages in your papers that best match are quoted here.
   function askDialog(caseName = '') {
     const cases = (state.snap.data.libCases || []).map(c => c.name);
-    openModal(`<form class="dialog wide" id="askForm"><div class="dh"><h2>${icon('search')}Ask your paperwork</h2></div><div class="db" style="display:block">
-      <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><label class="f" style="flex:1;min-width:300px">Your question<input name="q" maxlength="300" autocomplete="off" placeholder="e.g. what did CMS say about my pension?" value="${esc(state.askQ || '')}"></label>
-        <label class="f" style="width:240px">Look in<select name="c"><option value="">All documents and files</option>${cases.map(c => opt(c, c, caseName)).join('')}</select></label>
-        <button class="btn primary" type="submit">${icon('search')}Find</button>${(state.snap.data.settings.ai || {}).on ? `<button class="btn" type="button" id="askAi">${icon('users')}Ask the secretary</button>` : ''}</div>
-      <p class="faint small" style="margin:8px 0">It finds the passages in your letters, files, call notes and highlights that best match your question, and quotes them with where they're from. It doesn't write an answer, so read the quotes, and open the letter for the full picture.</p>
+    openModal(`<form class="dialog wide" id="askForm"><div class="dh"><h2>${icon('users')}Ask the secretary</h2></div><div class="db" style="display:block">
+      <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><label class="f" style="flex:1;min-width:300px">Your question<input name="q" maxlength="300" autocomplete="off" placeholder="e.g. what did CMS say about my pension? when is the boat's survey due?" value="${esc(state.askQ || '')}"></label>
+        <label class="f" style="width:240px">Look in<select name="c"><option value="">Everything: papers, items and projects</option>${cases.map(c => opt(c, 'Case: ' + c, caseName)).join('')}</select></label>
+        <button class="btn primary" type="submit">${icon('users')}Ask</button></div>
+      <p class="faint small" style="margin:8px 0">The secretary reads the passages in your letters, files and call notes that match your question${caseName ? '' : ', and the items and projects it\'s about'}, and answers in its own window with [numbers] to where each thing came from. It runs on this PC, so nothing leaves it. <button type="button" class="linkbtn" id="askFind">Show the matching passages here instead</button></p>
       <div id="askOut"></div></div><div class="df"><button class="btn" type="button" data-action="close">Close</button></div></form>`);
     const f = $('#askForm');
     f.elements.q.focus();
-    if ($('#askAi')) $('#askAi').onclick = () => { const q = f.elements.q.value.trim(); if (!q) { toast('Type a question first.'); return; } state.askQ = q; aiWindow('Ask: ' + q, 'ask', { q, caseName: f.elements.c.value }); };
+    const passages = async (q, why) => {
+      const r = await run(() => keep.askPaperwork(q, f.elements.c.value));
+      if (!r || !$('#askOut')) return;
+      const mark = (t) => { let h = esc(t); for (const w of r.terms.concat(r.results.length ? r.results[0].hits : [])) { if (w.length < 3) continue; h = h.replace(new RegExp(`\\b(${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\w*)`, 'gi'), '<mark>$1</mark>'); } return h; };
+      $('#askOut').innerHTML = (why || '') + (r.results.length ? r.results.map(x => `<div class="card askhit"><div class="meta">${esc([x.from, ukDate(x.date), x.caseName, x.where].filter(Boolean).join(' · '))}</div>
+          <div><b>${esc(x.title)}</b></div><blockquote>${mark(x.passage)}</blockquote><button type="button" class="btn small" data-action="dupOpen" data-lib="${esc(x.id)}">Open</button></div>`).join('')
+        : `<div class="card empty">Nothing found in your papers for "${esc(q)}". Try other words (for example "pension" or "income"), or check the letters have been read: this only works on the words OpenSafe found in them.</div>`);
+    };
+    const question = () => { const q = f.elements.q.value.trim(); state.askQ = q; if (!q) { toast('Type a question first.'); f.elements.q.focus(); } return q; };
+    $('#askFind').onclick = () => { const q = question(); if (q) passages(q, ''); };
     f.onsubmit = async (ev) => {
       ev.preventDefault();
-      const q = f.elements.q.value.trim(); state.askQ = q;
-      if (!q) return;
-      const r = await run(() => keep.askPaperwork(q, f.elements.c.value));
-      if (!r) return;
-      const mark = (t) => { let h = esc(t); for (const w of r.terms.concat(r.results.length ? r.results[0].hits : [])) { if (w.length < 3) continue; h = h.replace(new RegExp(`\\b(${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\w*)`, 'gi'), '<mark>$1</mark>'); } return h; };
-      $('#askOut').innerHTML = r.results.length ? r.results.map(x => `<div class="card askhit"><div class="meta">${esc([x.from, ukDate(x.date), x.caseName, x.where].filter(Boolean).join(' · '))}</div>
-          <div><b>${esc(x.title)}</b></div><blockquote>${mark(x.passage)}</blockquote><button type="button" class="btn small" data-action="dupOpen" data-lib="${esc(x.id)}">Open</button></div>`).join('')
-        : `<div class="card empty">Nothing found for "${esc(q)}". Try other words (for example "pension" or "income"), or check the letters have been read: search only works on the words OpenSafe found in them.</div>`;
+      const q = question(); if (!q) return;
+      let r = null; try { r = await keep.aiStatus(); } catch (_) {}
+      const have = r ? new Set(r.status.models.map(m => m.name)) : new Set();
+      const ready = r && r.settings.on && r.status.running && (have.has(r.settings.model) || have.has(r.settings.model + ':latest'));
+      if (ready) { const c = f.elements.c.value; closeModal(); aiWindow((c ? c + ': ' : 'Ask: ') + q, 'ask', { q, caseName: c }); return; }
+      const why = !r || !r.settings.on ? 'isn\'t set up yet' : !r.status.running ? 'can\'t reach Ollama (it may not be running)' : 'doesn\'t have its model downloaded yet';
+      passages(q, `<div class="note" style="margin-bottom:10px">The secretary ${why}, so here are the passages in your papers that best match. <button type="button" class="linkbtn" data-action="aiSetup">Set up the secretary…</button></div>`);
     };
-    if (state.askQ) f.requestSubmit();
   }
   function viewCase() {
     const name = state.caseName || '';
@@ -2417,8 +2431,7 @@
     const ids = JSON.stringify(list.map(e => e.id));
     let lastYear = '';
     return `<div class="backline"><button class="btn ghost" data-nav="cases">${icon('back')}Cases</button></div><div class="head"><h1>${esc(name)}</h1><span class="sub">${(n => `${n} letter${n === 1 ? '' : 's'}`)(list.filter(x => !x.call).length)}${list.some(x => x.call) ? ` · ${list.filter(x => x.call).length} call${list.filter(x => x.call).length === 1 ? '' : 's'}` : ''}${c && c.refs.length ? ' · Ref ' + esc(c.refs.join(', ')) : ''}</span><span class="spacer"></span>
-        <button class="btn askbtn" data-action="libAsk" data-case="${esc(name)}">${icon('search')}Ask about this case…</button>
-        ${dd('Secretary', [{ label: 'Brief me on this case', action: 'aiCase', data: { case: name, mode: 'caseBrief' }, icon: 'clipboard' }, { label: 'What should I do next?', action: 'aiCase', data: { case: name, mode: 'caseNext' }, icon: 'check' }], { iconName: 'users', title: 'Secretary: an AI on this PC that reads your papers' })}
+        ${dd('Secretary', [{ label: 'Ask about this case…', action: 'libAsk', data: { case: name }, icon: 'search' }, { label: 'Brief me on this case', action: 'aiCase', data: { case: name, mode: 'caseBrief' }, icon: 'clipboard' }, { label: 'What should I do next?', action: 'aiCase', data: { case: name, mode: 'caseNext' }, icon: 'check' }], { iconName: 'users', title: 'Secretary: an AI on this PC that reads your papers' })}
         ${dd('Print or PDF', [{ label: 'Bundle PDF of the case…', action: 'libBundle', data: { ids }, icon: 'printer' }, { label: 'Summary & chronology PDF…', action: 'libCasePdf', icon: 'file' }], { iconName: 'printer', title: 'Print or PDF' })}
         ${dd('More', [{ label: 'Edit case: name, aim and notes…', action: 'libCaseEdit', icon: 'edit' }, '-', { label: 'Start a complaint…', action: 'libComplaintNew', icon: 'alert' }, { label: 'Subject access request…', action: 'libSarNew', icon: 'mail' }, { label: 'Draft a statement…', action: 'libStatementNew', icon: 'file' }, { label: 'Write a letter in this case…', action: 'libLetterNew', icon: 'edit' }, { label: 'Log a phone call…', action: 'libCallNew', icon: 'phone' }, { label: 'Add documents to this case…', action: 'libCaseAdd', icon: 'plus' }, '-', { label: 'Rename case…', action: 'libCaseEdit', icon: 'edit' }, { label: 'Delete case…', action: 'libCaseDelete', icon: 'trash', danger: true }])}</div>
       ${caseSummaryHtml(name)}
@@ -3028,6 +3041,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.45.1', 'One place to ask: Ask the secretary', ['<b>Ask your paperwork</b> is now <b>Ask the secretary…</b>: one box for any question, on Documents, Cases and Folders, in the Home buttons and Ctrl+K (on a case: <b>Secretary → Ask about this case…</b>).', 'As well as your letters and files, it now finds the <b>items</b> and <b>projects</b> your question is about, and its [numbers] open them.', 'If the secretary isn\'t set up or Ollama isn\'t running, the same box shows the matching passages from your papers instead, as before.']],
     ['2.45.0', 'Projects: mind maps, pros and cons, steps and a budget', ['<b>Home → Projects</b> (or <b>New → Project…</b>) is for anything you\'re working through: restoring a boat, house plans, a garden, a big decision. Link the items and documents that go with it.', 'Each project has a <b>mind map</b> (drag the bubbles, Tab adds a branch), <b>pros and cons</b> with how much each matters and a score, <b>steps</b> with dates, costs and who (dated steps show in Reminders), and a <b>budget</b> with spending and notes.', 'Every case has the same tools on a new <b>Plan</b> tab.', 'With the secretary set up, it can suggest branches, break a goal into steps, suggest pros and cons, and say what you might be missing or do next. You tick which suggestions to add.']],
     ['2.44.1', 'The secretary works in its own window', ['Explain, Draft a reply, Brief me, What next and Ask the secretary now open in their own window, so you can carry on using OpenSafe while it reads. Its taskbar button flashes when the answer is ready, and you can have more than one going.', 'In that window, click a [number] to open the letter in OpenSafe. A drafted reply has <b>Put it in a letter</b>, which opens it as a new letter in OpenSafe.']],
     ['2.44.0', 'Key points, and a secretary on your PC', ['<b>Key points</b>: when OpenSafe reads a letter, it picks out decisions, money, levels, what they want, dates, deadlines and your right to challenge it, with the letter\'s own sentence. They show on the letter, on the case\'s timeline, and in the case summary as <b>What they\'ve said</b>. Hide any that are wrong.', '<b>The secretary</b>: an AI that runs on this PC (through the free Ollama app), so your papers never leave it. <b>Explain this letter</b>, <b>Draft a reply…</b>, <b>Brief me on this case</b>, <b>What should I do next?</b> and <b>Ask the secretary</b>, each pointing to the letters it read. Set it up in Settings → Look &amp; layout → Secretary.']],
@@ -3423,7 +3437,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     items: ['Items', 'Everything you own that\'s worth recording. Add photos, receipts, serial numbers and where it is. Tick several to change or move them together; drag one onto a place to move it.'],
     item: ['An item', 'Everything about one thing you own: details, photos, documents and its service log. The value history shows how its value has changed.'],
     docs: ['Documents', 'Letters and paperwork: drag files in, or add a whole folder. OpenSafe reads the words in them so you can search, and you can group them into cases, reply to letters and set deadlines.'],
-    cases: ['Cases', 'Each case gathers the letters, phone calls and files about one matter (a complaint, a claim, a dispute) so you can see it in order. New case starts one, even before any letters arrive. Open a case for its summary, chronology, bundle PDF and Ask about this case.'],
+    cases: ['Cases', 'Each case gathers the letters, phone calls and files about one matter (a complaint, a claim, a dispute) so you can see it in order. New case starts one, even before any letters arrive. Open a case for its summary, chronology, plan, bundle PDF, and Secretary → Ask about this case.'],
     files: ['Data', 'Any other files you want to keep safely: spreadsheets, emails, photos, downloads. Organise them into folders. Drag the arrow on a row to copy a file back out.'],
     places: ['Places', 'Your things by where they are, like folders in Outlook: the list on the left opens and closes (click the arrow), and clicking a place shows the places inside it as folders, then the items kept right there. Drag items onto a place to move them. New place adds a room, cupboard, shelf or box inside the one you\'re in.'],
     folders: ['Folders', 'Documents, cases and Data as folders, like Outlook: open and close them on the left, click a folder to see the folders inside it and what\'s in it. Drag documents onto a folder (or a case) to move them. New folder makes one, even before anything is in it.'],
@@ -3487,7 +3501,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     act('Write a letter', 'letter reply', () => fire('libLetterNew'), 'edit');
     act('Log a phone call', 'call phoned rang spoke', () => fire('libCallNew'), 'phone');
     act('Check for updates', 'update new version upgrade', () => { state.stab = 'app'; go('settings'); setTimeout(() => { const u = $('#updMsg'); if (u) u.scrollIntoView({ block: 'center' }); fire('updCheck'); }, 50); }, 'download');
-    act('Ask your paperwork', 'ask question find what did say', () => askDialog(''), 'search');
+    act('Ask the secretary', 'ask question find what did say secretary paperwork ai', () => askDialog(''), 'users');
     act('New case', 'case new matter', () => fire('libCaseNew'), 'folder');
     act('New project', 'project plan mind map pros cons boat house', () => fire('projNew'), 'flag');
     (state.snap.data.projects || []).filter(p => p.status !== 'Done').forEach(p => list.push({ label: p.name, sub: 'Project', words: 'project plan ' + (p.kind || ''), run: () => go('project', { projId: p.id }), icon: 'flag' }));
@@ -3707,7 +3721,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
 
   /** Home: the things you do most, one click each, and what you had open lately. */
   function quickHtml() {
-    const q = [['new', 'box', 'Add item', ''], ['libAdd', 'letter', 'Add document', 'data-kind="document"'], ['libCaseNew', 'clipboard', 'New case', ''], ['projNew', 'flag', 'New project', ''], ['libCallNew', 'phone', 'Log a call', ''], ['bImportGo', 'upload', 'Import statement', ''], ['libAsk', 'search', 'Ask your paperwork', '']];
+    const q = [['new', 'box', 'Add item', ''], ['libAdd', 'letter', 'Add document', 'data-kind="document"'], ['libCaseNew', 'clipboard', 'New case', ''], ['projNew', 'flag', 'New project', ''], ['libCallNew', 'phone', 'Log a call', ''], ['bImportGo', 'upload', 'Import statement', ''], ['libAsk', 'users', 'Ask the secretary', '']];
     const R = recentOpen().slice(0, 6);
     return `<div class="quickbar" role="group" aria-label="Quick actions">${q.map(([a, ic, l, x]) => `<button type="button" class="btn small quick" data-action="${a}" ${x}>${icon(ic)}${l}</button>`).join('')}</div>
       ${R.length ? `<div class="recentbar"><span class="meta">Recently opened</span>${R.map((r, i) => `<button type="button" class="chipbtn" data-action="openRecent" data-i="${i}" title="${esc(r.label)}">${icon(r.icon)}<span>${esc(r.label.length > 34 ? r.label.slice(0, 33) + '…' : r.label)}</span></button>`).join('')}</div>` : ''}`;
@@ -4594,7 +4608,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const vaultLocked = state.snap.security.vault.exists && !state.snap.security.vault.unlocked;
     const upKey = F ? P + ':' + (P === 'c' || !F.includes(' / ') ? '' : F.split(' / ').slice(0, -1).join(' / ')) : '';
     return `<div class="head"><h1>Folders</h1><span class="sub">${docs.length} document${docs.length === 1 ? '' : 's'} · ${data.length} in Data</span><span class="spacer"></span>
-        <button class="btn askbtn" data-action="libAsk" title="Find what your letters and notes say about something">${icon('search')}Ask your paperwork…</button>
+        <button class="btn askbtn" data-action="libAsk" title="Ask anything about your papers, items and projects">${icon('users')}Ask the secretary…</button>
         ${dd('More', [{ label: 'Sort into folders…', action: 'sortDlg', icon: 'folder' }, { label: 'Find duplicates…', action: 'findDupes2', data: { scope: 'paper' }, icon: 'duplicate' }, kind && '-', kind && { label: 'Add a folder from the PC…', action: 'libAddFolder', data: { kind }, icon: 'folder' }])}
         ${kind ? `<button class="btn primary" data-action="fNew" data-k="${esc(cur)}">${icon('plus')}New folder${F ? ' here' : ''}…</button>` : ''}</div>
       <div class="fbrowser">

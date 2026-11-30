@@ -117,7 +117,7 @@ app.on('browser-window-created', (_e, win) => {
       w.close(); await wait(300);
       // ask
       await fire('libAsk', {}); await wait(500);
-      await js(`(() => { const f = document.getElementById('askForm'); f.elements.q.value = 'what tariff level did they award'; document.getElementById('askAi').click(); })()`); await wait(300);
+      await js(`(() => { const f = document.getElementById('askForm'); f.elements.q.value = 'what tariff level did they award'; f.requestSubmit(); })()`); await wait(300);
       w = await secWin();
       R.ask = await sjs(w, `document.getElementById('out').innerText`);
       w.close();

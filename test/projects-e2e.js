@@ -131,6 +131,16 @@ app.on('browser-window-created', (_e, win) => {
       R.review = w ? await w.webContents.executeJavaScript(`document.getElementById('out').innerText`) : 'no window';
       R.reviewPrompt = asked[asked.length - 1].u.slice(0, 900);
       if (w) w.close();
+      // Ask the secretary: one box; it finds the project and item, and its [numbers] open them
+      await fire('libAsk', {}); await wait(400);
+      R.askTitle = await js(`document.querySelector('#askForm h2').innerText`);
+      R.askLookIn = await js(`document.querySelector('#askForm select').options[0].text`);
+      await js(`(() => { const f = document.getElementById('askForm'); f.elements.q.value = 'how much is left in the Moody budget'; f.requestSubmit(); })()`); await wait(400);
+      w = null; for (let i = 0; i < 50 && !w; i++) { const x = BrowserWindow.getAllWindows().filter(y => y !== win && !y.isDestroyed()).pop(); if (x && await x.webContents.executeJavaScript(`document.getElementById('status').classList.contains('hidden')`).catch(() => false)) w = x; else await wait(200); }
+      R.askSources = w ? await w.webContents.executeJavaScript(`document.getElementById('src').innerText.replace(/\\s+/g, ' ')`) : 'no window';
+      R.askPrompt = asked[asked.length - 1].u.slice(0, 500);
+      if (w) { await w.webContents.executeJavaScript(`[...document.querySelectorAll('#src a')].find(a => a.dataset.open.startsWith('item:')).click()`); await wait(700); R.askOpenedItem = await js(`document.querySelector('#view h1').innerText`); w.close(); }
+      await fire('projOpen', { id: pr.id }); await wait(400);
       // reminders
       await js(`document.querySelector('[data-hub=home]').click()`); await wait(300);
       await js(`document.querySelector('#nav .subnav [data-nav=reminders]').click()`); await wait(500);

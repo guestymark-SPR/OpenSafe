@@ -128,3 +128,21 @@ test('plan prompts: asks for a plain list or PRO/CON lines, and warns off statin
   assert.match(ai.planPrompt('planReview', 'x', {}, 'Timeline here')[1].content, /What has happened in the case so far[\s\S]*Timeline here/);
   assert.ok(ai.PLAN_KINDS.includes('planNext'));
 });
+
+test('Ask the secretary also finds the items and projects a question is about', () => {
+  const s = tmpStore();
+  s.saveAsset({ name: 'Moody 37', category: 'Boat', location: 'Cardiff Bay', purchasePrice: 45000, notes: 'Survey due in March' });
+  s.saveAsset({ name: 'Kettle', category: 'Kitchen' });
+  const p = s.saveProject({ name: 'Boat restoration', aim: 'Re-rig the Moody' });
+  s.planOp({ project: p.id }, 'addNodes', { texts: ['Rigging'] });
+  const r = s.askThings('when is the Moody survey due?');
+  assert.deepEqual(r.items.map(x => x.title), ['Moody 37']);
+  assert.match(r.items[0].text, /Notes: Survey due in March/);
+  assert.match(r.items[0].text, /£45,000\.00/);
+  assert.deepEqual(r.projects.map(x => x.title), ['Boat restoration']);
+  assert.deepEqual(s.askThings('what is the weather').items, []);
+  const ai = require('../src/ai');
+  const m = ai.askPrompt('when is the survey?', [], [{ kind: 'item', title: 'Moody 37', text: r.items[0].text }]);
+  assert.match(m[1].content, /\[1\] Item recorded in OpenSafe: "Moody 37"/);
+  assert.doesNotMatch(m[1].content, /Passages from/);
+});

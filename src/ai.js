@@ -100,9 +100,11 @@ function casePrompt(name, aim, timeline, papers, mode) {
   return [{ role: 'system', content: rules() }, { role: 'user', content: `Today is ${today()}.\nCase: ${name}${aim ? `\nWhat ${WHO} wants from it: ${aim}` : ''}\n\nTimeline (from OpenSafe, oldest first):\n${cut(timeline, 9000)}\n\nThe papers (newest first, some shortened):\n${papers}\n\n${ask}` }];
 }
 /** Answer a question from the passages found by Ask your paperwork. */
-function askPrompt(question, hits) {
+function askPrompt(question, hits, things) {
+  things = things || [];
   const src = hits.map((h, i) => `[${i + 1}] "${h.title}"${h.from ? ` from ${h.from}` : ''}, ${longDate(h.date)}${h.where ? ` (${h.where})` : ''}:\n${h.passage}`).join('\n\n');
-  return [{ role: 'system', content: rules() }, { role: 'user', content: `Today is ${today()}.\n\nPassages from ${WHO}'s papers:\n${src}\n\nQuestion: ${question}\n\nAnswer in a few sentences using only these passages, with [numbers]. If they don't answer it, say so and suggest what to look for.` }];
+  const rec = things.map((x, i) => `[${hits.length + i + 1}] ${x.kind === 'item' ? 'Item' : 'Project'} recorded in OpenSafe: "${x.title}"\n${cut(x.text, 3000)}`).join('\n\n');
+  return [{ role: 'system', content: rules() }, { role: 'user', content: `Today is ${today()}.\n\n${src ? `Passages from ${WHO}'s papers:\n${src}\n\n` : ''}${rec ? `What ${WHO} has recorded about their things and projects:\n${rec}\n\n` : ''}Question: ${question}\n\nAnswer in a few sentences using only what is above, with [numbers]. If it doesn't answer the question, say so and suggest what to look for.` }];
 }
 
 // ---------- plans: projects and the Plan tab on cases ----------

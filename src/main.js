@@ -1010,9 +1010,13 @@ function registerIpc() {
     } else if (kind === 'ask') {
       const r = store.askPaperwork(String(args.q || ''), String(args.caseName || ''));
       const hits = r.results.slice(0, 8);
-      if (!hits.length) throw new Error('Nothing in your papers matches that question. Try other words.');
-      sources = hits.map((h, i) => ({ n: i + 1, id: h.id, title: h.title, from: h.from, date: h.date, where: h.where, passage: h.passage }));
-      messages = ai.askPrompt(String(args.q), hits);
+      // your things and projects too, when the question isn't just about one case
+      const th = args.caseName ? { items: [], projects: [] } : store.askThings(String(args.q || ''));
+      const things = th.items.map(x => Object.assign({ kind: 'item' }, x)).concat(th.projects.map(x => Object.assign({ kind: 'project' }, x)));
+      if (!hits.length && !things.length) throw new Error(args.caseName ? 'Nothing in this case matches that question. Try other words.' : 'Nothing in your papers, items or projects matches that question. Try other words (for example the name of the thing, the organisation, or "pension").');
+      sources = hits.map((h, i) => ({ n: i + 1, id: h.id, title: h.title, from: h.from, date: h.date, where: h.where, passage: h.passage }))
+        .concat(things.map((x, i) => ({ n: hits.length + i + 1, id: x.kind + ':' + x.id, title: x.title, from: x.kind === 'item' ? 'Item in OpenSafe' : 'Project in OpenSafe', date: '' })));
+      messages = ai.askPrompt(String(args.q), hits, things);
     } else if (ai.PLAN_KINDS.includes(kind)) {
       const t = args.target || {}, target = t.project ? { project: String(t.project) } : { caseName: String(t.caseName || '') };
       const b = store.planBrief(target);

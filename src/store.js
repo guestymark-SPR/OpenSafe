@@ -2695,6 +2695,29 @@ class Store {
     const list = this._allLibrary().filter(e => !k || (e.caseName || '').toLowerCase() === k);
     return require('./casebook').ask(String(question || '').slice(0, 300), list);
   }
+  /** For "Ask the secretary": your things and projects that the question is about (by their names, makes, places…). */
+  askThings(question, max = 4) {
+    const cb = require('./casebook');
+    const t = cb.terms(String(question || '').slice(0, 300)).base.filter(w => w.length > 2);
+    if (!t.length) return { items: [], projects: [] };
+    const score = (text) => { const ws = new Set(cb.words(text).map(cb.stem)); return t.filter(w => ws.has(w)).length; };
+    const gbp = (n) => n == null || n === '' ? '' : '£' + Number(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const items = this.allAssets().filter(a => !GONE.includes(a.status) || score(a.name) > 0).map(a => {
+      const d = a.details || {};
+      return { a, s: score([a.name, a.brand, a.model, a.category, a.location, d.reg, d.boatName, d.make, d.model, (a.tags || []).join(' ')].filter(Boolean).join(' ')) };
+    }).filter(x => x.s > 0).sort((x, y) => y.s - x.s).slice(0, max).map(({ a }) => {
+      const d = a.details || {};
+      const due = [['MOT due', d.motDue], ['Road tax due', d.taxDue], ['Service due', d.serviceDue], ['Mileage', d.mileage], ['Warranty ends', a.warrantyExpiry]].filter(x => x[1]).map(x => `${x[0]}: ${x[1]}`);
+      const jobs = (a.jobs || []).filter(j => j.next).slice(0, 6).map(j => `${j.name} next ${j.next}`);
+      const text = [`Item: ${a.name}`, [a.brand, a.model].filter(Boolean).join(' '), a.category && `Category: ${a.category}`, a.location && `Where: ${a.location}`, a.status && `Status: ${a.status}`,
+        (a.purchaseDate || (a.purchasePrice != null && a.purchasePrice !== '')) && `Bought${a.purchaseDate ? `: ${a.purchaseDate}` : ''}${a.purchasePrice != null && a.purchasePrice !== '' ? ` for ${gbp(a.purchasePrice)}` : ''}${a.supplier ? ` from ${a.supplier}` : ''}`,
+        a.currentValue != null && a.currentValue !== '' && `Value now: ${gbp(a.currentValue)}`, a.serial && `Serial: ${a.serial}`, ...due, jobs.length && `Jobs: ${jobs.join('; ')}`, a.notes && `Notes: ${String(a.notes).slice(0, 400)}`].filter(Boolean).join('\n');
+      return { id: a.id, title: a.name, text };
+    });
+    const projects = (this.data.projects || []).map(p => ({ p, s: score([p.name, p.kind, p.aim, ...(p.assetIds || []).map(i => (this.getAsset(i) || {}).name)].join(' ')) * 2 + score(require('./plan').outline(p.plan)) })) // its name, aim, linked items and mind map
+      .filter(x => x.s > 0).sort((x, y) => y.s - x.s).slice(0, 2).map(({ p }) => ({ id: p.id, title: p.name, text: this.planBrief({ project: p.id }).text.slice(0, 3000) }));
+    return { items, projects };
+  }
   /** Phone calls logged in OpenSafe Capture (export version 7): each becomes a Phone call document, in its case if one was chosen. */
   importPhoneCalls(list) {
     const res = { added: 0, skipped: 0, errors: [] };
