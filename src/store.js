@@ -1903,7 +1903,7 @@ class Store {
     if (!obj || obj.format !== 'opensafe-export' || !Array.isArray(obj.items)) {
       throw new Error('This file isn\'t an OpenSafe export. Export it from OpenSafe Capture on your phone or tablet.');
     }
-    if (Number(obj.version) > 7) throw new Error('This file was made by a newer version of OpenSafe Capture. Update OpenSafe on this PC and try again.');
+    if (Number(obj.version) > 8) throw new Error('This file was made by a newer version of OpenSafe Capture. Update OpenSafe on this PC and try again.');
     const res = { added: 0, updated: 0, unchanged: 0, photos: 0, documents: 0, errors: [], names: [], changes: 0, changeLines: [], skippedChanges: [], services: 0, ticks: 0 };
     const touched = new Map(); // item id -> when it was last edited before this import (null for new items)
     for (const it of obj.items.slice(0, 10000)) {
@@ -1958,10 +1958,34 @@ class Store {
     }
     if (Array.isArray(obj.updates)) this._applyPhoneUpdates(obj.updates, res, touched);
     if (Array.isArray(obj.tripTicks)) res.ticks = this._applyPhoneTicks(obj.tripTicks);
+    if (Array.isArray(obj.projectChanges)) res.projects = this._applyPhoneProjects(obj.projectChanges);
     this.save();
     return res;
   }
 
+  /** Project changes made on the phone (export version 8): steps ticked, steps added, spending added.
+   *  Each added step or spending keeps the phone's id, so sending the same file twice adds nothing twice. */
+  _applyPhoneProjects(list) {
+    const P = require('./plan'), r = { ticks: 0, steps: 0, spend: 0, names: new Set() };
+    const okId = (v) => /^[A-Za-z0-9_-]{6,40}$/.test(String(v || ''));
+    for (const x of list.slice(0, 5000)) {
+      if (!x || typeof x !== 'object') continue;
+      const p = (this.data.projects || []).find(q => q.id === String(x.projectId)); if (!p) continue;
+      const plan = p.plan;
+      if (x.kind === 'tick') {
+        const t = plan.tasks.find(k => k.id === String(x.taskId)); if (!t || t.done === !!x.done) continue;
+        P.tickTask(plan, t.id, !!x.done, cleanDate(String(x.at || '').slice(0, 10)) || todayIso()); r.ticks++;
+      } else if (x.kind === 'step') {
+        const text = cleanString(x.text, 300); if (!text || !okId(x.id) || plan.tasks.some(k => k.id === x.id)) continue;
+        plan.tasks.push({ id: String(x.id), text, due: cleanDate(x.due) || '', cost: 0, who: '', done: false, doneAt: '', node: '' }); r.steps++;
+      } else if (x.kind === 'spend') {
+        const amount = Math.round(Number(x.amount)); if (!okId(x.id) || !(amount > 0) || amount > 1e10 || plan.spend.some(s => s.id === x.id)) continue;
+        plan.spend.push({ id: String(x.id), date: cleanDate(x.date) || todayIso(), text: cleanString(x.text, 200), amount, task: '' }); r.spend++;
+      } else continue;
+      p.plan = P.normPlan(plan, p.name); p.updatedAt = nowIso(); r.names.add(p.name);
+    }
+    return { ticks: r.ticks, steps: r.steps, spend: r.spend, names: [...r.names] };
+  }
   /** Packing-list ticks made on the phone (export version 6). The phone's tick is the newer one, so it's applied as it is. */
   _applyPhoneTicks(list) {
     let n = 0;

@@ -13,6 +13,7 @@
   const FORMAT_VERSION_V6 = 6;       // vehicle details, services, spending receipts, packing ticks (needs OpenSafe 2.31 or later)
   const NEEDS_V6 = '2.31';
   const FORMAT_VERSION_V7 = 7;       // phone calls (needs OpenSafe 2.36 or later)
+  const FORMAT_VERSION_V8 = 8;       // project steps ticked or added, and project spending (needs OpenSafe 2.47 or later)
   // Vehicle and boat details: the same boxes as on the PC (src/store.js DETAIL_FIELDS)
   const DET = { vehicle: ['reg', 'mileage', 'vin', 'engineNo', 'fuel', 'motDue', 'taxDue', 'serviceDue', 'colour'], boat: ['boatName', 'engineHours', 'hin', 'mmsi', 'callSign', 'mooring', 'serviceDue'] };
   const detName = (kind, k) => (kind === 'boat' ? 'b_' : 'd_') + k;
@@ -170,13 +171,14 @@
     calls = (await callsAll()).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
     const pendC = calls.filter(x => !x.exportedAt);
     const pendTicks = await ticksPending();
+    const pendP = await projPending();
     const pending = items.filter(i => !i.exportedAt);
     const pendU = updates.filter(u => !u.exportedAt);
     const pendD = docs.filter(d => !d.exportedAt);
     const pendS = spends.filter(x => !x.exportedAt);
-    $('pendingCount').textContent = whatText(pending.length, pendU.length, pendD.length, pendS.length, pendTicks.length, true, pendC.length);
-    const anyPending = pending.length || pendU.length || pendD.length || pendS.length || pendTicks.length || pendC.length;
-    $('pendingText').textContent = anyPending ? 'ready to send' : ((items.length || updates.length || docs.length || spends.length || calls.length) ? 'everything has been sent' : 'nothing to send yet');
+    $('pendingCount').textContent = whatText(pending.length, pendU.length, pendD.length, pendS.length, pendTicks.length, true, pendC.length, pendP.length);
+    const anyPending = pending.length || pendU.length || pendD.length || pendS.length || pendTicks.length || pendC.length || pendP.length;
+    $('pendingText').textContent = anyPending ? 'ready to send' : ((items.length || updates.length || docs.length || spends.length || calls.length || (await projAll()).length) ? 'everything has been sent' : 'nothing to send yet');
     $('exportBtn').disabled = !anyPending;
     const waiting = pending.length + pendU.length + pendD.length + pendS.length + pendC.length + (pendTicks.length ? 1 : 0);
     $('dashSend').textContent = waiting; $('dashSendSub').textContent = waiting ? (pendU.length || pendD.length || pendS.length || pendTicks.length || pendC.length ? $('pendingCount').textContent : 'Tap to send them') : 'Nothing waiting';
@@ -330,9 +332,9 @@
 
   // Does this export need OpenSafe 2.31 or later on the PC?
   const needsV6 = (list, ups, slist, ticks) => slist.length > 0 || ticks.length > 0 || ups.some(u => u.kind === 'service') || list.some(i => i.details && i.details.kind);
-  async function buildExport(list, ups, dlist = [], slist = [], ticks = [], clist = []) {
+  async function buildExport(list, ups, dlist = [], slist = [], ticks = [], clist = [], plist = []) {
     const hasFiles = ups.some(u => (u.photos && u.photos.length) || (u.documents && u.documents.length));
-    const out = { format: FORMAT, version: clist.length ? FORMAT_VERSION_V7 : needsV6(list, ups, slist, ticks) ? FORMAT_VERSION_V6 : dlist.some(d => d.files && d.files.length) ? FORMAT_VERSION_SHARED : dlist.length ? FORMAT_VERSION_DOCS : hasFiles ? FORMAT_VERSION_FILES : ups.length ? FORMAT_VERSION_CHANGES : FORMAT_VERSION, app: 'OpenSafe Capture', exportedAt: new Date().toISOString(), device: navigator.userAgent.slice(0, 200), items: [] };
+    const out = { format: FORMAT, version: plist.length ? FORMAT_VERSION_V8 : clist.length ? FORMAT_VERSION_V7 : needsV6(list, ups, slist, ticks) ? FORMAT_VERSION_V6 : dlist.some(d => d.files && d.files.length) ? FORMAT_VERSION_SHARED : dlist.length ? FORMAT_VERSION_DOCS : hasFiles ? FORMAT_VERSION_FILES : ups.length ? FORMAT_VERSION_CHANGES : FORMAT_VERSION, app: 'OpenSafe Capture', exportedAt: new Date().toISOString(), device: navigator.userAgent.slice(0, 200), items: [] };
     if (slist.length) {
       out.spending = [];
       for (const x of slist) {
@@ -342,6 +344,7 @@
       }
     }
     if (ticks.length) out.tripTicks = ticks;
+    if (plist.length) out.projectChanges = plist.map(x => ({ id: x.id, kind: x.kind, projectId: x.projectId, taskId: x.taskId, done: x.done, text: x.text, due: x.due, amount: x.amount, date: x.date, at: x.at }));
     if (clist.length) out.calls = clist.map(c => ({ id: c.id, createdAt: c.createdAt, from: c.from, caseName: c.caseName, direction: c.direction, date: c.date, time: c.time, phone: c.phone, person: c.person, ref: c.ref, minutes: c.minutes, notes: c.notes, promise: c.promise, promiseBy: c.promiseBy, title: c.title }));
     if (dlist.length) {
       out.documents = [];
@@ -385,34 +388,36 @@
     const slist = all ? spends : spends.filter(x => !x.exportedAt);
     const ticks = all ? await ticksAll() : await ticksPending();
     const clist = all ? calls : calls.filter(x => !x.exportedAt);
-    if (!list.length && !ups.length && !dlist.length && !slist.length && !ticks.length && !clist.length) { toast('Nothing to send'); return; }
+    const plist = all ? await projAll() : await projPending();
+    if (!list.length && !ups.length && !dlist.length && !slist.length && !ticks.length && !clist.length && !plist.length) { toast('Nothing to send'); return; }
     const btn = $('exportBtn'); btn.disabled = true; btn.textContent = 'Preparing…';
     let data;
-    try { data = JSON.stringify(await buildExport(list, ups, dlist, slist, ticks, clist)); }
+    try { data = JSON.stringify(await buildExport(list, ups, dlist, slist, ticks, clist, plist)); }
     catch (ex) { toast('Export failed: ' + ex.message, 5000); btn.disabled = false; btn.textContent = 'Send to PC'; return; }
     btn.textContent = 'Send to PC'; btn.disabled = false;
     const base = `OpenSafe-${stamp()}`;
     const mb = data.length < 1048576 ? Math.max(1, Math.round(data.length / 1024)) + ' KB' : (data.length / 1048576).toFixed(1) + ' MB';
-    pendingExport = { list, ups, dlist, slist, ticks, clist, data, base };
+    pendingExport = { list, ups, dlist, slist, ticks, clist, plist, data, base };
     const canShareFile = (name, type) => { try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['x'], name, { type })] })); } catch (_) { return false; } };
     shareName = canShareFile(base + '.opensafe', 'application/octet-stream') ? [base + '.opensafe', 'application/octet-stream']
       : canShareFile(base + '.opensafe.txt', 'text/plain') ? [base + '.opensafe.txt', 'text/plain'] : null;
-    const what = whatText(list.length, ups.length, dlist.length, slist.length, ticks.length, false, clist.length);
+    const what = whatText(list.length, ups.length, dlist.length, slist.length, ticks.length, false, clist.length, plist.length);
     sheet(`<h2>Send ${what} to your PC</h2>
-      <p class="muted">One file with everything, photos included (${mb}).</p>${needsV6(list, ups, slist, ticks) ? `<p class="muted small">Vehicle details, services, spending receipts and packing ticks need OpenSafe ${NEEDS_V6} or later on the PC.</p>` : ''}${clist.length ? '<p class="muted small">Phone calls need OpenSafe 2.36 or later on the PC.</p>' : ''}${dlist.length ? `<p class="muted small">${dlist.some(d => d.files && d.files.length) ? 'Files shared from other apps need OpenSafe 2.15 or later on the PC.' : 'Scanned documents need OpenSafe 2.6 or later on the PC.'}</p>` : ''}${ups.length ? `<p class="muted small">Changes from scanning labels need OpenSafe ${ups.some(u => (u.photos && u.photos.length) || (u.documents && u.documents.length)) ? '1.8' : '1.6'} or later on the PC.</p>` : ''}
-      ${shareName ? '<button class="btn primary" data-act="share">Send to PC…</button><p class="muted" style="margin-top:-4px">Pick Quick Share, Bluetooth, email, Google Drive or OneDrive.</p>' : ''}
+      <p class="muted">One file with everything, photos included (${mb}).</p>${needsV6(list, ups, slist, ticks) ? `<p class="muted small">Vehicle details, services, spending receipts and packing ticks need OpenSafe ${NEEDS_V6} or later on the PC.</p>` : ''}${plist.length ? '<p class="muted small">Project updates need OpenSafe 2.47 or later on the PC.</p>' : ''}${clist.length ? '<p class="muted small">Phone calls need OpenSafe 2.36 or later on the PC.</p>' : ''}${dlist.length ? `<p class="muted small">${dlist.some(d => d.files && d.files.length) ? 'Files shared from other apps need OpenSafe 2.15 or later on the PC.' : 'Scanned documents need OpenSafe 2.6 or later on the PC.'}</p>` : ''}${ups.length ? `<p class="muted small">Changes from scanning labels need OpenSafe ${ups.some(u => (u.photos && u.photos.length) || (u.documents && u.documents.length)) ? '1.8' : '1.6'} or later on the PC.</p>` : ''}
+      ${shareName ? '<button class="btn primary" data-act="share">Send to PC…</button><p class="muted mtn4">Pick Quick Share, Bluetooth, email, Google Drive or OneDrive.</p>' : ''}
       <button class="btn ${shareName ? '' : 'primary'}" data-act="download">Save to Downloads</button>
       <p class="muted">Then on your PC, double-click the file, or in OpenSafe choose <b>Tools → Phone app → Import from phone…</b>.</p>
       <button class="btn" data-act="closeSheet">Cancel</button>`);
   }
   let pendingExport = null, shareName = null;
 
-  async function markExported(list, ups, dlist = [], slist = [], ticks = [], clist = []) {
+  async function markExported(list, ups, dlist = [], slist = [], ticks = [], clist = [], plist = []) {
     const now = new Date().toISOString();
     for (const it of list) { it.exportedAt = now; await putItem(it); }
     for (const d of dlist) { d.exportedAt = now; await putDoc(d); }
     if (slist.length) { const all = await spendsAll(); for (const x of all) if (slist.some(y => y.id === x.id)) x.exportedAt = now; await kvSet('spends', all); }
     if (ticks.length) await kvSet('ticksSentAt', now);
+    if (plist.length) { const allP = await projAll(), ids = new Set(plist.map(x => x.id)); for (const x of allP) if (ids.has(x.id)) x.exportedAt = now; await kvSet('projChanges', allP); }
     if (clist.length) { const all = await callsAll(); for (const x of all) if (clist.some(y => y.id === x.id)) x.exportedAt = now; await kvSet('calls', all); }
     if (ups.length) {
       await loadUpdates();
@@ -422,8 +427,8 @@
     }
   }
   async function finishExport(how) {
-    const { list, ups, dlist, slist, ticks, clist } = pendingExport;
-    await markExported(list, ups, dlist, slist, ticks, clist);
+    const { list, ups, dlist, slist, ticks, clist, plist } = pendingExport;
+    await markExported(list, ups, dlist, slist, ticks, clist, plist);
     pendingExport = null;
     closeSheet();
     renderList();
@@ -517,6 +522,7 @@
     $('tripsChip').classList.toggle('hidden', !(inv.trips && inv.trips.length));
     $('docsChip').classList.toggle('hidden', !(inv.docs && inv.docs.length));
     $('contactsChip').classList.toggle('hidden', !(inv.contacts && inv.contacts.length));
+    $('projectsChip').classList.toggle('hidden', !(inv.projects && inv.projects.length));
     $('docsChip').innerHTML = `${window.icon ? icon('letter') : ''}Documents${inv.docs && inv.docs.length ? ` (${inv.docs.length})` : ''}`;
     // the category and place choices, from what's in the file
     const fillSel = (sel, label, vals) => { const cur = sel.value; const want = [''].concat(vals); if (sel.options.length !== want.length || [...sel.options].some((o, i) => o.value !== want[i])) { sel.innerHTML = want.map(v => `<option value="${esc(v)}">${esc(v || label)}</option>`).join(''); } sel.value = want.includes(cur) ? cur : ''; };
@@ -563,9 +569,9 @@
       : a.thumb ? `<img class="big" src="${a.thumb}" alt="">` : '';
     const html = (`<div class="detail">${photoHtml}<h2 class="dtitle">${esc(a.name)}</h2>
       <div class="kv">${rows.map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join('')}</div>
-      ${a.grab ? '<div class="waiting" style="background:#fde8e6;color:var(--danger)">🚨 On the grab list</div>' : ''}
+      ${a.grab ? '<div class="waiting grabwarn">🚨 On the grab list</div>' : ''}
       ${/^https?:\/\//i.test(a.webLink || '') ? `<p><a class="weblink" href="${esc(a.webLink)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(a.webLink.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60))}</a></p>` : ''}
-      ${a.notes ? `<p style="white-space:pre-wrap">${esc(a.notes)}</p>` : ''}
+      ${a.notes ? `<p class="prewrap">${esc(a.notes)}</p>` : ''}
       ${updates.filter(u => u.itemId === a.id && !u.exportedAt).map(u => `<div class="waiting">⏳ Waiting to export: ${esc(u.summary)}</div>`).join('')}
       ${(() => { const ld = (inv.docs || []).filter(x => (x.assetIds || []).includes(a.id)); return ld.length ? `<h3 class="stockh">📄 Linked documents</h3><ul class="stocklist">${ld.map(x => `<li data-act="doc" data-id="${x.id}">${esc(x.title)}<small>${esc([x.from, ukDate(x.docDate)].filter(Boolean).join(' · '))}</small></li>`).join('')}</ul>` : ''; })()}
       <p class="muted small">${a.photos} photo${a.photos === 1 ? '' : 's'} and ${a.documents} document${a.documents === 1 ? '' : 's'} on the PC.</p>
@@ -807,7 +813,11 @@
   $('invQ').oninput = () => renderInv();
   for (const id of ['invSort', 'invCat', 'invPlace']) $(id).onchange = () => renderInv();
 
+  // home-screen shortcuts (long-press the app icon): ./#do=scanItem and so on, from manifest.webmanifest
+  const SHORTCUTS = new Set(['scanItem', 'docScan', 'spend', 'callNew']);
   function openFromHash() {
+    const dm = location.hash.match(/do=([A-Za-z]+)/);
+    if (dm) { history.replaceState(null, '', location.pathname); if (SHORTCUTS.has(dm[1])) { const b = document.createElement('button'); b.dataset.act = dm[1]; b.hidden = true; document.body.appendChild(b); b.click(); b.remove(); } return; }
     const pm = location.hash.match(/place=([^&]+)/);
     if (pm) { history.replaceState(null, '', location.pathname); let p = ''; try { p = decodeURIComponent(pm[1]); } catch (_) {} if (p) showPlace(p); return; }
     const m = location.hash.match(/item=([0-9a-f-]{36})/i);
@@ -888,7 +898,7 @@
     const waiting = updates.filter(u => u.itemId === id && !u.exportedAt);
     learnedLists();
     sheet(`<h2>${esc(st.name)}</h2>
-      ${where ? `<p class="muted" style="margin-top:-6px">${esc(where)}</p>` : ''}
+      ${where ? `<p class="muted mtn6">${esc(where)}</p>` : ''}
       ${st.known ? '' : `<p class="muted small">${haveFile ? 'Unlock your inventory to see this item\'s name.' : 'Load your inventory from the PC (My inventory tab) to see item names here.'} You can still record a change: the PC knows which item this label belongs to.</p>${haveFile ? `<button class="btn" data-act="itemActions" data-id="${id}">🔓 Unlock inventory</button>` : ''}`}
       ${waiting.map(u => `<div class="waiting">⏳ Waiting to export: ${esc(u.summary)}</div>`).join('')}
       <div class="actions">${ACTIONS.map(([k, t, d]) => `<button class="action" data-act="itemAction" data-kind="${k}" data-id="${id}">${t}<span>${esc(d)}</span></button>`).join('')}</div>
@@ -938,7 +948,7 @@
       })()
     }[kind];
     attPending = [];
-    sheet(`<form id="actForm" data-kind="${kind}" data-id="${id}" novalidate autocomplete="off"><h2>${ACTIONS.find(a => a[0] === kind)[1]}</h2><p class="muted" style="margin-top:-6px">${esc(st.name)}</p>
+    sheet(`<form id="actForm" data-kind="${kind}" data-id="${id}" novalidate autocomplete="off"><h2>${ACTIONS.find(a => a[0] === kind)[1]}</h2><p class="muted mtn6">${esc(st.name)}</p>
       ${body}<div id="actErr" class="error hidden" role="alert"></div>
       <button class="btn primary" type="submit">Save change</button>
       <button class="btn" type="button" data-act="itemActions" data-id="${id}">Back</button></form>`);
@@ -1132,8 +1142,8 @@
     }
     const here = inv ? inv.items.filter(a => { const st = currentState(a.id); return inLoc(st.location || '', place) && !GONE.includes(st.status); }) : [];
     const parts = place.split(' / ');
-    sheet(`<h2>📦 ${esc(parts[parts.length - 1])}</h2>${parts.length > 1 ? `<p class="muted" style="margin-top:-6px">${esc(parts.slice(0, -1).join(' / '))}</p>` : ''}
-      <button class="btn primary" style="flex-direction:column;gap:2px;width:100%" data-act="placePut" data-place="${esc(place)}">📥 Put items here<span style="display:block;font-weight:400;font-size:13px">Scan each item's label as you put it in</span></button>
+    sheet(`<h2>📦 ${esc(parts[parts.length - 1])}</h2>${parts.length > 1 ? `<p class="muted mtn6">${esc(parts.slice(0, -1).join(' / '))}</p>` : ''}
+      <button class="btn primary putbtn" data-act="placePut" data-place="${esc(place)}">📥 Put items here<span class="putsub">Scan each item's label as you put it in</span></button>
       ${inv ? `<button class="btn" data-act="placeStock" data-place="${esc(place)}">📋 Stock check here</button>` : ''}
       ${inv ? `<h3 class="stockh">In here (${here.length})</h3>${here.length ? `<ul class="stocklist">${here.map(a => { const w = currentState(a.id).location || ''; return `<li data-act="itemActions" data-id="${a.id}">${esc(a.name)}${w !== place ? `<small>${esc(w.slice(place.length + 3))}</small>` : ''}</li>`; }).join('')}</ul>` : '<p class="muted">Nothing recorded here yet.</p>'}` : '<p class="muted small">Load your inventory from the PC (My inventory tab) to see what\'s here.</p>'}
       <button class="btn" data-act="closeSheet">Close</button>`);
@@ -1191,7 +1201,7 @@
     const list = docs.filter(d => words.every(w => hay(d).includes(w))).sort((a, b) => (b.docDate || '').localeCompare(a.docDate || ''));
     const snip = (d) => { const w = words.find(x => (d.text || '').toLowerCase().includes(x)); if (!w) return ''; const i = d.text.toLowerCase().indexOf(w); return '…' + d.text.slice(Math.max(0, i - 40), i + w.length + 50).replace(/\s+/g, ' ') + '…'; };
     sheet(`<h2>📄 Documents</h2>
-      <input type="search" id="docQ" placeholder="Search titles, senders and the words in them" value="${esc(docQ)}" style="width:100%;margin:4px 0 8px">
+      <input type="search" id="docQ" placeholder="Search titles, senders and the words in them" value="${esc(docQ)}" class="fullsearch">
       ${list.length ? `<ul class="stocklist">${list.map(d => `<li data-act="doc" data-id="${d.id}">${esc(d.title)}<small>${esc([d.kind === 'document' ? d.docType : (d.folder || 'Data'), d.from, ukDate(d.docDate), d.ref ? 'Ref ' + d.ref : ''].filter(Boolean).join(' · '))}</small>${words.length && snip(d) ? `<small>${esc(snip(d))}</small>` : ''}</li>`).join('')}</ul>` : `<p class="muted">${docs.length ? 'Nothing matches.' : 'No documents in this inventory file.'}</p>`}
       <p class="muted small">Copies chosen on the PC (right-click a document → Keep a copy on my phone), as they were when the file was saved.</p>
       <button class="btn" data-act="closeSheet">Close</button>`);
@@ -1205,7 +1215,7 @@
     const items = (d.assetIds || []).map(x => inv.items.find(a => a.id === x)).filter(Boolean);
     sheet(`<div class="detail"><h2>${esc(d.title)}</h2>
       <div class="kv">${rows.map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join('')}</div>
-      ${d.notes ? `<p style="white-space:pre-wrap">${esc(d.notes)}</p>` : ''}
+      ${d.notes ? `<p class="prewrap">${esc(d.notes)}</p>` : ''}
       ${items.length ? `<p class="small">Linked to: ${items.map(a => `<a href="#" data-act="invItemOpen" data-id="${a.id}">${esc(a.name)}</a>`).join(', ')}</p>` : ''}
       <div class="readpages">${d.pages.map((src, i) => `<img src="${src}" alt="Page ${i + 1}" loading="lazy">`).join('')}</div>
       ${d.pages.length ? `<p class="muted small">${d.pages.length} page${d.pages.length === 1 ? '' : 's'}. Pinch to zoom.</p>` : '<p class="muted">No pages to show for this one.</p>'}
@@ -1306,7 +1316,7 @@
     const lent = loc === '*' ? [] : inv.items.filter(a => { const st = currentState(a.id); return inLoc(st.location || '', loc) && st.status === 'Lent out' && !stock.found.has(a.id); });
     const place = loc === '*' ? 'everywhere' : (loc || 'no location');
     sheet(`<h2>📋 Stock check: ${esc(place)}</h2>
-      <p class="muted" style="margin-top:-6px">${found.length} label${found.length === 1 ? '' : 's'} scanned${loc === '*' ? '' : `, ${missing.length} not found`}.</p>
+      <p class="muted mtn6">${found.length} label${found.length === 1 ? '' : 's'} scanned${loc === '*' ? '' : `, ${missing.length} not found`}.</p>
       ${wrong.length ? `<h3 class="stockh">⚠ In the wrong place (${wrong.length})</h3><ul class="stocklist">${wrong.map(a => row(a, 'Recorded in ' + (currentState(a.id).location || 'no location'))).join('')}</ul>
         <button class="btn primary" data-act="stockMove">Record ${wrong.length === 1 ? 'it' : 'all ' + wrong.length} as moved to ${esc(place)}</button>` : ''}
       ${missing.length ? `<h3 class="stockh">✗ Not found (${missing.length})</h3><ul class="stocklist">${missing.map(a => row(a)).join('')}</ul><p class="muted small">Tap an item to move it, mark it lost, or add a note.</p>` : ''}
@@ -1894,6 +1904,55 @@
     f.elements.name.focus();
   }
 
+  // ---------- projects (made on the PC): tick steps, add steps and spending; they go back with the next Send ----------
+  const pgbp = (p) => '£' + ((p || 0) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const projAll = async () => (await kvGet('projChanges').catch(() => null)) || [];
+  const projPending = async () => (await projAll()).filter(x => !x.exportedAt);
+  /** A project as the PC sent it, with this phone's changes on top. */
+  async function projNow(p) {
+    // only changes made since the PC wrote this file (older ones are in it already)
+    const since = (inv && inv.exportedAt) || '', ch = (await projAll()).filter(x => x.projectId === p.id && x.at > since);
+    const tasks = p.tasks.map(t => Object.assign({}, t));
+    for (const x of ch) if (x.kind === 'step' && !tasks.some(t => t.id === x.id)) tasks.push({ id: x.id, text: x.text, due: x.due || '', cost: 0, who: '', done: false, part: '', mine: true });
+    for (const x of ch) if (x.kind === 'tick') { const t = tasks.find(k => k.id === x.taskId); if (t) t.done = !!x.done; }
+    const extra = ch.filter(x => x.kind === 'spend');
+    // ticking a step with a cost counts it as spent, as on the PC (only for ticks not yet sent)
+    const tickSpend = ch.filter(x => x.kind === 'tick').reduce((a, x) => { const t = p.tasks.find(k => k.id === x.taskId); return a + (t && t.cost && t.done !== !!x.done ? (x.done ? t.cost : -t.cost) : 0); }, 0);
+    return { tasks, spent: p.spent + extra.reduce((a, x) => a + x.amount, 0) + tickSpend, extra };
+  }
+  function showProjects() {
+    const ps = ((inv && inv.projects) || []).slice().sort((a, b) => (a.status === 'Done') - (b.status === 'Done') || a.name.localeCompare(b.name));
+    sheet(`<h2>🚩 Projects</h2>${ps.length ? `<ul class="stocklist">${ps.map(p => `<li data-act="project" data-id="${p.id}">${esc(p.name)}<small>${esc([p.kind, p.status !== 'Active' ? p.status : '', `${p.tasks.filter(t => t.done).length} of ${p.tasks.length} steps`, p.budget ? `${pgbp(p.spent)} of ${pgbp(p.budget)}` : ''].filter(Boolean).join(' · '))}</small></li>`).join('')}</ul>` : '<p class="muted">No projects on the PC yet.</p>'}
+      <p class="muted small">Made on the PC (Home → Projects). Tick steps, and add steps and spending here; they go to the PC with your next Send.</p>
+      <button class="btn" data-act="closeSheet">Close</button>`);
+  }
+  async function showProject(id) {
+    const p = ((inv && inv.projects) || []).find(x => x.id === id); if (!p) return;
+    const n = await projNow(p), today = todayLocal();
+    const tasks = n.tasks.slice().sort((a, b) => (a.done - b.done) || (a.due || '9999').localeCompare(b.due || '9999'));
+    const done = tasks.filter(t => t.done).length;
+    sheet(`<h2>🚩 ${esc(p.name)}</h2>${p.aim ? `<p>${esc(p.aim)}</p>` : ''}
+      <p class="muted">${done} of ${tasks.length} steps done${p.budget ? ` · ${pgbp(n.spent)} of ${pgbp(p.budget)} spent · ${pgbp(p.budget - n.spent)} left` : n.spent ? ` · ${pgbp(n.spent)} spent` : ''}</p>
+      <h3>Steps</h3>${tasks.length ? `<ul class="stocklist">${tasks.map(t => `<li data-act="projTick" data-id="${p.id}" data-task="${t.id}" class="${t.done ? 'ticked' : ''}"><span class="box">${t.done ? '☑' : '☐'}</span> ${esc(t.text)}<small>${esc([t.part, t.due ? (t.due < today && !t.done ? 'Overdue: ' : 'By ') + ukDate(t.due) : '', t.cost ? 'about ' + pgbp(t.cost) : '', t.who, t.mine ? 'added on this phone' : ''].filter(Boolean).join(' · '))}</small></li>`).join('')}</ul>` : '<p class="muted">No steps yet.</p>'}
+      <form id="projStepForm" autocomplete="off"><label>Add a step<input name="text" maxlength="300" placeholder="e.g. Buy antifoul"></label><label>By (optional)<input name="due" type="date"></label><button class="btn" type="submit">Add the step</button></form>
+      <form id="projSpendForm" autocomplete="off"><h3>Spending</h3>${n.extra.length ? `<ul class="stocklist">${n.extra.map(x => `<li>${esc(x.text || 'Spending')}<small>${ukDate(x.date)} · ${pgbp(x.amount)} · ${x.exportedAt ? 'sent to the PC' : 'not sent yet'}</small></li>`).join('')}</ul>` : ''}
+        <label>What<input name="text" maxlength="200" placeholder="e.g. Sandpaper"></label><label>How much (£)<input name="amount" inputmode="decimal" placeholder="0.00"></label><label>Date<input name="date" type="date" value="${today}"></label><button class="btn" type="submit">Add spending</button></form>
+      ${p.outline && p.outline.includes('\n') ? `<h3>Mind map</h3><pre class="outline">${esc(p.outline)}</pre>` : ''}
+      ${(p.choices || []).length ? `<h3>Choices</h3><ul class="stocklist">${p.choices.map(c => `<li>${esc(c.q || 'A choice')}<small>${c.picked ? 'Chosen: ' + esc(c.picked) : c.options.map(o => `${esc(o.name)} ${o.score > 0 ? '+' : ''}${o.score}`).join(' · ')}</small></li>`).join('')}</ul>` : ''}
+      <button class="btn" data-act="projects">Back</button>`);
+    const addChange = async (x) => { const all = await projAll(); all.push(Object.assign({ id: uid(), projectId: p.id, at: new Date().toISOString(), exportedAt: null }, x)); await kvSet('projChanges', all); await renderList(); showProject(p.id); };
+    $('projStepForm').onsubmit = async (e) => { e.preventDefault(); const f = e.target, text = f.elements.text.value.trim(); if (!text) { f.elements.text.focus(); return; } await addChange({ kind: 'step', text: text.slice(0, 300), due: f.elements.due.value || '' }); toast('✓ Step added. Send to PC to add it there.'); };
+    $('projSpendForm').onsubmit = async (e) => { e.preventDefault(); const f = e.target, a = Math.round(parseFloat(String(f.elements.amount.value).replace(/[£,\s]/g, '')) * 100); if (!(a > 0)) { toast('Put in how much.'); f.elements.amount.focus(); return; } await addChange({ kind: 'spend', text: f.elements.text.value.trim().slice(0, 200), amount: a, date: f.elements.date.value || todayLocal() }); toast('✓ Added. Send to PC to add it there.'); };
+  }
+  async function projTick(id, taskId) {
+    const p = ((inv && inv.projects) || []).find(x => x.id === id); if (!p) return;
+    const n = await projNow(p), t = n.tasks.find(k => k.id === taskId); if (!t) return;
+    let all = await projAll();
+    all = all.filter(x => !(x.kind === 'tick' && x.taskId === taskId && !x.exportedAt)); // only the latest tick goes
+    all.push({ id: uid(), kind: 'tick', projectId: id, taskId, done: !t.done, at: new Date().toISOString(), exportedAt: null });
+    await kvSet('projChanges', all); await renderList(); showProject(id);
+  }
+
   // ---------- packing-list ticks go back to the PC ----------
   async function ticksAll() {
     const all = await tripTicks(), out = [];
@@ -1901,9 +1960,9 @@
     return out;
   }
   async function ticksPending() { const sent = (await kvGet('ticksSentAt')) || ''; return (await ticksAll()).filter(t => t.at > sent); }
-  function whatText(nItems, nChanges, nDocs, nSpends, nTicks, alwaysItems, nCalls = 0) {
+  function whatText(nItems, nChanges, nDocs, nSpends, nTicks, alwaysItems, nCalls = 0, nProj = 0) {
     const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-    return [(alwaysItems || nItems) && pl(nItems, 'item'), nChanges && pl(nChanges, 'change'), nDocs && pl(nDocs, 'document'), nSpends && pl(nSpends, 'receipt'), nCalls && pl(nCalls, 'call'), nTicks && pl(nTicks, 'packing tick')].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
+    return [(alwaysItems || nItems) && pl(nItems, 'item'), nChanges && pl(nChanges, 'change'), nDocs && pl(nDocs, 'document'), nSpends && pl(nSpends, 'receipt'), nCalls && pl(nCalls, 'call'), nTicks && pl(nTicks, 'packing tick'), nProj && pl(nProj, 'project update')].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
   }
 
   // ---------- spending receipts for Bills & budget ----------
@@ -2256,6 +2315,9 @@
       case 'placeShow': showPlace(a.dataset.place); break;
       case 'grabFilter': grabOnly = !grabOnly; renderInv(); break;
       case 'trips': showTrips(); break;
+      case 'projects': showProjects(); break;
+      case 'project': showProject(a.dataset.id); break;
+      case 'projTick': projTick(a.dataset.id, a.dataset.task); break;
       case 'docs': showDocs(''); break;
       case 'doc': showDoc(a.dataset.id); break;
       case 'invItemOpen': e.preventDefault(); showInvItem(a.dataset.id); break;
@@ -2301,13 +2363,15 @@
         const doneU = updates.filter(u => u.exportedAt);
         const doneS = (await spendsAll()).filter(x => x.exportedAt);
         const doneC = (await callsAll()).filter(x => x.exportedAt);
-        if (!done.length && !doneU.length && !doneS.length && !doneC.length) { toast('Nothing sent to remove'); break; }
-        const what = [done.length && `${done.length} sent item${done.length === 1 ? '' : 's'}`, doneU.length && `${doneU.length} sent change${doneU.length === 1 ? '' : 's'}`, doneS.length && `${doneS.length} sent receipt${doneS.length === 1 ? '' : 's'}`, doneC.length && `${doneC.length} sent call${doneC.length === 1 ? '' : 's'}`].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
+        const doneP = (await projAll()).filter(x => x.exportedAt);
+        if (!done.length && !doneU.length && !doneS.length && !doneC.length && !doneP.length) { toast('Nothing sent to remove'); break; }
+        const what = [done.length && `${done.length} sent item${done.length === 1 ? '' : 's'}`, doneU.length && `${doneU.length} sent change${doneU.length === 1 ? '' : 's'}`, doneS.length && `${doneS.length} sent receipt${doneS.length === 1 ? '' : 's'}`, doneC.length && `${doneC.length} sent call${doneC.length === 1 ? '' : 's'}`, doneP.length && `${doneP.length} sent project update${doneP.length === 1 ? '' : 's'}`].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
         if (confirm(`Remove ${what} from this device? Only do this once they're safely imported on your PC.`)) {
           for (const it of done) await delItem(it.id);
           if (doneU.length) await kvSet('updates', updates.filter(u => !u.exportedAt));
           if (doneS.length) await kvSet('spends', (await spendsAll()).filter(x => !x.exportedAt));
           if (doneC.length) await kvSet('calls', (await callsAll()).filter(x => !x.exportedAt));
+          if (doneP.length) await kvSet('projChanges', (await projAll()).filter(x => !x.exportedAt));
           toast('Removed'); renderList();
         }
         break;

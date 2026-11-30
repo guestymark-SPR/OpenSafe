@@ -83,7 +83,18 @@ function buildView(store, { includeVault = false, makeThumb, makePhoto = null, d
   const contacts = (store.data.contacts || []).map(c => ({ name: c.name, phone: c.phone, phone2: c.phone2, email: c.email, website: c.website, address: c.address, myRef: c.myRef, hours: c.hours, person: c.person }));
   let cases = [];
   try { cases = store.libraryCases().filter(c => !c.vault || includeVault).map(c => c.name); } catch (_) { cases = []; }
-  const out = { exportedAt: new Date().toISOString(), count: items.length, items, trips, coming, budgetCats, contacts, cases };
+  // projects: their steps to tick, money and map (as a list); ticks, new steps and spending come back with the next Send
+  let projects = [];
+  try {
+    const P = require('./plan'), today = new Date().toISOString().slice(0, 10);
+    projects = (store.data.projects || []).map(p => {
+      const st = P.planStats(p.plan, today), bank = -store.projectTransactions(p.id).reduce((a, t) => a + t.amount, 0);
+      return { id: p.id, name: p.name, kind: p.kind, aim: p.aim, status: p.status, budget: st.budget, spent: st.spent + bank, estimate: st.estimate,
+        outline: P.outline(p.plan), tasks: p.plan.tasks.map(t => ({ id: t.id, text: t.text, due: t.due, cost: t.cost, who: t.who, done: t.done, part: t.node ? ((p.plan.map.nodes.find(n => n.id === t.node) || {}).text || '') : '' })),
+        choices: p.plan.choices.map(c => ({ q: c.q, picked: (c.options.find(o => o.id === c.picked) || {}).name || '', options: c.options.map(o => ({ name: o.name, score: P.optionScore(o) })) })) };
+    });
+  } catch (_) { projects = []; }
+  const out = { exportedAt: new Date().toISOString(), count: items.length, items, trips, coming, budgetCats, contacts, cases, projects };
   if (makePhoto) { out.bigPhotos = true; out.photosLeftOut = photosLeftOut; }
   if (docs && docs.length) out.docs = docs.map(d => Object.assign({}, d, { assetIds: (d.assetIds || []).filter(id => ids.has(id)) }));
   return out;

@@ -103,7 +103,7 @@ test('Contacts: saved, found in paperwork, used by the letter writer, sent to th
   const e = s.data.library.find(x => x.phoneId === calls[0].id);
   assert.deepStrictEqual([e.docType, e.title, e.caseName, e.actBy, e.call.direction, e.call.minutes, e.source], ['Phone call', 'Call from Child Maintenance Service', 'CMS recalc', '2026-04-16', 'in', 12, 'phone']);
   assert.strictEqual(s.importPhoneCalls(calls).skipped, 1);
-  assert.throws(() => s.importCapture({ format: 'opensafe-export', version: 8, items: [] }), /newer version/);
+  assert.throws(() => s.importCapture({ format: 'opensafe-export', version: 9, items: [] }), /newer version/);
   assert.doesNotThrow(() => s.importCapture({ format: 'opensafe-export', version: 7, items: [] }));
   s.deleteContact(c.id);
   assert.strictEqual(s.contactsView().contacts.length, 0);

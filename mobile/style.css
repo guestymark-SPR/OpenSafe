@@ -153,3 +153,6 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--accent2);border-
 #docForm label{display:block;margin-bottom:8px}
 label.btn{display:flex;align-items:center;justify-content:center;cursor:pointer}
 .readpages{margin:10px 0}.readpages img{display:block;width:100%;height:auto;margin:0 0 10px;border:1px solid var(--line);border-radius:6px;background:#fff}
+pre.outline{white-space:pre-wrap;font:inherit;background:var(--line);padding:8px 10px;border-radius:8px;margin:4px 0 12px}
+#projStepForm,#projSpendForm{margin:8px 0 12px}
+.mtn4{margin-top:-4px}.mtn6{margin-top:-6px}.prewrap{white-space:pre-wrap}.grabwarn{background:#fde8e6;color:var(--danger)}.putbtn{flex-direction:column;gap:2px;width:100%}.putsub{display:block;font-weight:400;font-size:13px}.fullsearch{width:100%;margin:4px 0 8px}

@@ -60,5 +60,59 @@
         }
       ]
     }
-  }
+  },
+  "shortcuts": [
+    {
+      "name": "Scan a label",
+      "short_name": "Scan label",
+      "description": "Scan an item's OpenSafe label",
+      "url": "./#do=scanItem",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Scan a letter",
+      "short_name": "Scan letter",
+      "description": "Scan a document page by page",
+      "url": "./#do=docScan",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Spending receipt",
+      "short_name": "Receipt",
+      "description": "Photograph a receipt for Bills & budget",
+      "url": "./#do=spend",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Log a call",
+      "short_name": "Log a call",
+      "description": "Who you spoke to, their reference and what they promised",
+      "url": "./#do=callNew",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
 }
