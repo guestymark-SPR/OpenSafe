@@ -338,3 +338,10 @@ blockquote.pre{white-space:pre-wrap}
 .awpay small{font-weight:400;font-size:10px;color:var(--muted)}
 .awpay.good{background:var(--good-bg);color:var(--good)}.awpay.warn{background:var(--warn-bg);color:var(--warn)}.awpay.bad{background:var(--bad-bg);color:var(--bad)}
 .awacts{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:auto}
+/* 2.53 Inbox */
+.inboxlist{display:flex;flex-direction:column;gap:10px}
+.inboxcard{display:flex;flex-direction:column;gap:6px}
+.ibhead{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.ibhead a{color:inherit;text-decoration:none}.ibhead a:hover b{text-decoration:underline}
+.ibsum,.ibdo,.ibdl{margin:0}.ibdl .ic{width:14px;height:14px;vertical-align:-2px}
+.ibacts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}

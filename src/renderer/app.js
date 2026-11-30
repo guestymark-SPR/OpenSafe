@@ -96,7 +96,7 @@
     document.body.classList.toggle('anim', m === 'on' || (m === 'system' && !reduce));
   }
   // ---------- pick up where you left off: the page, and each list's sort and filters (saved on this PC) ----------
-  const RESUMABLE = ['dashboard', 'reminders', 'projects', 'items', 'item', 'docs', 'cases', 'files', 'places', 'trips', 'budget', 'policies', 'reports', 'phone', 'data', 'help', 'settings'];
+  const RESUMABLE = ['dashboard', 'reminders', 'projects', 'inbox', 'items', 'item', 'docs', 'cases', 'files', 'places', 'trips', 'budget', 'policies', 'reports', 'phone', 'data', 'help', 'settings'];
   function resumePage() {
     const p = lsGet('lastPage', null);
     if (p && p.f && typeof p.f === 'object') state.f = Object.assign({}, state.f, p.f);
@@ -1334,6 +1334,32 @@
     letterForm(d, null);
     toast('The draft is in the letter. Check every fact and fill in anything in [square brackets] before sending.', 7000);
   });
+  // ---------- the Inbox: new letters, with what the secretary made of each, dealt with one click at a time ----------
+  const inboxList = () => libEntries('document').filter(e => e.inbox === 'new').sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  const inboxCount = () => ((state.snap && state.snap.data && state.snap.data.library) || []).filter(e => e.inbox === 'new').length;
+  keep.onInboxStatus((st) => { state.inboxNow = st; if (state.view === 'inbox') { const el = $('#inboxNow'); if (el) { el.innerHTML = inboxNowHtml(); el.style.display = st ? '' : 'none'; } } });
+  const inboxNowHtml = () => state.inboxNow ? `${icon('users')} The secretary is reading <b>${esc(state.inboxNow.title)}</b>${state.inboxNow.left > 1 ? ` (${state.inboxNow.left - 1} more after it)` : ''}…` : '';
+  function viewInbox() {
+    const list = inboxList(), ai = (state.snap.data.settings.ai || {}).on;
+    const ACT = { nothing: 'Nothing to do', reply: 'Reply', 'send something': 'Send something', pay: 'Pay', 'phone them': 'Phone them', 'go to an appointment': 'Go to an appointment', 'keep for records': 'Keep for your records' };
+    const card = (e) => { const p = e.prep || {}, kp = (e.points || []).filter(x => !x.hidden).slice(0, 4);
+      return `<div class="card inboxcard"><div class="ibhead"><div style="min-width:0"><a href="#" data-action="libOpen" data-lib="${esc(e.id)}"><b>${esc(e.title)}</b></a><div class="meta">${esc([e.from, ukDate(onDate(e)), e.ref ? 'Ref ' + e.ref : '', e.caseName].filter(Boolean).join(' · '))}</div></div>
+          ${p.action ? `<span class="pill ${p.action === 'nothing' || p.action === 'keep for records' ? '' : 'warn'}">${esc(ACT[p.action] || p.action)}</span>` : ''}</div>
+        ${p.summary ? `<p class="ibsum">${esc(p.summary)}</p>${p.whatToDo ? `<p class="ibdo"><b>What to do:</b> ${esc(p.whatToDo)}</p>` : ''}
+          ${p.deadline ? `<p class="ibdl">${icon('calendar')} <b>By ${ukDate(p.deadline)}</b>${p.deadlineWords ? ` <span class="meta">"${esc(p.deadlineWords)}"</span>` : ''}</p>` : ''}`
+          : p.error ? `<p class="meta">The secretary couldn't read it: ${esc(p.error)} <a href="#" data-action="ibReread" data-id="${esc(e.id)}">Try again</a></p>`
+          : kp.length ? `<ul class="kpts">${kp.map(x => `<li class="kp-${x.kind}"><b>${esc(x.label)}${x.date ? ' ' + ukDate(x.date) : ''}:</b> ${esc(x.text.length > 200 ? x.text.slice(0, 200) + '…' : x.text)}</li>`).join('')}</ul>` : `<p class="meta">${!e.hasText ? 'OpenSafe is still reading its words.' : ai ? 'Waiting for the secretary to read it.' : 'Set up the secretary (Settings) to get a summary of each letter here.'}</p>`}
+        <div class="ibacts"><button class="btn small primary" data-action="ibDone" data-id="${esc(e.id)}">${icon('check')}Done</button>
+          ${p.deadline && e.actBy !== p.deadline ? `<button class="btn small" data-action="ibRemind" data-id="${esc(e.id)}" data-d="${esc(p.deadline)}">${icon('bell')}Remind me by ${ukDate(p.deadline)}</button>` : e.actBy ? `<span class="pill">${icon('bell')}Reminder ${ukDate(e.actBy)}</span>` : ''}
+          ${p.caseName && !e.caseName ? `<button class="btn small" data-action="ibCase" data-id="${esc(e.id)}" data-case="${esc(p.caseName)}">${icon('folder')}Put in ${esc(p.caseName)}</button>` : ''}
+          ${p.draft ? `<button class="btn small" data-action="ibDraft" data-id="${esc(e.id)}">${icon('edit')}Use the draft reply</button>` : !e.sent ? `<button class="btn small ghost" data-action="ibReply" data-id="${esc(e.id)}">Write a reply…</button>` : ''}
+          <button class="btn small ghost" data-action="libOpen" data-lib="${esc(e.id)}">Open</button>${p.summary ? `<button class="btn small ghost" data-action="ibReread" data-id="${esc(e.id)}" title="Read it again">↻</button>` : ''}</div></div>`; };
+    return `<div class="head"><h1>Inbox</h1><span class="sub">${list.length ? `${list.length} letter${list.length === 1 ? '' : 's'} to deal with` : 'Nothing waiting'}</span><span class="spacer"></span>
+        ${list.length > 1 ? `<button class="btn" data-action="ibAllDone">${icon('check')}Mark all done</button>` : ''}<button class="btn primary" data-action="libAdd" data-kind="document">${icon('plus')}Add a letter…</button></div>
+      <p class="muted" style="margin-top:0">New letters from other people land here (scanned, added, from the watched folder or your phone). ${ai ? 'The secretary on your PC reads each one in the background and says what it is, what to do and by when, which case it belongs to, and drafts a reply when one is needed. Check what it says against the letter.' : 'Set up the secretary in Settings and it will read each one for you in the background.'} <b>Done</b> takes it out of the Inbox (it stays in Documents).</p>
+      <div class="note" id="inboxNow" ${state.inboxNow ? '' : 'style="display:none"'}>${inboxNowHtml()}</div>
+      ${list.length ? `<div class="inboxlist">${list.map(card).join('')}</div>` : `<div class="card empty">${icon('check')} Your Inbox is empty.</div>`}`;
+  }
   /** Key points read from a letter you received, with the sentence each came from. */
   function keyPointsHtml(e) {
     const pts = e.points || []; if (!pts.length) return '';
@@ -3285,6 +3311,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.53.0', 'Inbox, with the secretary reading in the background', ['<b>Paperwork → Inbox</b>: new letters from other people land here (added, scanned, from the watched folder or your phone).', 'If the secretary is set up, it reads each one in the background, one at a time, and says what it is, what to do and by when (with the letter\'s own words), which case it belongs to, and drafts a reply when one is needed. It waits while you\'re using the secretary yourself.', 'One click each: <b>Done</b>, <b>Remind me by…</b>, <b>Put in the case</b>, <b>Use the draft reply</b>. Without the secretary, the key points show instead.']],
     ['2.52.0', 'Benefits & pensions', ['<b>Money → Benefits &amp; pensions</b>: each benefit, pension or compensation award with its amount, how often it\'s paid, its parts (e.g. PIP daily living and mobility), the award period, review date, reference and case.', 'Every payment is checked against your bank statements: ✓ arrived, ≠ a different amount, ✗ not found. You\'re reminded before a review (60 days) or the end of an award (90 days), and when a payment doesn\'t arrive.', 'Income in Bills &amp; income that looks like a benefit or pension is suggested, so one click starts tracking it. An award is kept in Bills &amp; income for you, so Today and the forecast count it once.']],
     ['2.51.0', 'Statements out, statements in', ['<b>Income and expenditure statement</b> (Money → More): your monthly income and spending averaged over 3, 6 or 12 whole months, grouped like such statements usually are, with your regular bills, debts and a line to sign, as a PDF, and a copy in Documents (in a case) if you want. For CMS, benefits, a debt adviser or a landlord.', '<b>Export</b> the Transactions list as it\'s filtered, to Excel or CSV (Transactions → More).', '<b>Search everything</b> finds payments too, by name, category, account or amount (type 45.99).', 'Bank statements saved into your <b>watched folder</b> are recognised, kept in Documents, and offered on Money → Today to import.', '<b>Ask the secretary about my spending</b> now reads the payments your question is about, with the totals worked out for it, so it can answer "how much did I spend at Tesco in October?"']],
     ['2.50.0', 'Fix transactions, tidy names, statement reminders, and Money on your phone', ['<b>Change a transaction</b>: click its description in Transactions to fix the date, amount, description or note, ignore a balance that was read wrongly, or delete it (Ctrl+Z undoes it).', 'When you import, dates that don\'t fit the rest of the statement (years away, or in the future) are listed with a <b>Fix</b> button.', '<b>Tidy names</b>: bills and income named like "Bank credit JS••••3744A DWP PIP ••••1356" become "DWP PIP"; Bills &amp; income offers to tidy ones you\'ve already added.', '<b>Import a statement</b> reminders, once an account\'s latest statement is a month old (switch it off per account in Budget settings).', 'OpenSafe Capture shows <b>Money</b> on Home: safe to spend a day, bills due in the next two weeks, spending against your limits and tips, from your latest inventory file.']],
@@ -3693,6 +3720,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     items: ['Items', 'Everything you own that\'s worth recording. Add photos, receipts, serial numbers and where it is. Tick several to change or move them together; drag one onto a place to move it.'],
     item: ['An item', 'Everything about one thing you own: details, photos, documents and its service log. The value history shows how its value has changed.'],
     docs: ['Documents', 'Letters and paperwork: drag files in, or add a whole folder. OpenSafe reads the words in them so you can search, and you can group them into cases, reply to letters and set deadlines.'],
+    inbox: ['Inbox', 'New letters from other people wait here until you\'ve dealt with them: scanned, added, from your watched folder or your phone. If the secretary is set up, it reads each one in the background and says what it is, what to do and by when, which case it belongs to, and drafts a reply when one is needed. Done takes a letter out of the Inbox; it stays in Documents.'],
     cases: ['Cases', 'Each case gathers the letters, phone calls and files about one matter (a complaint, a claim, a dispute) so you can see it in order. New case starts one, even before any letters arrive. Open a case for its summary, chronology, plan, bundle PDF, and Secretary → Ask about this case.'],
     files: ['Data', 'Any other files you want to keep safely: spreadsheets, emails, photos, downloads. Organise them into folders. Drag the arrow on a row to copy a file back out.'],
     places: ['Places', 'Your things by where they are, like folders in Outlook: the list on the left opens and closes (click the arrow), and clicking a place shows the places inside it as folders, then the items kept right there. Drag items onto a place to move them. New place adds a room, cupboard, shelf or box inside the one you\'re in.'],
@@ -3837,7 +3865,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   const HUBS = [
     { id: 'home', label: 'Home', icon: 'home', c: 1, pages: [['dashboard', 'Overview', 'home', 1], ['reminders', 'Reminders', 'bell', 7], ['projects', 'Projects', 'flag', 4]] },
     { id: 'things', label: 'Things', icon: 'box', c: 2, pages: [['places', 'Places', 'pin', 6], ['items', 'All items', 'box', 2], ['trips', 'Packing lists', 'bag', 4]] },
-    { id: 'paperwork', label: 'Paperwork', icon: 'letter', c: 5, pages: [['folders', 'Folders', 'folder', 5], ['docs', 'Documents', 'letter', 7], ['cases', 'Cases', 'clipboard', 3], ['files', 'Data', 'sheet', 8], ['contacts', 'Contacts', 'users', 4], ['policies', 'Insurance', 'shield', 1], ['vault', 'Vault', 'lock', 5]] },
+    { id: 'paperwork', label: 'Paperwork', icon: 'letter', c: 5, pages: [['inbox', 'Inbox', 'mail', 3], ['folders', 'Folders', 'folder', 5], ['docs', 'Documents', 'letter', 7], ['cases', 'Cases', 'clipboard', 3], ['files', 'Data', 'sheet', 8], ['contacts', 'Contacts', 'users', 4], ['policies', 'Insurance', 'shield', 1], ['vault', 'Vault', 'lock', 5]] },
     { id: 'money', label: 'Money', icon: 'pound', c: 3, pages: [['budget:today', 'Today', 'home', 1], ['budget:tx', 'Transactions', 'sheet', 3], ['budget:regular', 'Bills & income', 'calendar', 2], ['budget:awards', 'Benefits & pensions', 'shield', 4], ['budget:budgets', 'Budgets & goals', 'check', 5], ['budget:save', 'Save more', 'pound', 6], ['budget:reports', 'Reports', 'chart', 7]] },
     { id: 'tools', label: 'Tools', icon: 'printer', c: 8, pages: [['reports', 'Reports & printing', 'printer', 8], ['phone', 'Phone app', 'phone', 2], ['data', 'Import & backup', 'database', 6], ['help', 'Help & what\'s new', 'help', 3]] }
   ];
@@ -3927,7 +3955,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (pages.length < 2) return;
     const rem = state.snap.reminders.filter(r => r.daysLeft <= 7).length;
     const div = document.createElement('div'); div.className = 'subnav'; div.setAttribute('role', 'group'); div.setAttribute('aria-label', hub.label + ' pages');
-    div.innerHTML = pages.map(([p, l, ic]) => `<button type="button" class="subbtn${p === cur ? ' on' : ''}" ${p === cur ? 'aria-current="page"' : ''} ${p.startsWith('budget:') ? `data-action="bTab" data-t="${p.slice(7)}"` : `data-nav="${p}"`}>${icon(ic)}<span>${esc(l)}</span>${p === 'reminders' && rem ? `<b class="badge">${rem}</b>` : ''}</button>`).join('');
+    div.innerHTML = pages.map(([p, l, ic]) => `<button type="button" class="subbtn${p === cur ? ' on' : ''}" ${p === cur ? 'aria-current="page"' : ''} ${p.startsWith('budget:') ? `data-action="bTab" data-t="${p.slice(7)}"` : `data-nav="${p}"`}>${icon(ic)}<span>${esc(l)}</span>${p === 'reminders' && rem ? `<b class="badge">${rem}</b>` : ''}${p === 'inbox' && inboxCount() ? `<b class="badge">${inboxCount()}</b>` : ''}</button>`).join('');
     btn.after(div);
   }
 
@@ -3949,7 +3977,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const pageKey = [state.view, state.itemId, state.libId, state.view === 'budget' ? state.btab : '', state.view === 'item' ? state.tab : ''].join('|');
     if (pageKey !== state.lastPageKey) { state.lastPageKey = pageKey; v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
     else v.classList.remove('enter');
-    const views = { projects: viewProjects, project: viewProject, dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, folders: viewFolders, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, cases: viewCases, budget: viewBudget, contacts: viewContacts };
+    const views = { inbox: viewInbox, projects: viewProjects, project: viewProject, dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, folders: viewFolders, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, cases: viewCases, budget: viewBudget, contacts: viewContacts };
     v.innerHTML = (hub ? hubBar(hub, cur) : '') + (views[state.view] || viewDashboard)();
     const h1 = $('.head h1', v);
     if (h1 && PAGE_HELP[state.view]) h1.insertAdjacentHTML('beforeend', `<button type="button" class="helpq" data-action="pageHelp" title="What's this page for?" aria-label="What's this page for?">?</button>`);
@@ -4025,6 +4053,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (fc && fc.short) need.push(['bad', 'alert', `You may run short on ${ukDate(fc.short)}`, 'data-action="bTab" data-t="calendar"']);
     for (const l of ((bc.alerts || {}).limits || []).filter(x => x.over)) need.push(['warn', 'pound', `Over the limit: ${esc(l.name)} (${gbp(l.spent)} of ${gbp(l.limit)})`, 'data-action="bTab" data-t="overview"']);
     if (m && m.uncategorised) need.push(['warn', 'tag', `${m.uncategorised} payment${m.uncategorised === 1 ? '' : 's'} this month with no category`, 'data-action="bTab" data-t="tx"']);
+    if (inboxCount()) need.push(['acc', 'mail', `${inboxCount()} letter${inboxCount() === 1 ? '' : 's'} in your Inbox`, 'data-nav="inbox"']);
     if ((bc.found || []).length) need.push(['acc', 'calendar', `${bc.found.length} regular payment${bc.found.length === 1 ? '' : 's'} found in your statements`, 'data-action="bTab" data-t="regular"']);
     { // letters where OpenSafe read a reply-by date or a case, waiting for you to check
       const sl = (d.library || []).filter(e => e.suggest && (e.suggest.actBy || e.suggest.caseName || e.suggest.expires || e.suggest.assetId)).sort((x, y) => (x.suggest.actBy || '9').localeCompare(y.suggest.actBy || '9'));
@@ -5577,6 +5606,13 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'awDelete': if (confirm('Delete this award? (Its payments stay in Transactions.)')) { closeModal(); await run(() => keep.awardDelete(act.dataset.id), 'Award deleted'); await refresh(); } break;
         case 'awFromRegular': { const r = bdata().regular.find(x => x.id === act.dataset.id); if (r) awardForm(null, { name: r.name, amount: r.amount, every: ['week', '2weeks', '4weeks', 'month', 'quarter', 'year'].includes(r.every) ? r.every : 'month', match: r.match, firstPay: r.next, regularId: r.id, payer: /dwp|pip|universal credit|esa|carer/i.test(r.name) ? 'DWP' : /veterans|afcs|gip|afps|spva/i.test(r.name) ? 'Veterans UK' : '', type: /pension|afps|edp/i.test(r.name) ? 'Pension' : /afcs|gip/i.test(r.name) ? 'Compensation' : 'Benefit' }); break; }
         case 'awTx': e.preventDefault(); state.bq = act.dataset.q; state.bAll = true; state.bchip = ''; state.bc = ''; state.bacct = ''; openPage('budget:tx'); break;
+        case 'ibDone': await run(() => keep.inboxDone([act.dataset.id]), '✓ Done: it stays in Documents'); await refresh(); break;
+        case 'ibAllDone': if (confirm(`Mark all ${inboxList().length} letters done? They stay in Documents.`)) { await run(() => keep.inboxDone(inboxList().map(x => x.id)), '✓ Inbox cleared'); await refresh(); } break;
+        case 'ibRemind': await run(() => keep.libSave({ id: act.dataset.id, actBy: act.dataset.d }), '✓ Reminder set'); await refresh(); break;
+        case 'ibCase': await run(() => keep.libSave({ id: act.dataset.id, caseName: act.dataset.case }), `✓ Put in ${act.dataset.case}`); await refresh(); break;
+        case 'ibReread': e.preventDefault(); await run(() => keep.inboxReread(act.dataset.id), 'The secretary will read it again'); await refresh(); break;
+        case 'ibReply': { const d = await run(() => keep.letterDraft(act.dataset.id)); if (d) letterForm(d, null); break; }
+        case 'ibDraft': { const en = libEntry(act.dataset.id); if (!en || !en.prep || !en.prep.draft) break; const d = await run(() => keep.letterDraft(en.id)); if (!d) break; d.letter.body = String(en.prep.draft).replace(/^\s*dear [^\n]*\n+/i, '').replace(/\n+\s*yours (sincerely|faithfully)[\s\S]*$/i, '').trim(); letterForm(d, null); toast('The draft is in the letter. Check every fact and fill in anything in [square brackets] before sending.', 7000); break; }
         case 'bChip': state.bchip = act.dataset.v || ''; if (state.bchip === 'none') state.bc = ''; state.bPick = new Set(); openPage('budget:tx'); break;
         case 'bLimitsFromUsual': { const H = bCalc().habits, u = Object.fromEntries(((H && H.categories) || []).map(r => [r.id, r.usual])); const cats = bdata().categories.map(c => Object.assign({}, c, c.kind === 'spend' && !c.limit && (u[c.id] || 0) >= 2000 ? { limit: Math.ceil(u[c.id] / 500) * 500 } : {})); await run(() => keep.budgetCategories(cats), '✓ Limits set: change any of them here'); await refresh(); break; }
         case 'bTipHide': await run(() => keep.budgetTipHide(act.dataset.key), 'Hidden for three months'); await refresh(); break;

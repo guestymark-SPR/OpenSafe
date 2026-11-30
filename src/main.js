@@ -565,7 +565,7 @@ const libNote = (e) => { libChanged(); return e; };
 async function libPdfPreview(buffer) {
   try { const r = await doctext.pdfFirstPage(buffer, 1000); return 'data:image/png;base64,' + r.png.toString('base64'); } catch (_) { return null; }
 }
-function libChanged() { if (win && !win.isDestroyed()) win.webContents.send('lib:changed'); }
+function libChanged() { if (win && !win.isDestroyed()) win.webContents.send('lib:changed'); if (libChanged.after) libChanged.after(); } // after: the Inbox looks for new letters to read
 
 // Read the text inside new files, one at a time in the background, so they can be searched.
 let libReading = false;
@@ -1025,6 +1025,55 @@ function registerIpc() {
     for (const e of byDate) { const t = letterText(e); if (!t.trim()) continue; const share = Math.max(1500, Math.min(8000, budget)); if (budget < 1500) break; n++; papers.push(ai.paper(n, e, t, share)); used.push({ n, id: e.id, title: e.title, from: e.from || '', date: e.docDate || e.textDate || '' }); budget -= Math.min(share, t.length); }
     return { timeline, papers: papers.join('\n'), used, list };
   }
+  // ---------- the Inbox: the secretary reads new letters in the background, one at a time ----------
+  const PREP_V = 1;
+  let inboxBusy = false, inboxTimer = null, inboxNow = null;
+  const inboxSoon = (ms = 20000) => { clearTimeout(inboxTimer); inboxTimer = setTimeout(() => inboxTick().catch(() => {}), ms); };
+  async function inboxTick() {
+    if (inboxBusy || !store || store.isLocked()) return;
+    const st = aiSettings(); if (!st.on) return;
+    if (aiJobs.size || [...secWins.values()].some(j => !j.done)) { inboxSoon(60000); return; } // you're using the secretary: wait
+    const s0 = await ai.status(); if (!s0.running || !s0.models.some(m => m.name === st.model || m.name === st.model + ':latest')) return;
+    inboxBusy = true;
+    try {
+      for (let n = 0; n < 10; n++) {
+        const yesterday = new Date(Date.now() - 864e5).toISOString();
+        const e = store.inboxList().find(x => (!x.prep || (x.prep.v || 0) < PREP_V || (x.prep.error && x.prep.at < yesterday)) && letterText(x).trim().length > 40);
+        if (!e) break;
+        inboxNow = { id: e.id, title: e.title, left: store.inboxList().filter(x => !x.prep).length };
+        notifyInbox();
+        const prep = await inboxRead(e).catch(err => ({ error: friendly(err).message }));
+        store.setPrep(e.id, Object.assign({ v: PREP_V, model: st.model }, prep));
+        libChanged();
+      }
+    } finally { inboxBusy = false; inboxNow = null; notifyInbox(); }
+  }
+  const notifyInbox = () => { if (win && !win.isDestroyed()) win.webContents.send('inbox:status', inboxNow); };
+  async function inboxRead(e) {
+    const st = aiSettings(), me = (store.data.settings.letterFrom || {}).name; ai.setName(me);
+    const text = letterText(e), cases = store.libraryCases().map(c => c.name);
+    const raw = await ai.chat({ model: st.model, messages: ai.inboxPrompt(e, text, cases), format: 'json' });
+    let j; try { j = JSON.parse(raw); } catch (_) { throw new Error('The secretary\'s answer couldn\'t be read.'); }
+    const str = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+    const ACTIONS = ['nothing', 'reply', 'send something', 'pay', 'phone them', 'go to an appointment', 'keep for records'];
+    const base = e.docDate || e.textDate || e.createdAt.slice(0, 10);
+    let deadline = /^\d{4}-\d{2}-\d{2}$/.test(String(j.deadline || '')) && !isNaN(Date.parse(j.deadline)) ? j.deadline : '';
+    if (deadline && (deadline < budgetCalc.addDays(base, -1) || deadline > budgetCalc.addDays(base, 730))) deadline = ''; // not a believable date for this letter
+    const caseName = cases.find(c => c.toLowerCase() === str(j.caseName, 120).toLowerCase()) || '';
+    const prep = { summary: str(j.summary, 900), action: ACTIONS.includes(str(j.action, 40).toLowerCase()) ? str(j.action, 40).toLowerCase() : '', whatToDo: str(j.whatToDo, 300), deadline, deadlineWords: deadline ? str(j.deadlineWords, 300) : '', caseName, needsReply: j.needsReply === true || String(j.needsReply).toLowerCase() === 'true' };
+    if (!prep.summary) throw new Error('The secretary didn\'t say what the letter is.');
+    if (prep.needsReply) {
+      let history = ''; const c = e.caseName || caseName; if (c) { try { history = caseMaterial(c).timeline; } catch (_) {} }
+      try { prep.draft = (await ai.chat({ model: st.model, messages: ai.replyPrompt(e, text, 'Reply to this letter, dealing with what it asks', '', history) })).slice(0, 12000); } catch (_) { /* the summary is still useful */ }
+    }
+    return prep;
+  }
+  h('inbox:status', () => inboxNow);
+  h('inbox:done', (ids) => { const n = store.inboxDone((Array.isArray(ids) ? ids : []).map(String)); libChanged(); return n; });
+  h('inbox:reread', (id) => { store.setPrep(String(id), null); libChanged(); inboxSoon(500); return true; });
+  h('inbox:run', () => { inboxSoon(200); return true; });
+  setTimeout(() => inboxSoon(1000), 30000); setInterval(() => inboxSoon(1000), 10 * 60000);
+  libChanged.after = () => { if (!inboxBusy) inboxSoon(20000); };
   /** The payments a money question is about (by payee, category, or a month named in it), with totals worked out here. */
   function paymentsFor(q) {
     const B = budgetCalc, b = store.budget(), cat = Object.fromEntries(b.categories.map(c => [c.id, c.name]));

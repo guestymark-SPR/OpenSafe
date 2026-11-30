@@ -47,11 +47,12 @@ async function pull(model, onProgress, signal) {
   return true;
 }
 /** Ask the model. onToken(text) for each piece as it's written. Returns the whole answer. */
-async function chat({ model, messages, onToken, signal }) {
+async function chat({ model, messages, onToken, signal, format }) {
   if (isCloud(model)) throw new Error('Cloud models are not used: OpenSafe only uses a model on this PC.');
   const m = info(model);
   const body = { model, messages, stream: true, options: { num_ctx: m.ctx, temperature: 0.2 } };
   if (m.noThink) body.think = false;
+  if (format) body.format = format; // 'json': Ollama keeps the answer to valid JSON
   let res;
   try { res = await fetch(BASE + '/api/chat', { method: 'POST', body: JSON.stringify(body), signal }); } catch (e) {
     if (e.name === 'AbortError') throw e;
@@ -137,4 +138,9 @@ Rules:
 - You are not a financial adviser. For free, impartial money guidance, mention MoneyHelper (backed by the government); for debt worries, Citizens Advice or StepChange.` },
     { role: 'user', content: `Today is ${today()}.\n\n${cut(summary, 9000)}${payments ? `\n\nPayments that match the question (from the statements; the totals were worked out by OpenSafe, so use them rather than adding up yourself):\n${cut(payments, 9000)}` : ''}\n\n${question ? `Question: ${question}\n\nAnswer it from the figures and payments above, quoting dates and amounts. If they don't answer it, say so. Then add up to two ideas for saving, if they fit.` : `Give ${WHO}:\n1. Three to five ideas for saving more, biggest saving first, each with the sum a year and how it was worked out.\n2. One habit that's already going well, if the figures show one.\n3. A realistic amount to move to savings each month, from what's left over, and when (for example on payday).`}` }];
 }
-module.exports = { moneyPrompt, planPrompt, PLAN_KINDS: Object.keys(PLAN_ASK), setName, BASE, MODELS, isCloud, status, pull, chat, explainPrompt, replyPrompt, casePrompt, askPrompt, cut, paper };
+/** The Inbox: what a new letter is, what it wants, by when, which case, and whether it needs a reply. Answered as JSON. */
+function inboxPrompt(e, text, cases) {
+  return [{ role: 'system', content: rules() + `\n- Answer with JSON only, with exactly these keys: "summary" (2 or 3 plain sentences), "action" (one of: "nothing", "reply", "send something", "pay", "phone them", "go to an appointment", "keep for records"), "whatToDo" (one short sentence, or ""), "deadline" (the date to act by as YYYY-MM-DD, only if the letter gives one or a period from its date; otherwise ""), "deadlineWords" (the letter's exact words for that deadline, or ""), "caseName" (exactly one name from the list of cases if it clearly belongs to it, otherwise ""), "needsReply" (true or false).` },
+    { role: 'user', content: `Today is ${today()}.\n\nThe letter:\n${paper(1, e, text, 16000)}\n\n${WHO}'s cases: ${cases.length ? cases.map(c => `"${c}"`).join(', ') : '(none)'}\n\nRead the letter and fill in the JSON.` }];
+}
+module.exports = { inboxPrompt, moneyPrompt, planPrompt, PLAN_KINDS: Object.keys(PLAN_ASK), setName, BASE, MODELS, isCloud, status, pull, chat, explainPrompt, replyPrompt, casePrompt, askPrompt, cut, paper };

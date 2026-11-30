@@ -603,6 +603,10 @@ class Store {
       if (sg.caseName && existing.suggest.caseWhy) sg.caseWhy = String(existing.suggest.caseWhy).slice(0, 200);
       if (Object.keys(sg).length) e.suggest = sg;
     }
+    // the Inbox: new letters from someone else wait there until you've dealt with them; prep is what the secretary made of it
+    if (existing) { if (existing.inbox) e.inbox = existing.inbox; if (existing.prep && typeof existing.prep === 'object') e.prep = existing.prep; }
+    else if (e.kind === 'document' && !e.sent && !e.call && !e.statement && !e.reply && e.docType !== 'Bank statement' && !input.noInbox) e.inbox = 'new';
+    if (input.inbox === '' || e.sent || e.call) delete e.inbox;
     return e;
   }
   _libLists() { return { normal: this.data.library, vault: this.vault ? (this.vault.library = this.vault.library || []) : null }; }
@@ -2886,6 +2890,12 @@ class Store {
       .filter(x => x.s > 0).sort((x, y) => y.s - x.s).slice(0, 2).map(({ p }) => ({ id: p.id, title: p.name, text: this.planBrief({ project: p.id }).text.slice(0, 3000) }));
     return { items, projects };
   }
+  /** The Inbox: letters waiting to be dealt with, newest first. */
+  inboxList() { return this._allLibrary().filter(e => e.inbox === 'new').sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')); }
+  /** Done with it: out of the Inbox (it stays in Documents). */
+  inboxDone(ids) { let n = 0; for (const id of ids || []) { const f = this._allLibrary().find(e => e.id === id); if (f && f.inbox) { delete f.inbox; f.updatedAt = nowIso(); n++; } } if (n) this.save(); return n; }
+  /** What the secretary made of a letter (summary, action, deadline, case, draft), or its error. */
+  setPrep(id, prep) { const { e } = this._libFind(id); e.prep = prep ? Object.assign({ at: nowIso() }, prep) : undefined; if (!prep) delete e.prep; this.save(); return e; }
   /** Phone calls logged in OpenSafe Capture (export version 7): each becomes a Phone call document, in its case if one was chosen. */
   importPhoneCalls(list) {
     const res = { added: 0, skipped: 0, errors: [] };
