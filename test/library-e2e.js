@@ -104,7 +104,7 @@ app.on('browser-window-created', (_e, win) => {
       await js(`(b => { b.dataset.nav = 'files'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       R.dataHighlighted = await js(`document.querySelector('.hubtabs [data-nav=files]').classList.contains('on')`);
       pick = [path.join(SAMPLES, 'mail.eml'), path.join(SAMPLES, 'tenancy.docx'), path.join(SAMPLES, 'costs.xlsx'), exe];
-      await js(`document.querySelector('.head [data-action=libAdd]').click()`); await wait(1500);
+      await js(`document.querySelector('#view [data-action=libAdd][data-kind=data]').click()`); await wait(1500);
       R.dataToast = await js(`document.getElementById('toast').innerText`);
       R.readAll4 = await waitRead();
       await js(`(b => { b.dataset.nav = 'files'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(1000);

@@ -46,12 +46,14 @@ app.on('browser-window-created', (_e, win) => {
       R.h1 = await js(`document.querySelector('#view h1').innerText`);
       R.rail = await js(`[...document.querySelectorAll('.mrail .mbox, .mrail .mrh')].map(b => b.innerText.replace(/\\s+/g, ' ').trim())`);
       R.groups = await js(`[...document.querySelectorAll('#mailList .mgroup')].map(g => g.innerText)`);
+      R.seenData = await js(`window.keep.getData().then(d => d.data.library.map(e => e.title + ':' + e.seen))`);
+      R.unreadBefore = await js(`[...document.querySelectorAll('#mailList .mrow')].map(r => r.classList.contains('unread'))`);
       R.rows = await js(`[...document.querySelectorAll('#mailList .mrow')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())`);
       await shot('emails.png');
       // the CMS conversation
       await js(`[...document.querySelectorAll('#mailList .mrow')].find(r => /CMS/.test(r.innerText)).click()`); await wait(1200);
       R.thread = await js(`[...document.querySelectorAll('#mailRead .mmsg')].map(m => (m.classList.contains('open') ? 'open: ' : 'closed: ') + m.querySelector('.mmh').innerText.replace(/\\s+/g, ' ').trim())`);
-      R.tools = await js(`[...document.querySelectorAll('#mailRead .mtools > button, #mailRead .mtools .ddbtn')].map(b => b.innerText.trim() || b.title)`);
+      R.tools = await js(`[...document.querySelectorAll('.mribbon .rbtn, .mribbon > .menuwrap > .btn')].map(b => (b.innerText.trim() || b.title) + (b.disabled ? ' (off)' : ''))`);
       await shot('conversation.png');
       // open the middle one: its attachment has Open / Save / Add to Documents buttons
       await js(`document.querySelectorAll('#mailRead .mmsg .mmh')[1].click()`); await wait(1200);
@@ -59,15 +61,15 @@ app.on('browser-window-created', (_e, win) => {
       await js(`document.querySelector('#mailRead .vatt [data-how=doc]').click()`); await wait(1500);
       R.docs = await js(`window.keep.getData().then(d => d.data.library.filter(e => e.kind === 'document').map(e => [e.title, e.from, e.docDate, e.notes].join(' | ')))`);
       // the conversation's More menu floats over the pane
-      await js(`[...document.querySelectorAll('#mailRead .mtools .ddbtn')].pop().click()`); await wait(300);
-      R.convMenu = await js(`(() => { const m = [...document.querySelectorAll('#mailRead .mtools .menu')].find(x => !x.classList.contains('hidden')); if (!m) return null; const r = m.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.bottom - 8); return { items: [...m.querySelectorAll('button')].map(b => b.innerText.trim()), onTop: !!(hit && m.contains(hit)), inWindow: r.top >= 0 && r.bottom <= innerHeight }; })()`);
+      await js(`[...document.querySelectorAll('.mribbon .ddbtn')].find(b => b.title === 'More commands').click()`); await wait(300);
+      R.convMenu = await js(`(() => { const m = [...document.querySelectorAll('#view .mribbon .menu')].find(x => !x.classList.contains('hidden')); if (!m) return null; const r = m.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.bottom - 8); return { items: [...m.querySelectorAll('button')].map(b => b.innerText.trim()), onTop: !!(hit && m.contains(hit)), inWindow: r.top >= 0 && r.bottom <= innerHeight }; })()`);
       await js(`document.body.click()`); await wait(200);
       // flag it: Flagged on the left, the badge in the sidebar
-      await js(`document.querySelector('#mailRead .mtools [data-action=mailFlag][data-v=flag]').click()`); await wait(1200);
+      await js(`document.querySelector('.mribbon [data-cmd=flag]').click()`); await wait(1200);
       R.flagged = await js(`[document.querySelector('.mrail [data-v=flag]').innerText.replace(/\\s+/g, ' ').trim(), (document.querySelector('[data-nav=files] .badge') || {}).innerText || 'no badge', !!document.querySelector('#mailList .mrow.on .mflag')]`);
       await js(`document.querySelector('.mrail [data-v=flag]').click()`); await wait(600);
       R.flagBox = await js(`[...document.querySelectorAll('#mailList .mrow .mr2 .ell')].map(b => b.innerText)`);
-      await js(`document.querySelector('#mailRead .mtools [data-action=mailFlag][data-v=done]').click()`); await wait(1200);
+      await js(`document.querySelector('.mribbon [data-cmd=done]').click()`); await wait(1200);
       R.afterDone = await js(`[document.querySelector('.mrail [data-v=flag]').innerText.replace(/\\s+/g, ' ').trim(), document.querySelector('.mrail [data-v=done]').innerText.replace(/\\s+/g, ' ').trim(), document.querySelectorAll('#mailList .mrow').length]`);
       await js(`document.querySelector('.mrail [data-v=all]').click()`); await wait(500);
       // sort orders
@@ -111,6 +113,44 @@ app.on('browser-window-created', (_e, win) => {
       R.withAtt = [await js(`document.querySelectorAll('.mlbar .ddbtn')[1].innerText`), await js(`[...document.querySelectorAll('#mailList .mrow .mr2 .ell')].map(b => b.innerText)`)];
       await fire('mailClear'); await wait(300);
       await shot('final.png');
+      // ---- like Outlook: drag the dividers, hide panes, reading pane at the bottom or off, pick several
+      await js(`document.querySelector('.mrail [data-v=all]').click()`); await wait(400);
+      const w0 = await js(`document.querySelector('.mailcol').getBoundingClientRect().width`);
+      const sp = await js(`(() => { const r = document.querySelector('.msplit[data-split=listW]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      await js(`(() => { const sp = document.querySelector('.msplit[data-split=listW]'), x = sp.getBoundingClientRect().left + 3, y = 400; const pe = (t, dx) => new PointerEvent(t, { bubbles: true, clientX: x + dx, clientY: y, pointerId: 1, button: 0 }); sp.dispatchEvent(pe('pointerdown', 0)); for (const dx of [40, 80, 120]) window.dispatchEvent(pe('pointermove', dx)); window.dispatchEvent(pe('pointerup', 120)); return 1; })()`); await wait(300);
+      R.listWidth = [Math.round(w0), Math.round(await js(`document.querySelector('.mailcol').getBoundingClientRect().width`)), await js(`JSON.parse(localStorage.getItem('mailLayout') || '{}').listW`)];
+      await js(`document.querySelector('.mrail [data-action=mailLayout][data-k=rail]').click()`); await wait(500);
+      R.railHidden = [await js(`!!document.querySelector('.mrail')`), await js(`!!document.querySelector('.mribbon [data-k=rail][data-v="1"]')`)];
+      await shot('no-folder-pane.png');
+      await js(`document.querySelector('.mribbon [data-k=rail][data-v="1"]').click()`); await wait(500);
+      await fire('mailLayout', { k: 'pane', v: 'bottom' }); await wait(600);
+      R.bottom = await js(`(() => { const l = document.querySelector('.mailcol').getBoundingClientRect(), r = document.querySelector('#mailRead').getBoundingClientRect(); return r.top > l.bottom - 2 && Math.abs(r.left - l.left) < 4; })()`);
+      await shot('pane-bottom.png');
+      await fire('mailLayout', { k: 'pane', v: 'off' }); await wait(600);
+      R.offList = [await js(`!!document.querySelector('#mailRead')`), await js(`document.querySelectorAll('#mailList .mrow').length`)];
+      await js(`document.querySelector('#mailList .mrow').click()`); await wait(1000);
+      R.offSolo = [await js(`!!document.querySelector('#mailList')`), await js(`!!document.querySelector('[data-action=mailSoloBack]')`), await js(`document.querySelector('#mailRead h2').innerText`)];
+      await js(`document.querySelector('[data-action=mailSoloBack]').click()`); await wait(500);
+      R.offBack = await js(`!!document.querySelector('#mailList')`);
+      await fire('mailLayout', { k: 'reset', v: '1' }); await wait(600);
+      // Ctrl+click two conversations, move both
+      const rowsK = await js(`[...document.querySelectorAll('#mailList .mrow')].map(r => r.dataset.k)`);
+      await js(`document.querySelector('#mailList .mrow').click()`); await wait(600);
+      await js(`document.querySelectorAll('#mailList .mrow')[1].dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))`); await wait(400);
+      R.picked = [await js(`document.querySelectorAll('#mailList .mrow.picked').length`), await js(`document.querySelector('.rpicked') ? document.querySelector('.rpicked').innerText : ''`)];
+      await fire('mailCmd', { cmd: 'move', folder: 'Picked' }); await wait(1200);
+      R.pickedMoved = await js(`window.keep.getData().then(d => d.data.library.filter(e => e.folder === 'Picked').length)`);
+      // Mark as unread (Ctrl+U) and the sidebar count
+      await js(`document.querySelector('#mailList .mrow').click()`); await wait(800);
+      await js(`document.querySelector('#mailList .mrow').focus()`);
+      win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'U', modifiers: ['control'] }); await wait(800);
+      R.unreadAgain = [await js(`document.querySelector('#mailList .mrow').classList.contains('unread')`), await js(`(document.querySelector('[data-nav=files] .badge') || {}).innerText || 'no badge'`)];
+      // Delete key (asks first)
+      await js(`window.confirm = () => true; 1`);
+      const nBefore = await js(`document.querySelectorAll('#mailList .mrow').length`);
+      win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Delete' }); await wait(1500);
+      R.deleteKey = [nBefore, await js(`document.querySelectorAll('#mailList .mrow').length`)];
+      await shot('outlook.png');
       // Other files
       await fire('mailTab', { v: 'other' }); await wait(600);
       R.other = await js(`[...document.querySelectorAll('#libList tr[data-lib] b')].map(b => b.innerText)`);

@@ -75,3 +75,20 @@ test('2.70: flag and done are kept; the old "Emails" folder on emails becomes no
   assert.strictEqual(t.getLibraryEntry(m.id).folder, '');
   assert.strictEqual(t.getLibraryEntry(o.id).folder, 'Emails');
 });
+
+test('2.71: emails are unread until opened; marking read and unread; emails kept before count as read', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osmails-'));
+  const s = new Store(dir); s.load();
+  const a = s.saveLibraryEntry({ kind: 'data', title: 'a', email: { subject: 'a' } });
+  assert.strictEqual(a.seen, false);
+  assert.strictEqual(s.setLibrarySeen([a.id], true), 1);
+  assert.strictEqual(s.getLibraryEntry(a.id).seen, true);
+  assert.strictEqual(s.setLibrarySeen([a.id], true), 0);
+  assert.strictEqual(s.saveLibraryEntry({ id: a.id, title: 'renamed' }).seen, true);
+  s.setLibrarySeen([a.id], false);
+  const t = new Store(dir); t.load();
+  assert.strictEqual(t.getLibraryEntry(a.id).seen, false);
+  delete t.data.mailSeen271; t.save();
+  const u = new Store(dir); u.load();
+  assert.strictEqual(u.getLibraryEntry(a.id).seen, true);
+});

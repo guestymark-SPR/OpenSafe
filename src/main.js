@@ -1062,6 +1062,7 @@ function registerIpc() {
   h('lib:folderAdd', (kind, p) => libNote(store.addLibraryFolder(String(kind), String(p || ''))));
   h('lib:folderRename', (kind, from, to) => libNote(store.renameLibraryFolder(String(kind), String(from || ''), String(to || ''))));
   h('lib:folderRemove', (kind, p) => { store.removeLibraryFolder(String(kind), String(p || '')); return libNote(true); });
+  h('lib:seen', (ids, seen) => store.setLibrarySeen(Array.isArray(ids) ? ids.map(String) : [], seen !== false));
   h('lib:move', (ids, to) => libNote(store.moveLibrary(Array.isArray(ids) ? ids.map(String) : [String(ids)], to || {})));
   h('lib:link', (ids, assetId, on) => libNote(store.linkLibrary(Array.isArray(ids) ? ids.map(String) : [String(ids)], String(assetId), on !== false)));
   h('search:all', (q) => store.searchAll(String(q || '').slice(0, 200)));

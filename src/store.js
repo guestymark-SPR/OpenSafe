@@ -240,6 +240,7 @@ class Store {
       if (enc && src === this.file) this.save(); // finish an interrupted "turn on protection"
     } else {
       this.data = emptyData();
+      this.data.mailFolders268 = true; this.data.mailSeen271 = true; // a new OpenSafe has nothing older to change
       this.save();
     }
     this.vault = null;
@@ -277,6 +278,7 @@ class Store {
       for (const e of out.library) if (e.kind === 'data' && e.folder === 'Emails' && (e.email || (e.files || []).some(f => /\.(eml|msg)$/i.test(f.name)))) e.folder = '';
       out.mailFolders268 = true;
     }
+    if (!out.mailSeen271) { for (const e of out.library) if (e.kind === 'data') e.seen = true; out.mailSeen271 = true; } // 2.71: emails kept before count as read
     out.libBin = Array.isArray(out.libBin) ? out.libBin.filter(b => b && b.entry && b.entry.id) : [];
     out.libFolderList = Array.isArray(out.libFolderList) ? out.libFolderList.filter(f => f && LIBRARY_KINDS.includes(f.kind)).map(f => ({ kind: f.kind, path: libFolderPath(f.path) })).filter(f => f.path) : [];
     out.caseList = Array.isArray(out.caseList) ? out.caseList.filter(c => c && c.name) : [];
@@ -590,6 +592,7 @@ class Store {
     }
     const fl = get('flag'); // Emails: flagged to deal with, or done
     e.flag = fl === 'flag' || fl === 'done' ? fl : '';
+    e.seen = get('seen') === true; // Emails: opened (read) or not yet, like Outlook's bold unread emails
     const em = get('email'); // a saved email's details (see mailmeta.js), for the Emails page
     if (em && typeof em === 'object') {
       const at = cleanString(em.at, 40);
@@ -716,6 +719,13 @@ class Store {
     e.updatedAt = nowIso();
     this.save();
     return true;
+  }
+  /** Mark emails read or unread (no other change, and nothing else is told: it happens every time one is opened). */
+  setLibrarySeen(ids, seen) {
+    let n = 0;
+    for (const id of (Array.isArray(ids) ? ids : []).slice(0, 5000)) { let f; try { f = this._libFind(String(id)); } catch (_) { continue; } if (f.e.seen !== !!seen) { f.e.seen = !!seen; n++; } }
+    if (n) this.save();
+    return n;
   }
   /** Store a saved email's details (from mailmeta.read), read after it was added. */
   setLibraryEmail(id, email, fill) {

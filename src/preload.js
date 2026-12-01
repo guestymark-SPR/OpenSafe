@@ -278,6 +278,7 @@ contextBridge.exposeInMainWorld('keep', {
   watchStop: () => call('watch:stop'),
   letterSave: (p) => call('letter:save', p),
   libMove: (ids, to) => call('lib:move', ids, to),
+  libSeen: (ids, seen) => call('lib:seen', ids, seen),
   placeRename: (from, to) => call('place:rename', from, to),
   libFolderAdd: (kind, p) => call('lib:folderAdd', kind, p),
   libFolderRename: (kind, from, to) => call('lib:folderRename', kind, from, to),

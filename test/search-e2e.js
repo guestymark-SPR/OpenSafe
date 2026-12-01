@@ -68,7 +68,7 @@ app.on('browser-window-created', (_e, win) => {
       // ---- Outlook emails: added to Data with their subject, shown in the reader, searchable
       await js(`(b => { b.dataset.nav = 'files'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
       pick = [path.join(F, 'outlook-inline.msg'), path.join(F, 'outlook-plain.msg')];
-      await js(`document.querySelector('.head [data-action=libAdd]').click()`); await wait(2000);
+      await js(`document.querySelector('#view [data-action=libAdd][data-kind=data]').click()`); await wait(2000);
       R.msgEntries = await js(`window.keep.getData().then(d => d.data.library.filter(e => e.kind === 'data').map(e => e.title + ' [' + e.folder + '] ' + e.docDate))`);
       await js(`(b => { b.dataset.nav = 'files'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
       R.msgRow = await js(`[...document.querySelectorAll('#mailList .mrow')].map(r => r.querySelector('.mr2').innerText.trim())`);
