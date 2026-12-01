@@ -608,3 +608,18 @@ body.resizing iframe{pointer-events:none}
 @media (max-width:1500px){.mribbon .rbtn[data-cmd="case"] > span,.mribbon .rbtn[data-action="libAsk"] > span,.mribbon .rbtn[data-cmd="read"] > span,.mribbon .rbtn[data-cmd="unread"] > span{display:none}}
 @media (max-width:1250px){.mribbon .rbtn > span{display:none}.mribbon .rbtn{padding:6px 8px}}
 .mailtabs{align-items:center}.mailtabs .spacer{flex:1}
+/* the secretary in the reading pane; email rules (2.72) */
+.msec{margin:10px 18px 4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px}
+.msec.card{display:block;padding:12px 14px;border-left:3px solid var(--accent-2);background:color-mix(in srgb,var(--accent-2) 5%,var(--panel))}
+.msec.muted{color:var(--muted)}
+.msec .ic{width:16px;height:16px;color:var(--accent-2)}
+.msech{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.msec .ibsum{margin:4px 0}
+.msec .ibdo,.msec .ibdl{margin:4px 0}
+.msec .ibacts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.mract{margin-top:3px}
+.mract .pill{font-size:11px}
+.mrule{display:flex;gap:12px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px}
+.mrule.off{opacity:.6}
+.mrule .mrd{flex:1;min-width:0}
+.mrule .mrb{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}

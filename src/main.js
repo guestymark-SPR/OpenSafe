@@ -695,6 +695,7 @@ async function addLibraryBuffers(kind, files, entryId, fields, { askDuplicates =
       }
     }
   }
+  if (kind !== 'document' && res.ids.length) { try { store.newMailRules(res.ids); } catch (_) { /* the emails are kept anyway */ } }
   libChanged(); readSoon();
   return res;
 }
@@ -1162,9 +1163,11 @@ function registerIpc() {
     try {
       for (let n = 0; n < 10; n++) {
         const yesterday = new Date(Date.now() - 864e5).toISOString();
-        const e = store.inboxList().find(x => (!x.prep || (x.prep.v || 0) < PREP_V || (x.prep.error && x.prep.at < yesterday)) && letterText(x).trim().length > 40);
+        const todo = (x) => (!x.prep || (x.prep.v || 0) < PREP_V || (x.prep.error && x.prep.at < yesterday)) && letterText(x).trim().length > 40;
+        // letters in the Inbox first, then new emails (and any email you asked the secretary to read)
+        const e = store.inboxList().find(todo) || store.mailPrepList().find(todo);
         if (!e) break;
-        inboxNow = { id: e.id, title: e.title, left: store.inboxList().filter(x => !x.prep).length };
+        inboxNow = { id: e.id, title: e.title, email: !!e.email, left: store.inboxList().filter(x => !x.prep).length + store.mailPrepList().filter(x => !x.prep).length };
         notifyInbox();
         const prep = await inboxRead(e).catch(err => ({ error: friendly(err).message }));
         store.setPrep(e.id, Object.assign({ v: PREP_V, model: st.model }, prep));
@@ -1176,7 +1179,8 @@ function registerIpc() {
   async function inboxRead(e) {
     const st = aiSettings(), me = (store.data.settings.letterFrom || {}).name; ai.setName(me);
     const text = letterText(e), cases = store.libraryCases().map(c => c.name);
-    const raw = await ai.chat({ model: st.model, messages: ai.inboxPrompt(e, text, cases), format: 'json' });
+    const isMail = e.kind === 'data' && !!e.email;
+    const raw = await ai.chat({ model: st.model, messages: ai.inboxPrompt(e, text, cases, isMail ? 'email' : 'letter'), format: 'json' });
     let j; try { j = JSON.parse(raw); } catch (_) { throw new Error('The secretary\'s answer couldn\'t be read.'); }
     const str = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
     const ACTIONS = ['nothing', 'reply', 'send something', 'pay', 'phone them', 'go to an appointment', 'keep for records'];
@@ -1192,8 +1196,8 @@ function registerIpc() {
         prep.appointment = { what: str(a.what, 120), date: a.date, time, endTime, where: str(a.where, 200) };
       }
     }
-    if (!prep.summary) throw new Error('The secretary didn\'t say what the letter is.');
-    if (prep.needsReply) {
+    if (!prep.summary) throw new Error(`The secretary didn't say what the ${isMail ? 'email' : 'letter'} is.`);
+    if (prep.needsReply && !isMail) { // emails: Reply opens your own email app
       let history = ''; const c = e.caseName || caseName; if (c) { try { history = caseMaterial(c).timeline; } catch (_) {} }
       try { prep.draft = (await ai.chat({ model: st.model, messages: ai.replyPrompt(e, text, 'Reply to this letter, dealing with what it asks', '', history) })).slice(0, 12000); } catch (_) { /* the summary is still useful */ }
     }
@@ -1201,8 +1205,14 @@ function registerIpc() {
   }
   h('inbox:status', () => inboxNow);
   h('inbox:done', (ids) => { const n = store.inboxDone((Array.isArray(ids) ? ids : []).map(String)); libChanged(); return n; });
-  h('inbox:reread', (id) => { store.setPrep(String(id), null); libChanged(); inboxSoon(500); return true; });
+  h('inbox:reread', (id) => { store.setPrep(String(id), null); try { const x = store.getLibraryEntry(String(id)); if (x.kind === 'data' && x.email) store.mailPrepWant(String(id)); } catch (_) {} libChanged(); inboxSoon(500); return true; });
   h('inbox:run', () => { inboxSoon(200); return true; });
+  h('mail:prep', (id) => { store.mailPrepWant(String(id)); libChanged(); inboxSoon(300); return true; });
+  h('mail:rules', () => store.mailRules());
+  h('mail:ruleSave', (r) => { const x = store.saveMailRule(r || {}); notifyChanged(); return x; });
+  h('mail:ruleDelete', (id) => { store.deleteMailRule(String(id)); notifyChanged(); return true; });
+  h('mail:ruleMove', (id, by) => { store.moveMailRule(String(id), Number(by)); notifyChanged(); return true; });
+  h('mail:rulesRun', (ids, ruleId) => { const n = store.applyMailRules(Array.isArray(ids) ? ids.map(String) : null, { onlyRule: ruleId ? String(ruleId) : '' }); if (n) libChanged(); return n; });
   setTimeout(() => inboxSoon(1000), 30000); setInterval(() => inboxSoon(1000), 10 * 60000);
   libChanged.after = () => { if (!inboxBusy) inboxSoon(20000); if (!mBusy) meaningSoon(20000); };
   setTimeout(() => meaningSoon(1000), 45000); setInterval(() => meaningSoon(1000), 15 * 60000);

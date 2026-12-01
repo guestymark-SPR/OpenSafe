@@ -92,3 +92,49 @@ test('2.71: emails are unread until opened; marking read and unread; emails kept
   const u = new Store(dir); u.load();
   assert.strictEqual(u.getLibraryEntry(a.id).seen, true);
 });
+
+test('2.72: email rules: who from, subject, words (once read), attachments; in order; stop; never across documents', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osrules-'));
+  const s = new Store(dir); s.load();
+  assert.throws(() => s.saveMailRule({ when: {}, then: { flag: true } }), /which emails/);
+  assert.throws(() => s.saveMailRule({ when: { from: 'x' }, then: {} }), /what the rule does/);
+  const r1 = s.saveMailRule({ when: { from: 'dmrc' }, then: { folder: 'Medical / DMRC', flag: true } });
+  assert.strictEqual(r1.name, 'From dmrc');
+  s.saveMailRule({ when: { words: 'tribunal' }, then: { caseName: 'PIP appeal' } });
+  s.saveMailRule({ when: { subject: 'AFPS' }, then: { folder: 'Pensions', read: true }, stop: true });
+  s.saveMailRule({ when: { subject: 'AFPS' }, then: { flag: true } });
+  assert.ok((s.data.caseList || []).some(c => c.name === 'PIP appeal'), 'a new case name makes the case');
+  const mk = (title, email, text) => { const e = s.saveLibraryEntry({ kind: 'data', title, email }); const f = s.addLibraryFile(e.id, title + '.eml', Buffer.from(title)); return { id: e.id, fid: f.id, text }; };
+  const a = mk('Appointment', { subject: 'Appointment', addr: 'dmrc-ne@mod.gov.uk' }, 'see you at the tribunal');
+  const b = mk('AFPS update', { subject: 'RE: AFPS update', addr: 'pension@forpen.co.uk' }, 'nothing');
+  const doc = s.saveLibraryEntry({ kind: 'document', title: 'Letter from DMRC', from: 'DMRC' });
+  s.newMailRules([a.id, b.id, doc.id]);
+  let A = s.getLibraryEntry(a.id), B = s.getLibraryEntry(b.id);
+  assert.deepStrictEqual([A.folder, A.flag, A.caseName], ['Medical / DMRC', 'flag', ''], 'words wait until the email has been read');
+  assert.deepStrictEqual([B.folder, B.seen, B.flag], ['Pensions', true, ''], 'stop: the rule after it did not flag');
+  s.setLibraryText(a.id, a.fid, a.text);
+  A = s.getLibraryEntry(a.id);
+  assert.strictEqual(A.caseName, 'PIP appeal');
+  assert.strictEqual(s.getLibraryEntry(doc.id).folder, '', 'documents are never touched by email rules');
+  // a rule turned off does nothing; run now
+  const r5 = s.saveMailRule({ when: { from: 'forpen' }, then: { folder: 'Forces pension' }, on: false });
+  assert.strictEqual(s.applyMailRules(null, { onlyRule: r5.id }), 0);
+  s.saveMailRule(Object.assign({}, r5, { on: true }));
+  assert.strictEqual(s.applyMailRules(null, { onlyRule: r5.id }), 1);
+  assert.strictEqual(s.getLibraryEntry(b.id).folder, 'Forces pension');
+  s.moveMailRule(r5.id, -1); assert.strictEqual(s.mailRules()[3].id, r5.id);
+  s.deleteMailRule(r5.id); assert.strictEqual(s.mailRules().length, 4);
+});
+
+test('2.72: the secretary reads new emails and any you ask it to', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osprep-'));
+  const s = new Store(dir); s.load();
+  const n = s.saveLibraryEntry({ kind: 'data', title: 'New', email: { subject: 'New', at: '2026-11-30T10:00:00Z' } });
+  const o = s.saveLibraryEntry({ kind: 'data', title: 'Old', email: { subject: 'Old', at: '2026-01-01T10:00:00Z' }, seen: true });
+  s.saveLibraryEntry({ kind: 'data', title: 'Sheet' });
+  assert.deepStrictEqual(s.mailPrepList().map(e => e.id), [n.id]);
+  s.mailPrepWant(o.id);
+  assert.deepStrictEqual(s.mailPrepList().map(e => e.id), [n.id, o.id]);
+  assert.strictEqual(s.saveLibraryEntry({ id: o.id, title: 'Old!' }).prepWant, true);
+  assert.ok(!s.inboxList().length, 'emails never go into the Inbox');
+});

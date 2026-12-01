@@ -649,7 +649,7 @@
   const isMail = (e) => !!e.email || (e.files || []).some(f => /\.(eml|msg)$/i.test(f.name));
   /** The entries a page lists: on Emails, either the emails or the other files, by the tab that's open. */
   const libPageEntries = (kind) => { const all = libEntries(kind); if (kind !== 'data' || state.view !== 'files') return all; return state.mailTab === 'other' ? all.filter(e => !isMail(e)) : all.filter(isMail); };
-  const libKindPage = (kind) => kind === 'data' ? 'files' : 'docs';
+  const libKindPage = (kind) => kind === 'data' || kind === 'email' ? 'files' : 'docs';
   const libEntries = (kind) => (state.snap.data.library || []).filter(e => e.kind === kind);
   const libEntry = (id) => (state.snap.data.library || []).find(e => e.id === id);
   const fileSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : n + ' bytes';
@@ -846,6 +846,7 @@
             <span class="mquick" data-stop="1"><button type="button" data-action="mailQuick" data-cmd="${t.flag === 'flag' ? 'unflag' : 'flag'}" data-k="${key}" title="${t.flag === 'flag' ? 'Remove the flag' : 'Flag'}">${icon('flag')}</button><button type="button" data-action="mailQuick" data-cmd="${unread ? 'read' : 'unread'}" data-k="${key}" title="${unread ? 'Mark as read' : 'Mark as unread'}">${icon('mail')}</button><button type="button" data-action="mailQuick" data-cmd="delete" data-k="${key}" title="Delete">${icon('trash')}</button></span>
             <span class="mdate">${esc(mailWhen(t.at))}</span></div>
           <div class="mr2"><span class="ell">${esc(mailTitle(t.last))}</span><span class="mmarks">${t.atts ? `<span class="mclip" title="${t.atts} attachment${t.atts === 1 ? '' : 's'}">${icon('clip')}</span>` : ''}${t.flag === 'flag' ? `<span class="mflag" title="Flagged">${icon('flag')}</span>` : t.flag === 'done' ? `<span class="mdone" title="Done">${icon('check')}</span>` : ''}</span></div>
+          ${(() => { const p = (t.last.prep || {}); return p.action && MAIL_ACT[p.action] && t.flag !== 'done' ? `<div class="mract"><span class="pill warn">${esc(MAIL_ACT[p.action])}${p.deadline ? ' by ' + ukDate(p.deadline) : ''}</span></div>` : ''; })()}
           ${L.preview && snip ? `<div class="mr3">${hits && t.msgs.some(e => hits.get(e.id)) ? '…' + esc(snip) + '…' : esc(snip)}</div>` : ''}
           ${t.folder && state.mailBox !== 'f:' + t.folder || t.last.caseName ? `<div class="mr4">${t.folder && state.mailBox !== 'f:' + t.folder ? `<span class="pill" title="${esc(t.folder)}">${icon('folder')}${esc(t.folder.split(' / ').pop())}</span>` : ''}${t.last.caseName ? `<span class="pill">${icon('clipboard')}${esc(t.last.caseName)}</span>` : ''}</div>` : ''}</div></div>`;
     }
@@ -855,6 +856,30 @@
   const mailMoveItems = () => [{ head: 'Move to a folder' }, ...mailFolderList().map(f => ({ label: f, action: 'mailCmd', icon: 'folder', data: { cmd: 'move', folder: f } })),
     { label: 'New folder…', action: 'mailCmd', icon: 'plus', data: { cmd: 'newfolder' } }, { label: 'Not in a folder', action: 'mailCmd', icon: 'mail', data: { cmd: 'move', folder: '' } },
     '-', { label: 'Move to Documents (as letters)', action: 'mailCmd', icon: 'letter', data: { cmd: 'todocs' } }];
+  const MAIL_ACT = { reply: 'Reply needed', 'send something': 'Send something', pay: 'Pay', 'phone them': 'Phone them', 'go to an appointment': 'Appointment' };
+  /** What the secretary made of the newest email it has read in this conversation, with one-click actions. */
+  function mailSecHtml(t) {
+    const ai = (state.snap.data.settings.ai || {}).on;
+    const e = t.msgs.slice().reverse().find(x => x.prep && (x.prep.summary || x.prep.error)) || t.msgs[t.msgs.length - 1];
+    const p = e.prep || {}, ids = JSON.stringify(t.msgs.map(x => x.id));
+    const now = state.inboxNow && t.msgs.some(x => x.id === state.inboxNow.id);
+    if (!p.summary) {
+      if (now) return `<div class="msec busy">${icon('users')}<span>The secretary is reading this email…</span></div>`;
+      if (p.error) return `<div class="msec">${icon('users')}<span>The secretary couldn't read it: ${esc(p.error)}</span><button class="btn small" data-action="ibReread" data-id="${esc(e.id)}">Try again</button></div>`;
+      if (e.prepWant || e.seen === false) return ai ? `<div class="msec muted">${icon('users')}<span>Waiting for the secretary to read it.</span></div>` : '';
+      return `<div class="msec muted">${icon('users')}<span>Want a summary, what to do and by when?</span><button class="btn small" data-action="mailPrep" data-id="${esc(e.id)}">Ask the secretary to read it</button></div>`;
+    }
+    const inCal = p.appointment && (state.snap.data.appointments || []).some(a => a.libraryId === e.id);
+    return `<div class="msec card">
+      <div class="msech">${icon('users')}<b>The secretary</b>${t.msgs.length > 1 && e !== t.msgs[t.msgs.length - 1] ? ` <span class="faint small">(on the email of ${esc(mailWhen(mailAt(e)))})</span>` : ''}${p.action && MAIL_ACT[p.action] ? `<span class="pill warn">${esc(MAIL_ACT[p.action])}</span>` : ''}<span class="spacer"></span><button class="btn small ghost" data-action="ibReread" data-id="${esc(e.id)}" title="Read it again">↻</button></div>
+      <p class="ibsum">${esc(p.summary)}</p>${p.whatToDo ? `<p class="ibdo"><b>What to do:</b> ${esc(p.whatToDo)}</p>` : ''}
+      ${p.appointment ? `<p class="ibdl">${icon('calendar')} <b>${esc(p.appointment.what || 'Appointment')}: ${ukDate(p.appointment.date)}${p.appointment.time ? ', ' + esc(p.appointment.time) + (p.appointment.endTime ? '–' + esc(p.appointment.endTime) : '') : ''}</b>${p.appointment.where ? ` <span class="meta">${esc(p.appointment.where)}</span>` : ''}</p>` : ''}
+      ${p.deadline ? `<p class="ibdl">${icon('bell')} <b>By ${ukDate(p.deadline)}</b>${p.deadlineWords ? ` <span class="meta">"${esc(p.deadlineWords)}"</span>` : ''}</p>` : ''}
+      <div class="ibacts">${p.deadline && e.actBy !== p.deadline ? `<button class="btn small" data-action="ibRemind" data-id="${esc(e.id)}" data-d="${esc(p.deadline)}">${icon('bell')}Remind me by ${ukDate(p.deadline)}</button>` : e.actBy ? `<span class="pill">${icon('bell')}Reminder ${ukDate(e.actBy)}</span>` : ''}
+        ${p.appointment ? (inCal ? `<span class="pill good">${icon('calendar')}In your calendar</span>` : `<button class="btn small" data-action="ibAppt" data-id="${esc(e.id)}">${icon('calendar')}Add to calendar</button>`) : ''}
+        ${p.caseName && !t.last.caseName ? `<button class="btn small" data-action="mailCaseTo" data-ids="${esc(ids)}" data-case="${esc(p.caseName)}">${icon('clipboard')}Put in ${esc(p.caseName)}</button>` : ''}</div>
+      <p class="faint small" style="margin:6px 0 0">Written by the secretary on this PC. Check it against the email.</p></div>`;
+  }
   function mailReadHtml(t, solo) {
     if (!t) return `<div class="mailempty">${icon('mail')}<p>Select an item to read</p><p class="faint small">↑ ↓ move through the list · Ctrl+click picks several · Delete deletes · Insert flags · Ctrl+Q / Ctrl+U read or unread</p></div>`;
     state.mailOpen = state.mailOpen || new Set();
@@ -863,6 +888,7 @@
         <h2>${esc(mailTitle(last))}</h2>
         <div class="mrmeta faint">${t.flag === 'flag' ? `<span class="mflag">${icon('flag')}</span>Flagged · ` : t.flag === 'done' ? `<span class="mdone">${icon('check')}</span>Done · ` : ''}${t.msgs.length} email${t.msgs.length === 1 ? '' : 's'}${t.folder ? ` · <span title="${esc(t.folder)}">${icon('folder')}${esc(t.folder.split(' / ').pop())}</span>` : ''}${last.caseName ? ` · in the case <a href="#" data-action="libCaseOpen" data-case="${esc(last.caseName)}">${esc(last.caseName)}</a>` : ''}${last.actBy && !last.actDone ? ` · <span class="pill warn">${icon('bell')}Reply by ${ukDate(last.actBy)}</span>` : ''}
           ${t.msgs.length > 1 ? ` · <a href="#" data-action="mailAll">${t.msgs.every(e => state.mailOpen.has(e.id)) ? 'Close all' : 'Open all'}</a>` : ''}</div></div>
+      ${mailSecHtml(t)}
       ${t.msgs.map((e, i) => {
         const open = state.mailOpen.has(e.id) || i === t.msgs.length - 1;
         const f = e.files.find(x => /\.(eml|msg)$/i.test(x.name)) || e.files[0];
@@ -878,6 +904,7 @@
               ${dd('', [{ head: 'This email' }, { label: e.flag === 'flag' ? 'Remove the flag' : 'Flag this email', action: 'mailFlag', icon: 'flag', data: { ids: JSON.stringify([e.id]), v: e.flag === 'flag' ? '' : 'flag' } },
                 { label: 'Mark as unread', action: 'mailSeen', icon: 'mail', data: { ids: JSON.stringify([e.id]), v: '' } },
                 { label: 'Open on its own page', action: 'libOpen', icon: 'file', data: { lib: e.id } }, { label: 'Explain this email (secretary)', action: 'aiExplain', icon: 'users', data: { id: e.id } },
+                { label: 'Make a rule for emails like this…', action: 'mailRuleNew', icon: 'check', data: { id: e.id } },
                 f && { label: 'Open in Outlook or another app', action: 'mailFileOpen', icon: 'upload', data: { lib: e.id, file: f.id } }, { label: isPinned('lib', e.id) ? 'Unpin from Home' : 'Pin to Home', action: 'pinToggle', icon: 'pin', data: { type: 'lib', id: e.id } },
                 '-', { label: 'Delete this email…', action: 'libDelMany', icon: 'trash', data: { ids: JSON.stringify([e.id]) } }], { cls: 'btn small ghost', iconName: 'more', title: 'More for this email' })}</span>` : ''}</div></div>
           ${open && f ? `<div class="mbody" data-lib="${esc(e.id)}" data-file="${esc(f.id)}"><div class="faint small mload">Opening…</div></div>` : ''}</div>`;
@@ -929,7 +956,7 @@
       ${dd('View', [{ head: 'Layout' }, { label: chk(L.rail, 'Folder pane'), action: 'mailLayout', data: { k: 'rail', v: L.rail ? '' : '1' } }, { label: chk(L.preview, 'Preview text in the list'), action: 'mailLayout', data: { k: 'preview', v: L.preview ? '' : '1' } },
         { head: 'Reading pane' }, { label: chk(L.pane === 'right', 'Show on the right'), action: 'mailLayout', data: { k: 'pane', v: 'right' } }, { label: chk(L.pane === 'bottom', 'Show at the bottom'), action: 'mailLayout', data: { k: 'pane', v: 'bottom' } }, { label: chk(L.pane === 'off', 'Hide (open emails full size)'), action: 'mailLayout', data: { k: 'pane', v: 'off' } },
         '-', { label: 'Reset widths and layout', action: 'mailLayout', icon: 'back', data: { k: 'reset', v: '1' } }], { cls: 'rbtn', iconName: 'columns', title: 'Folder pane, reading pane and column widths' })}
-      ${dd('', [{ head: 'Tidy up' }, { label: 'Sort emails into folders…', action: 'mailSort', icon: 'folder' }, { label: 'Find duplicates…', action: 'findDupes2', data: { scope: 'all' }, icon: 'duplicate' }, binN && { label: `Deleted (${binN})`, action: 'libBin', data: { kind: 'data' }, icon: 'trash' },
+      ${dd('', [{ head: 'Tidy up' }, { label: 'Rules…', action: 'mailRules', icon: 'check' }, { label: 'Run the rules now', action: 'mailRulesRun', icon: 'flag' }, { label: 'Sort emails into folders…', action: 'mailSort', icon: 'folder' }, { label: 'Find duplicates…', action: 'findDupes2', data: { scope: 'all' }, icon: 'duplicate' }, binN && { label: `Deleted (${binN})`, action: 'libBin', data: { kind: 'data' }, icon: 'trash' },
         { head: 'Add' }, { label: 'Add a folder of files from the PC…', action: 'libAddFolder', data: { kind: 'data' }, icon: 'folder' }, { label: 'Add other files (not emails)…', action: 'libAdd', data: { kind: 'data' }, icon: 'plus' }], { cls: 'rbtn', iconName: 'gear', title: 'Tidy up and add' })}
       <button class="rbtn" data-action="libAsk" title="Ask anything about your emails, papers, items and projects">${icon('users')}<span>Ask</span></button></div>`;
   }
@@ -1098,6 +1125,61 @@
     for (const id of ids) { const en = libEntry(id); if (en) en.seen = seen; }
     if (state.view === 'files') mailChrome();
     placeSubnav();
+  }
+  // ---------- email rules (like Outlook's): which emails, and what to do with them ----------
+  async function mailRulesDialog() {
+    const rules = await run(() => keep.mailRules()); if (!rules) return;
+    const desc = (r) => { const w = r.when, t = r.then;
+      const ifs = [w.from && `from <b>${esc(w.from)}</b>`, w.subject && `the subject has <b>"${esc(w.subject)}"</b>`, w.words && `the email mentions <b>"${esc(w.words)}"</b>`, w.hasAtt && 'it has attachments'].filter(Boolean).join(' and ');
+      const dos = [t.folder && `move it to <b>${esc(t.folder)}</b>`, t.flag && 'flag it', t.caseName && `put it in the case <b>${esc(t.caseName)}</b>`, t.read && 'mark it read'].filter(Boolean).join(', ');
+      return `When an email is ${ifs}: ${dos}${r.stop ? '; then stop' : ''}.`; };
+    openModal(`<div class="dialog wide" id="mrDlg"><div class="dh"><h2>${icon('check')}Email rules</h2></div><div class="db" style="display:block">
+      <p class="muted" style="margin-top:0">Rules run on every email you import, top to bottom, like Outlook's. A rule about words in the email runs once OpenSafe has read its words. Nothing is ever deleted by a rule.</p>
+      ${rules.length ? rules.map((r, i) => `<div class="mrule${r.on ? '' : ' off'}"><label class="switch" title="On or off"><input type="checkbox" data-mron="${esc(r.id)}" ${r.on ? 'checked' : ''}></label>
+          <div class="mrd"><b>${esc(r.name)}</b><div class="small">${desc(r)}</div></div>
+          <div class="mrb">${i ? `<button class="btn small ghost" data-mrmove="${esc(r.id)}" data-by="-1" title="Run it earlier">↑</button>` : ''}${i < rules.length - 1 ? `<button class="btn small ghost" data-mrmove="${esc(r.id)}" data-by="1" title="Run it later">↓</button>` : ''}
+            <button class="btn small" data-mrrun="${esc(r.id)}">Run now</button><button class="btn small" data-mredit="${esc(r.id)}">Edit</button><button class="btn small ghost" data-mrdel="${esc(r.id)}" title="Delete the rule">${icon('trash')}</button></div></div>`).join('')
+        : `<div class="card empty">No rules yet. A rule could be: emails from <b>dmrc</b> go to the folder <b>Medical</b> and are flagged.</div>`}
+      </div><div class="df"><button class="btn" data-action="close">Close</button><button class="btn" data-mrrunall="1" ${rules.some(r => r.on) ? '' : 'disabled'}>Run all the rules now</button><button class="btn primary" data-mrnew="1">${icon('plus')}New rule…</button></div></div>`);
+    const d = $('#mrDlg');
+    d.addEventListener('change', async (ev) => { const id = ev.target.dataset.mron; if (!id) return; const r = rules.find(x => x.id === id); await run(() => keep.mailRuleSave(Object.assign({}, r, { on: ev.target.checked }))); mailRulesDialog(); });
+    d.addEventListener('click', async (ev) => {
+      const b = ev.target.closest('button'); if (!b) return;
+      if (b.dataset.mrnew) mailRuleForm(null, {});
+      else if (b.dataset.mredit) mailRuleForm(rules.find(x => x.id === b.dataset.mredit));
+      else if (b.dataset.mrdel) { if (confirm('Delete this rule? Emails it already moved stay where they are.')) { await run(() => keep.mailRuleDelete(b.dataset.mrdel)); mailRulesDialog(); } }
+      else if (b.dataset.mrmove) { await run(() => keep.mailRuleMove(b.dataset.mrmove, Number(b.dataset.by))); mailRulesDialog(); }
+      else if (b.dataset.mrrun || b.dataset.mrrunall) { const n = await run(() => keep.mailRulesRun(null, b.dataset.mrrun || '')); if (n !== undefined) { toast(n ? `✓ Changed ${n} email${n === 1 ? '' : 's'}` : 'Nothing to change: the emails already match', 3000); await refresh(); mailRulesDialog(); } }
+    });
+  }
+  function mailRuleForm(r, pre) {
+    r = r || { on: true, when: Object.assign({ from: '', subject: '', words: '', hasAtt: false }, pre || {}), then: { folder: '', flag: false, caseName: '', read: false } };
+    const folders = mailFolderList(), cases = (state.snap.data.caseList || []).map(c => c.name);
+    openModal(`<form class="dialog" id="mrForm"><div class="dh"><h2>${r.id ? 'Edit the rule' : 'New email rule'}</h2></div><div class="db">
+      <div class="fsec s3">When an email…</div>
+      <label class="f s3">is from (a name, an address, or part of one, e.g. dmrc or @forpen.co.uk)<input name="from" maxlength="200" value="${esc(r.when.from)}"></label>
+      <label class="f s3">has these words in the subject<input name="subject" maxlength="200" value="${esc(r.when.subject)}" placeholder="e.g. AFPS"></label>
+      <label class="f s3">mentions these words anywhere<input name="words" maxlength="200" value="${esc(r.when.words)}" placeholder="e.g. tribunal"></label>
+      <label class="switch s3"><input type="checkbox" name="hasAtt" ${r.when.hasAtt ? 'checked' : ''}> has attachments</label>
+      <div class="fsec s3">…then</div>
+      <label class="f s3">Move it to the folder<input name="folder" maxlength="200" list="mrFolders" value="${esc(r.then.folder)}" placeholder="Leave empty to keep it where it is"></label>
+      <datalist id="mrFolders">${folders.map(f => `<option value="${esc(f)}">`).join('')}</datalist>
+      <label class="switch s3"><input type="checkbox" name="flag" ${r.then.flag ? 'checked' : ''}> Flag it</label>
+      <label class="f s3">Put it in the case<input name="caseName" maxlength="120" list="mrCases" value="${esc(r.then.caseName)}" placeholder="Leave empty for none; a new name makes a new case"></label>
+      <datalist id="mrCases">${cases.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+      <label class="switch s3"><input type="checkbox" name="read" ${r.then.read ? 'checked' : ''}> Mark it as read</label>
+      <label class="switch s3"><input type="checkbox" name="stop" ${r.stop ? 'checked' : ''}> Stop here: don't run the rules after this one</label>
+      <label class="f s3">Name (optional)<input name="name" maxlength="120" value="${esc(r.name || '')}" placeholder="Made from what you choose"></label>
+      <label class="switch s3"><input type="checkbox" name="runNow" ${r.id ? '' : 'checked'}> Run it on the emails I already have</label></div>
+      <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Save the rule</button></div></form>`);
+    $('#mrForm').onsubmit = async (ev) => {
+      ev.preventDefault(); const f = ev.target;
+      const rule = { id: r.id, on: r.on !== false, name: f.elements.name.value.trim(), stop: f.stop.checked, when: { from: f.from.value.trim(), subject: f.subject.value.trim(), words: f.words.value.trim(), hasAtt: f.hasAtt.checked }, then: { folder: f.folder.value.trim(), flag: f.flag.checked, caseName: f.caseName.value.trim(), read: f.read.checked } };
+      const saved = await run(() => keep.mailRuleSave(rule)); if (!saved) return;
+      let n = 0; if (f.runNow.checked) n = await run(() => keep.mailRulesRun(null, saved.id)) || 0;
+      toast(`✓ Rule saved${f.runNow.checked ? `: it changed ${n} email${n === 1 ? '' : 's'}` : ''}`, 3500);
+      await refresh(); mailRulesDialog();
+    };
   }
   function mailHowDialog() {
     openModal(`<div class="dialog"><div class="dh"><h2>${icon('mail')}Saving emails to import</h2></div><div class="db">
@@ -1897,7 +1979,9 @@
   // ---------- the Inbox: new letters, with what the secretary made of each, dealt with one click at a time ----------
   const inboxList = () => libEntries('document').filter(e => e.inbox === 'new').sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   const inboxCount = () => ((state.snap && state.snap.data && state.snap.data.library) || []).filter(e => e.inbox === 'new').length;
-  keep.onInboxStatus((st) => { state.inboxNow = st; if (state.view === 'inbox') { const el = $('#inboxNow'); if (el) { el.innerHTML = inboxNowHtml(); el.style.display = st ? '' : 'none'; } } });
+  keep.onInboxStatus((st) => { state.inboxNow = st;
+    if (state.view === 'files') { const el = $('#mailRead .msec'), t = el && mailThreads().find(x => x.key === state.mailSel); if (el && t) el.outerHTML = mailSecHtml(t); }
+    if (state.view === 'inbox') { const el = $('#inboxNow'); if (el) { el.innerHTML = inboxNowHtml(); el.style.display = st ? '' : 'none'; } } });
   const inboxNowHtml = () => state.inboxNow ? `${icon('users')} The secretary is reading <b>${esc(state.inboxNow.title)}</b>${state.inboxNow.left > 1 ? ` (${state.inboxNow.left - 1} more after it)` : ''}…` : '';
   function viewInbox() {
     const list = inboxList(), ai = (state.snap.data.settings.ai || {}).on;
@@ -4124,6 +4208,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.72.0', 'The secretary reads your emails; email rules', ['New emails are read by the secretary in the background: the reading pane shows what each is about, what to do and by when, any appointment and its case, with Remind me, Add to calendar and Put in case. The list shows <b>Reply needed</b>, <b>Pay</b> and the like. Older emails: <b>Ask the secretary to read it</b>.', '<b>Rules</b>, like Outlook\'s (⚙ → Rules…, or an email\'s ⋯ → Make a rule for emails like this…): who it\'s from, words in the subject or the email, attachments → move to a folder, flag, put in a case, mark read. They run on every email you import, and <b>Run now</b> runs them on the ones you have.', 'Importing emails now stays on the Emails page.']],
     ['2.71.0', 'Emails, like Outlook', ['A command bar along the top (Import, Delete, Move to, Flag, Mark done, Read/Unread, Case, View…), the folder pane, the message list and the reading pane.', '<b>Drag the dividers</b> to make columns wider or narrower; <b>«</b> hides the folder pane; <b>View ▾</b> puts the reading pane on the right, at the bottom, or hides it. Your layout is remembered.', '<b>Unread</b> emails are bold until you open them, with counts in the folder pane and the sidebar. <b>Ctrl+click</b> or <b>Shift+click</b> to pick several; quick flag, read and delete buttons on each row; Delete, Insert, Ctrl+Q and Ctrl+U keys.', '<b>Reply</b> opens your own email app with the address and subject filled in. Long Exchange addresses are tidied, and nothing scrolls sideways any more.']],
     ['2.70.0', 'Emails: folders, flags and sorting', ['Emails has three columns, like Outlook: <b>All emails</b>, <b>Flagged</b>, <b>Done</b>, your <b>folders</b> and your <b>senders</b> on the left, the conversations in the middle, and the one you\'re reading on the right.', '<b>Flag</b> a conversation to keep it in Flagged until you <b>Mark done</b>; flag it with a reply-by date to see it in Reminders and the Calendar. The number flagged shows beside Emails in the sidebar.', '<b>Sort into folders…</b> suggests a folder for every conversation, or <b>a folder for each sender</b>; <b>Move ▾</b>, or drag a conversation onto a folder on the left.', '<b>Sort ▾</b>: newest, oldest, sender, subject or most attachments, with headings; <b>Filter ▾</b> for when, attachments, case and sender. ↑ and ↓ move through the list. Attachments have their own Save and Add to Documents buttons.']],
     ['2.69.0', 'Find duplicates checks everything, by what\'s inside', ['Every <b>Find duplicates…</b> button now looks through everything at once: items, documents, emails, places, folders and cases.', 'Files are compared by their contents, not their names: the exact same file under any name, different files with the same words inside (a letter scanned twice, a PDF downloaded twice), and the same email saved twice (.eml and .msg).', 'Items with the same photo, receipt or manual are found too, and a file kept with an item and also in Documents or Emails is shown for you to decide.']],
@@ -6349,6 +6434,11 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
           if (e.shiftKey && state.mailSel) { const rows = $$('#mailList .mrow').map(r => r.dataset.k), a = rows.indexOf(state.mailSel), z = rows.indexOf(k); if (a >= 0 && z >= 0) { state.mailPicked = new Set(rows.slice(Math.min(a, z), Math.max(a, z) + 1)); mailChrome(); } break; }
           state.mailPicked.clear(); mailShow(k); break; }
         case 'mailTick': { e.stopPropagation(); state.mailPicked = state.mailPicked || new Set(); const k = act.dataset.k; if (!state.mailPicked.size && state.mailSel && state.mailSel !== k) state.mailPicked.add(state.mailSel); if (state.mailPicked.has(k)) state.mailPicked.delete(k); else state.mailPicked.add(k); mailChrome(); break; }
+        case 'mailPrep': { if (!(await aiReady())) break; await run(() => keep.mailPrep(act.dataset.id), 'The secretary will read it in a moment'); await refresh(); break; }
+        case 'mailCaseTo': { const ids = JSON.parse(act.dataset.ids); await run(() => Promise.all(ids.map(id => keep.libSave({ id, caseName: act.dataset.case }))), `✓ Put in ${act.dataset.case}`); await refresh(); break; }
+        case 'mailRules': mailRulesDialog(); break;
+        case 'mailRuleNew': { closeMenus(); const en = libEntry(act.dataset.id); mailRuleForm(null, en ? { from: (en.email && en.email.addr) || en.from || '' } : {}); break; }
+        case 'mailRulesRun': { closeMenus(); const n = await run(() => keep.mailRulesRun(null, '')); if (n !== undefined) { toast(n ? `✓ The rules changed ${n} email${n === 1 ? '' : 's'}` : 'The rules didn\'t change anything', 3000); await refresh(); } break; }
         case 'mailSoloBack': state.mailSolo = false; state.mailSel = ''; render(); break;
         case 'mailSeen': { closeMenus(); await mailSetSeen(JSON.parse(act.dataset.ids), !!act.dataset.v); toast(act.dataset.v ? 'Marked as read' : 'Marked as unread', 1800); break; }
         case 'mailReply': await run(() => keep.openLink(act.dataset.href)); break;

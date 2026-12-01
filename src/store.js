@@ -632,7 +632,7 @@ class Store {
       if (Object.keys(sg).length) e.suggest = sg;
     }
     // the Inbox: new letters from someone else wait there until you've dealt with them; prep is what the secretary made of it
-    if (existing) { if (existing.inbox) e.inbox = existing.inbox; if (existing.prep && typeof existing.prep === 'object') e.prep = existing.prep; }
+    if (existing) { if (existing.inbox) e.inbox = existing.inbox; if (existing.prep && typeof existing.prep === 'object') e.prep = existing.prep; if (existing.prepWant) e.prepWant = true; if (existing.rulesNew) e.rulesNew = true; }
     else if (e.kind === 'document' && !e.sent && !e.call && !e.statement && !e.reply && e.docType !== 'Bank statement' && !input.noInbox) e.inbox = 'new';
     if (input.inbox === '' || e.sent || e.call) delete e.inbox;
     return e;
@@ -748,7 +748,10 @@ class Store {
     this._suggestDetails(found.e);
     this._textDate(found.e);
     this._keyPoints(found.e);
-    if (found.e.files.every(f => typeof found.e.text[f.id] === 'string')) this._autoSortOne(found.e); // all its files read
+    if (found.e.files.every(f => typeof found.e.text[f.id] === 'string')) {
+      this._autoSortOne(found.e); // all its files read
+      if (found.e.rulesNew) { delete found.e.rulesNew; this.applyMailRules([found.e.id]); } // rules about words in the email
+    }
     this.save();
     return true;
   }
@@ -3144,6 +3147,75 @@ class Store {
     return { items, projects };
   }
   /** The Inbox: letters waiting to be dealt with, newest first. */
+  /** Emails for the secretary to read: new (unread) ones, and any you asked it to read. Newest first. */
+  mailPrepList() { return this._allLibrary().filter(e => e.kind === 'data' && e.email && (e.prepWant || e.seen === false)).sort((a, b) => ((b.email.at || b.createdAt) || '').localeCompare((a.email.at || a.createdAt) || '')); }
+  mailPrepWant(id) { const { e } = this._libFind(String(id)); e.prepWant = true; if (e.prep && e.prep.error) delete e.prep; this.save(); return true; }
+
+  // ---------- email rules, like Outlook's: when an email matches, move it, flag it, put it in a case, mark it read ----------
+  _cleanRule(r, old) {
+    r = r && typeof r === 'object' ? r : {}; const w = r.when || {}, t = r.then || {};
+    const rule = { id: (old && old.id) || cleanString(r.id, 80) || uid(), name: cleanString(r.name, 120), on: r.on !== false,
+      when: { from: cleanString(w.from, 200), subject: cleanString(w.subject, 200), words: cleanString(w.words, 200), hasAtt: w.hasAtt === true },
+      then: { folder: libFolderPath(cleanString(t.folder, 200)), flag: t.flag === true, caseName: cleanString(t.caseName, 120), read: t.read === true },
+      stop: r.stop === true, createdAt: (old && old.createdAt) || nowIso() };
+    if (!rule.when.from && !rule.when.subject && !rule.when.words && !rule.when.hasAtt) throw new Error('Say which emails the rule is for: who it\'s from, words in the subject, words in the email, or with attachments.');
+    if (!rule.then.folder && !rule.then.flag && !rule.then.caseName && !rule.then.read) throw new Error('Say what the rule does: move to a folder, flag, put in a case, or mark as read.');
+    if (!rule.name) rule.name = [rule.when.from && 'From ' + rule.when.from, rule.when.subject && 'Subject "' + rule.when.subject + '"', rule.when.words && 'Mentions "' + rule.when.words + '"', rule.when.hasAtt && 'With attachments'].filter(Boolean).join(', ').slice(0, 120);
+    return rule;
+  }
+  mailRules() { return Array.isArray(this.data.mailRules) ? this.data.mailRules : []; }
+  saveMailRule(r) {
+    const list = this.data.mailRules = this.mailRules(), i = r && r.id ? list.findIndex(x => x.id === r.id) : -1;
+    const rule = this._cleanRule(r, i >= 0 ? list[i] : null);
+    if (rule.then.caseName && !(this.data.caseList || []).some(c => c.name.toLowerCase() === rule.then.caseName.toLowerCase())) this.saveCase({ name: rule.then.caseName });
+    if (i >= 0) list[i] = rule; else list.push(rule);
+    this.save(); return rule;
+  }
+  deleteMailRule(id) { this.data.mailRules = this.mailRules().filter(x => x.id !== String(id)); this.save(); return true; }
+  moveMailRule(id, by) { const l = this.mailRules(), i = l.findIndex(x => x.id === String(id)), j = i + (by < 0 ? -1 : 1); if (i < 0 || j < 0 || j >= l.length) return false; [l[i], l[j]] = [l[j], l[i]]; this.save(); return true; }
+  /** Does this email match the rule? Words in the email only count once its words have been read (needText). */
+  _ruleMatches(rule, e, needText) {
+    const has = (hay, needle) => String(hay || '').toLowerCase().includes(String(needle).toLowerCase());
+    const m = e.email || {}, w = rule.when;
+    if (w.from && !(has(e.from, w.from) || has(m.addr, w.from))) return false;
+    if (w.subject && !(has(m.subject, w.subject) || has(e.title, w.subject))) return false;
+    if (w.hasAtt && !(m.atts > 0)) return false;
+    if (w.words) { if (needText) return null; if (!has(Object.values(e.text || {}).join(' '), w.words)) return false; }
+    return true;
+  }
+  /** Run the rules (in order; a rule can stop the rest) over these emails, or all of them. Returns how many emails changed. */
+  applyMailRules(ids, { onlyRule = '', textReady = true } = {}) {
+    const rules = this.mailRules().filter(r => r.on && (!onlyRule || r.id === onlyRule));
+    if (!rules.length) return 0;
+    const want = ids ? new Set(ids.map(String)) : null;
+    let n = 0;
+    for (const e of this._allLibrary()) {
+      if (e.kind !== 'data' || !e.email || (want && !want.has(e.id))) continue;
+      let changed = false;
+      for (const r of rules) {
+        const ok = this._ruleMatches(r, e, !textReady);
+        if (!ok) continue;
+        const t = r.then;
+        if (t.folder && e.folder !== t.folder) { e.folder = t.folder; changed = true; }
+        if (t.flag && e.flag !== 'flag' && e.flag !== 'done') { e.flag = 'flag'; changed = true; }
+        if (t.caseName && !e.caseName) { e.caseName = t.caseName; changed = true; }
+        if (t.read && e.seen === false) { e.seen = true; changed = true; }
+        if (r.stop) break;
+      }
+      if (changed) { e.updatedAt = nowIso(); n++; }
+    }
+    if (n) this.save();
+    return n;
+  }
+  /** Just-added emails: rules about the sender, subject and attachments run now, rules about words once they've been read. */
+  newMailRules(ids) {
+    const want = new Set((ids || []).map(String)); let marked = 0;
+    for (const e of this._allLibrary()) if (want.has(e.id) && e.kind === 'data' && e.email) { e.rulesNew = true; marked++; }
+    if (!marked) return 0;
+    const n = this.applyMailRules([...want], { textReady: false });
+    if (!n) this.save();
+    return n;
+  }
   inboxList() { return this._allLibrary().filter(e => e.inbox === 'new').sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')); }
   /** Done with it: out of the Inbox (it stays in Documents). */
   inboxDone(ids) { let n = 0; for (const id of ids || []) { const f = this._allLibrary().find(e => e.id === id); if (f && f.inbox) { delete f.inbox; f.updatedAt = nowIso(); n++; } } if (n) this.save(); return n; }
