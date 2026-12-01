@@ -972,7 +972,7 @@ function registerIpc() {
       const batch = want.slice(at, at + 25).map(i => {
         const buf = mb.message(mboxNow.file, mboxNow.messages[i]);
         let subj = ''; try { subj = doctext.emailInfo(buf).subject; } catch (_) {}
-        return { name: (subj || 'Email').replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 80) + '.eml', buf, fields: k === 'data' ? { folder: 'Emails' } : {} };
+        return { name: (subj || 'Email').replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 80) + '.eml', buf, fields: {} };
       });
       const found = store.findLibraryFiles(batch.map(b => b.buf)); // already kept (the same email imported before): skipped
       const fresh = batch.filter((b, j) => { if (found[j]) { res.skipped.push({ name: b.name, id: found[j].id, title: found[j].title }); return false; } return true; });

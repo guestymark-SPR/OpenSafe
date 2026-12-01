@@ -64,7 +64,7 @@ app.on('browser-window-created', (_e, win) => {
       // the email in Data, by ticking it and using Move to ▾
       await js(`(b => { b.dataset.nav = 'files'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       // 2.68: Data is Emails; the conversation's menu has Keep a copy on my phone
-      await js(`document.querySelector('#mailRead .mrhead .ddbtn').click()`); await wait(300);
+      await js(`[...document.querySelectorAll('#mailRead .mrhead .ddbtn')].pop().click()`); await wait(300);
       await js(`document.querySelector('#mailRead .mrhead .menu [data-action=libOnPhone]').click()`); await wait(800);
       await js(`(b => { b.dataset.nav = 'docs'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       R.docsList = await js(`[...document.querySelectorAll('#libList tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())`);

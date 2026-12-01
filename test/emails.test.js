@@ -59,3 +59,19 @@ test('the store keeps the details, tidied; reading them later fills a blank send
   assert.strictEqual(got.docDate, '2026-11-05');
   assert.strictEqual(got.email.at, '2026-11-05T11:45:00.000Z');
 });
+
+test('2.70: flag and done are kept; the old "Emails" folder on emails becomes no folder (other files keep theirs)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osmailf-'));
+  const s = new Store(dir); s.load();
+  const e = s.saveLibraryEntry({ kind: 'data', title: 'x', flag: 'flag' });
+  assert.strictEqual(e.flag, 'flag');
+  assert.strictEqual(s.saveLibraryEntry({ id: e.id, title: 'y' }).flag, 'flag');
+  assert.strictEqual(s.saveLibraryEntry({ id: e.id, flag: 'done' }).flag, 'done');
+  assert.strictEqual(s.saveLibraryEntry({ id: e.id, flag: 'nonsense' }).flag, '');
+  const m = s.saveLibraryEntry({ kind: 'data', title: 'mail', folder: 'Emails', email: { subject: 'mail' } });
+  const o = s.saveLibraryEntry({ kind: 'data', title: 'sheet', folder: 'Emails' });
+  delete s.data.mailFolders268; s.save();
+  const t = new Store(dir); t.load();
+  assert.strictEqual(t.getLibraryEntry(m.id).folder, '');
+  assert.strictEqual(t.getLibraryEntry(o.id).folder, 'Emails');
+});

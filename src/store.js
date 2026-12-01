@@ -273,6 +273,10 @@ class Store {
     out.policies = Array.isArray(out.policies) ? out.policies.map(p => this._normalisePolicy(p, p)) : [];
     out.library = Array.isArray(out.library) ? out.library.filter(e => e && e.id).map(e => Object.assign(this._normaliseLibrary(e, e), { updatedAt: e.updatedAt || nowIso() })) : [];
     if (!out.textDatesRead) { for (const e of out.library) if (!e.textDate) this._textDate(e); out.textDatesRead = true; } // once, for things read before 2.35
+    if (!out.mailFolders268) { // 2.70: the folder "Emails" every email used to get is now no folder (Emails has its own folders)
+      for (const e of out.library) if (e.kind === 'data' && e.folder === 'Emails' && (e.email || (e.files || []).some(f => /\.(eml|msg)$/i.test(f.name)))) e.folder = '';
+      out.mailFolders268 = true;
+    }
     out.libBin = Array.isArray(out.libBin) ? out.libBin.filter(b => b && b.entry && b.entry.id) : [];
     out.libFolderList = Array.isArray(out.libFolderList) ? out.libFolderList.filter(f => f && LIBRARY_KINDS.includes(f.kind)).map(f => ({ kind: f.kind, path: libFolderPath(f.path) })).filter(f => f.path) : [];
     out.caseList = Array.isArray(out.caseList) ? out.caseList.filter(c => c && c.name) : [];
@@ -584,6 +588,8 @@ class Store {
       e.posting = { method: m, tracking: cleanString(post.tracking, 40).toUpperCase().replace(/\s+/g, ''), postedOn: cleanDate(post.postedOn), deliveredOn: cleanDate(post.deliveredOn), signedBy: cleanString(post.signedBy, 80) };
       if (!m && !e.posting.tracking && !e.posting.postedOn && !e.posting.deliveredOn) delete e.posting;
     }
+    const fl = get('flag'); // Emails: flagged to deal with, or done
+    e.flag = fl === 'flag' || fl === 'done' ? fl : '';
     const em = get('email'); // a saved email's details (see mailmeta.js), for the Emails page
     if (em && typeof em === 'object') {
       const at = cleanString(em.at, 40);

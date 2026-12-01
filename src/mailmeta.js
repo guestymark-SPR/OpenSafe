@@ -18,7 +18,7 @@ function read(name, buf) {
     const { headers } = doctext.mime.splitPart(buf.toString('latin1'));
     const dec = (h) => doctext.mime.decodeWords(headers[h] || '');
     const names = (i.attachments || []).map(String).filter(Boolean);
-    return { title: i.subject || '', from: i.from, docDate: i.date, folder: 'Emails',
+    return { title: i.subject || '', from: i.from, docDate: i.date,
       email: { subject: clip(i.subject, 200), addr: addrOf(headers.from), to: clip(dec('to'), 300), at: isoAt(headers.date), atts: names.length, names: names.slice(0, 20).map(n => clip(n, 120)),
         snippet: clip(bodyOf(i.text), 240), msgId: clip(headers['message-id'], 200), inReplyTo: clip(headers['in-reply-to'], 200) } };
   }
@@ -26,7 +26,7 @@ function read(name, buf) {
   const at = isoAt(m.date);
   const atts = (m.attachments || []).filter(a => !a.hidden && !a.cid);
   const body = clip(m.text, 400) || clip(String(m.html || '').replace(/<(script|style|head)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' '), 400);
-  return { title: m.subject || '', from: m.fromName || m.from, docDate: at.slice(0, 10), folder: 'Emails',
+  return { title: m.subject || '', from: m.fromName || m.from, docDate: at.slice(0, 10),
     email: { subject: clip(m.subject, 200), addr: addrOf(m.from), to: clip(m.to, 300), at, atts: atts.length, names: atts.slice(0, 20).map(a => clip(a.name, 120)),
       snippet: clip(doctext.decodeEntities ? doctext.decodeEntities(body) : body, 240), msgId: '', inReplyTo: '' } };
 }
