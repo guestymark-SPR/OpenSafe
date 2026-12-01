@@ -55,23 +55,81 @@ async function embed(model, inputs, signal) {
   if (!Array.isArray(j.embeddings) || j.embeddings.length !== inputs.length) throw new Error('Ollama sent back the wrong number of results.');
   return j.embeddings;
 }
-/** Ask the model. onToken(text) for each piece as it's written. Returns the whole answer. */
-async function chat({ model, messages, onToken, signal, format }) {
+/** Ask the model. onToken(text) for each piece as it's written. Returns the whole answer.
+ *  maxTokens: the most it may write. With format 'json', small models sometimes keep writing blank lines (or the same
+ *  thing over and over) and never finish: that's noticed and stopped, and what was written is mended into JSON.
+ *  stallMs: no word at all for this long → stop with a message (the model has hung). */
+async function chat({ model, messages, onToken, signal, format, maxTokens, stallMs = 240000 }) {
   if (isCloud(model)) throw new Error('Cloud models are not used: OpenSafe only uses a model on this PC.');
   const m = info(model);
   const body = { model, messages, stream: true, options: { num_ctx: m.ctx, temperature: 0.2 } };
+  if (maxTokens) body.options.num_predict = maxTokens;
   if (m.noThink) body.think = false;
   if (format) body.format = format; // 'json': Ollama keeps the answer to valid JSON
+  const ac = new AbortController(); let why = '';
+  const stop = (w) => { if (!why) { why = w; ac.abort(); } };
+  if (signal) { if (signal.aborted) ac.abort(); else signal.addEventListener('abort', () => ac.abort(), { once: true }); }
+  let timer = null; const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop('stall'), stallMs); };
   let res;
-  try { res = await fetch(BASE + '/api/chat', { method: 'POST', body: JSON.stringify(body), signal }); } catch (e) {
+  alive();
+  try { res = await fetch(BASE + '/api/chat', { method: 'POST', body: JSON.stringify(body), signal: ac.signal }); } catch (e) {
+    clearTimeout(timer);
+    if (signal && signal.aborted) throw e;
+    if (why === 'stall') throw new Error('The secretary stopped answering (Ollama may be busy or out of memory). Try again, or close other big programs.');
     if (e.name === 'AbortError') throw e;
     throw new Error("Ollama isn't running. Open Ollama (it starts with Windows once installed), then try again.");
   }
-  if (res.status === 404) throw new Error(`The model ${model} isn't on this PC yet. Settings → Secretary → Download.`);
-  if (!res.ok) throw new Error(`Ollama said no (${res.status}).`);
-  let out = '';
-  await lines(res, (j) => { if (j.error) throw new Error(j.error); const t = (j.message && j.message.content) || ''; if (t) { out += t; if (onToken) onToken(t); } });
-  return out.replace(/<think>[\s\S]*?<\/think>\s*/g, '').trim();
+  if (res.status === 404) { clearTimeout(timer); throw new Error(`The model ${model} isn't on this PC yet. Settings → Secretary → Download.`); }
+  if (!res.ok) { clearTimeout(timer); throw new Error(`Ollama said no (${res.status}).`); }
+  let out = '', checked = 0;
+  try {
+    await lines(res, (j) => {
+      if (j.error) throw new Error(j.error);
+      const t = (j.message && j.message.content) || '';
+      if (!t) return;
+      out += t; alive();
+      if (onToken) onToken(t);
+      if (format === 'json' && out.length - checked >= 150) { checked = out.length; if (runaway(out)) stop('loop'); } // looked at every 150 characters or so
+    });
+  } catch (e) {
+    if (signal && signal.aborted) { clearTimeout(timer); throw e; }
+    if (why === 'stall' && !out.trim()) { clearTimeout(timer); throw new Error('The secretary stopped answering (Ollama may be busy or out of memory). Try again, or close other big programs.'); }
+    if (!why) { clearTimeout(timer); throw e; }
+  }
+  clearTimeout(timer);
+  out = out.replace(/<think>[\s\S]*?<\/think>\s*/g, '').trim();
+  if (format === 'json') { const fixed = mendJson(out); if (fixed !== null) return fixed; if (why) throw new Error('The secretary got stuck and its answer couldn\'t be used. Try again.'); }
+  return out;
+}
+/** Has a JSON answer gone round in circles? (a long run of blank space, or the same piece written again and again) */
+function runaway(out) {
+  if (/\s{400,}$/.test(out)) return true;
+  if (out.length > 2000) for (let p = 6; p <= 400; p++) { // the same piece, three times in a row, at the very end
+    const a = out.slice(-p); if (a.trim().length < 5) continue;
+    if (out.slice(-2 * p, -p) === a && out.slice(-3 * p, -2 * p) === a) return true;
+  }
+  return out.length > 60000;
+}
+/** JSON that was cut short: closed off at the last point where it made sense. null if nothing usable. */
+function mendJson(text) {
+  const t = String(text || '').trim();
+  try { JSON.parse(t); return t; } catch (_) { /* mend it */ }
+  const start = t.indexOf('{'); if (start < 0) return null;
+  const stack = [], cuts = []; let inStr = false, esc = false;
+  for (let i = start; i < t.length; i++) {
+    const c = t[i];
+    if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') { inStr = false; cuts.push([i + 1, stack.slice()]); } continue; }
+    if (c === '"') inStr = true;
+    else if (c === '{' || c === '[') stack.push(c === '{' ? '}' : ']');
+    else if (c === '}' || c === ']') { stack.pop(); cuts.push([i + 1, stack.slice()]); if (!stack.length) break; }
+    else if (/[0-9el]/.test(c) && /[\s,}\]]/.test(t[i + 1] || ' ')) cuts.push([i + 1, stack.slice()]); // the end of a number, true, false or null
+  }
+  for (let k = cuts.length - 1; k >= 0 && k > cuts.length - 400; k--) {
+    const [at, st] = cuts[k];
+    const tryIt = t.slice(start, at).replace(/,\s*$/, '') + st.slice().reverse().join('');
+    try { JSON.parse(tryIt); return tryIt; } catch (_) { /* an earlier point */ }
+  }
+  return null;
 }
 
 // ---------- what to ask ----------
@@ -193,4 +251,4 @@ function findCasesPrompt(cases, items) {
 - Leave out anything that isn't clearly part of a matter (adverts, newsletters, one-off receipts, things kept for records). Every item number at most once. If nothing fits, give empty lists.` },
   { role: 'user', content: `Existing cases:\n${cases || '(none yet)'}\n\nPapers, emails and calls not in a case (newest first):\n${items}\n\nWrite the JSON.` }];
 }
-module.exports = { storyPrompt, findCasesPrompt, weekPrompt, proofPrompt, comparePrompt, apptPrompt, inboxPrompt, moneyPrompt, planPrompt, PLAN_KINDS: Object.keys(PLAN_ASK), setName, BASE, MODELS, isCloud, status, pull, chat, explainPrompt, replyPrompt, casePrompt, askPrompt, cut, paper, embed };
+module.exports = { mendJson, runaway, storyPrompt, findCasesPrompt, weekPrompt, proofPrompt, comparePrompt, apptPrompt, inboxPrompt, moneyPrompt, planPrompt, PLAN_KINDS: Object.keys(PLAN_ASK), setName, BASE, MODELS, isCloud, status, pull, chat, explainPrompt, replyPrompt, casePrompt, askPrompt, cut, paper, embed };

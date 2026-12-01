@@ -1180,7 +1180,7 @@ function registerIpc() {
     const st = aiSettings(), me = (store.data.settings.letterFrom || {}).name; ai.setName(me);
     const text = letterText(e), cases = store.libraryCases().map(c => c.name);
     const isMail = e.kind === 'data' && !!e.email;
-    const raw = await ai.chat({ model: st.model, messages: ai.inboxPrompt(e, text, cases, isMail ? 'email' : 'letter'), format: 'json' });
+    const raw = await ai.chat({ model: st.model, messages: ai.inboxPrompt(e, text, cases, isMail ? 'email' : 'letter'), format: 'json', maxTokens: 1000 });
     let j; try { j = JSON.parse(raw); } catch (_) { throw new Error('The secretary\'s answer couldn\'t be read.'); }
     const str = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
     const ACTIONS = ['nothing', 'reply', 'send something', 'pay', 'phone them', 'go to an appointment', 'keep for records'];
@@ -1620,7 +1620,7 @@ function registerIpc() {
     if (a.caseName) { try { const m = caseMaterial(a.caseName); timeline = m.timeline; for (const e of m.list.filter(e => !e.sent).sort((x, y) => (y.docDate || y.textDate || '').localeCompare(x.docDate || x.textDate || '')).slice(0, 3)) add(e, 5000); } catch (_) {} }
     if (!used.length && !timeline) throw new Error('Link the appointment to a case or a letter first, so the secretary has something to read.');
     const ac = new AbortController(), job = 'appt-' + Date.now(); aiJobs.set(job, ac);
-    let raw; try { raw = await ai.chat({ model: st.model, messages: ai.apptPrompt(a, parts.join('\n'), timeline), format: 'json', signal: ac.signal }); } finally { aiJobs.delete(job); }
+    let raw; try { raw = await ai.chat({ model: st.model, messages: ai.apptPrompt(a, parts.join('\n'), timeline), format: 'json', maxTokens: 1500, signal: ac.signal }); } finally { aiJobs.delete(job); }
     let j; try { j = JSON.parse(raw); } catch (_) { throw new Error('The secretary\'s answer couldn\'t be read. Try again.'); }
     const clean = (list) => (Array.isArray(list) ? list : []).map(x => typeof x === 'string' ? { text: x, from: 0 } : x || {}).map(x => ({ text: String(x.text || '').replace(/\s+/g, ' ').trim().slice(0, 300), from: used.some(u => u.n === Number(x.from)) ? Number(x.from) : 0 })).filter(x => x.text).slice(0, 8);
     return { questions: clean(j.questions), bring: clean(j.bring), sources: used, model: st.model };
@@ -2103,7 +2103,7 @@ function registerIpc() {
     const ac = new AbortController(), job = 'story-' + Date.now(); aiJobs.set(job, ac);
     if (signal) signal.addEventListener('abort', () => ac.abort());
     let got = 0; progress(0.05, `Reading the ${shown.length} item${shown.length === 1 ? '' : 's'} in ${meta.name || name}…`);
-    let raw; try { raw = await ai.chat({ model: st.model, messages: ai.storyPrompt(meta.name || name, meta.aim || '', lines.join('\n\n').slice(-28000)), format: 'json', signal: ac.signal, onToken: (t) => { got += t.length; progress(0.1 + 0.85 * Math.min(1, got / 2400), `Writing the story of ${meta.name || name}…`); } }); } finally { aiJobs.delete(job); }
+    let raw; try { raw = await ai.chat({ model: st.model, messages: ai.storyPrompt(meta.name || name, meta.aim || '', lines.join('\n\n').slice(-28000)), format: 'json', maxTokens: 2500, signal: ac.signal, onToken: (t) => { got += t.length; progress(0.1 + 0.85 * (1 - Math.exp(-got / 1800)), `Writing the story of ${meta.name || name}… (${Math.round(got / 6).toLocaleString('en-GB')} words so far)`); } }); } finally { aiJobs.delete(job); }
     let j; try { j = JSON.parse(raw); } catch (_) { throw new Error('The secretary\'s answer couldn\'t be read. Try again.'); }
     const str = (v, n) => String(v == null ? '' : v).replace(/[ \t]+/g, ' ').trim().slice(0, n);
     const okRef = (n) => Number.isInteger(n) && n >= 1 && n <= shown.length;
@@ -2193,7 +2193,7 @@ function registerIpc() {
         if (signal) signal.addEventListener('abort', () => ac.abort());
         let got = 0;
         try {
-          const raw = await ai.chat({ model: st.model, messages: ai.findCasesPrompt(caseLines, lines.slice(0, 30000)), format: 'json', signal: ac.signal, onToken: (t) => { got += t.length; progress(base + span * Math.min(0.95, got / 900), `The secretary is reading ${numbered.length} item${numbered.length === 1 ? '' : 's'} (part ${b + 1} of ${batches.length})…`); } });
+          const raw = await ai.chat({ model: st.model, messages: ai.findCasesPrompt(caseLines, lines.slice(0, 30000)), format: 'json', maxTokens: 1500, signal: ac.signal, onToken: (t) => { got += t.length; progress(base + span * 0.97 * (1 - Math.exp(-got / 700)), `The secretary is reading ${numbered.length} item${numbered.length === 1 ? '' : 's'} (part ${b + 1} of ${batches.length})…`); } });
           const j = JSON.parse(raw);
           const taken = new Set();
           const pick = (a) => [...new Set((Array.isArray(a) ? a : []).map(Number))].filter(n => Number.isInteger(n) && n >= 1 && n <= numbered.length && !taken.has(n)).map(n => { taken.add(n); return numbered[n - 1]; });
@@ -2285,7 +2285,7 @@ function registerIpc() {
     try { const m = caseMaterial(name); timeline = m.timeline; for (const e of m.list.filter(e => !e.sent).slice(-3)) if (used.length < 10) add(e, 3000); } catch (_) {}
     const ptext = pts.map((p, i) => `${i + 1}. ${p.text}${p.notes ? ` (notes: ${p.notes})` : ''}\n${p.links.length ? p.links.map(l => { const u = used.find(x => x.id === l.id); return `   - ${u ? `[${u.n}] ` : ''}${l.title}${l.quote ? `: "${l.quote}"` : ''}`; }).join('\n') : '   - (no evidence linked)'}`).join('\n');
     const ac = new AbortController(), job = 'proof-' + Date.now(); aiJobs.set(job, ac);
-    let raw; try { raw = await ai.chat({ model: st.model, messages: ai.proofPrompt(name, meta.aim || '', ptext, timeline, parts.join('\n')), format: 'json', signal: ac.signal }); } finally { aiJobs.delete(job); }
+    let raw; try { raw = await ai.chat({ model: st.model, messages: ai.proofPrompt(name, meta.aim || '', ptext, timeline, parts.join('\n')), format: 'json', maxTokens: 2000, signal: ac.signal }); } finally { aiJobs.delete(job); }
     let j; try { j = JSON.parse(raw); } catch (_) { throw new Error('The secretary\'s answer couldn\'t be read. Try again.'); }
     const str = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
     const points = (Array.isArray(j.points) ? j.points : []).map(x => x || {}).map(x => ({ n: Number(x.n), strength: ['strong', 'some', 'weak'].includes(String(x.strength).toLowerCase()) ? String(x.strength).toLowerCase() : '', why: str(x.why, 300), more: str(x.more, 300) }))
