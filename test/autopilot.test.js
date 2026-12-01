@@ -122,3 +122,20 @@ test('a statement read with the wrong year: its transactions move by whole years
   assert.throws(() => s.shiftImportYears(r.importId, 0));
   void other;
 });
+
+test('importing a PDF statement again tidies the descriptions it read before, keeping categories', () => {
+  const s = fresh();
+  const first = s.importTransactions([{ key: 'p1', date: '2026-11-05', amount: -1820, description: 'Contactless Payment GREGGS BIRMINGHAM CSIS mobile number, we automatically send you alerts' }, { key: 'p2', date: '2026-11-04', amount: 8999, description: 'eBay' }], { bank: 'nationwide', account: 'Nationwide', loose: true, file: 'Nov 2026 Statement.pdf' });
+  const csv = s.importTransactions([{ key: 'c1', date: '2026-11-06', amount: -500, description: 'CSV ROW' }], { bank: 'nationwide', account: 'Nationwide', file: 'export.csv' });
+  const g = s.budget().transactions.find(t => /GREGGS/.test(t.description)); g.categoryId = 'eatout';
+  const e = s.budget().transactions.find(t => t.description === 'eBay'); e.description = 'eBay sale (mine)'; e.edited = true;
+  const again = s.importTransactions([{ key: 'q1', date: '2026-11-05', amount: -1820, description: 'Contactless Payment GREGGS BIRMINGHAM' }, { key: 'q2', date: '2026-11-04', amount: 8999, description: 'eBay O*2276' }, { key: 'q3', date: '2026-11-06', amount: -500, description: 'CSV ROW from pdf' }], { bank: 'nationwide', account: 'Nationwide', loose: true, file: 'Nov 2026 Statement.pdf' });
+  assert.equal(again.added, 0); assert.equal(again.duplicates, 3); assert.equal(again.refreshed, 1);
+  const tx = s.budget().transactions;
+  assert.equal(tx.length, 3);
+  assert.equal(tx.find(t => t.amount === -1820).description, 'Contactless Payment GREGGS BIRMINGHAM');
+  assert.equal(tx.find(t => t.amount === -1820).categoryId, 'eatout');
+  assert.equal(tx.find(t => t.amount === 8999).description, 'eBay sale (mine)', 'your own change stays');
+  assert.equal(tx.find(t => t.amount === -500).description, 'CSV ROW', 'a CSV row isn\'t replaced by a PDF read');
+  void first; void csv;
+});

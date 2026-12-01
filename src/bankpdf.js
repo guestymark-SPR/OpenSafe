@@ -126,11 +126,22 @@ function parse(pages, bankId) {
   const rows = [];
   let opening = null, closing = null, found = false, cols = null;
   for (const pg of pages) {
-    let inTable = false;
-    for (const l of lines(pg.words)) {
-      const h = findHeading(l);
-      if (h) { cols = h; inTable = true; found = true; continue; }
+    let inTable = false, lastCy = null, gaps = [];
+    for (const l0 of lines(pg.words)) {
+      const h = findHeading(l0);
+      if (h) { cols = h; inTable = true; found = true; lastCy = l0.cy; gaps = []; continue; }
       if (!inTable || !cols) continue;
+      // only the words inside the table's width: statements put boxes beside the table (Nationwide's "Receiving an
+      // international payment? BIC… IBAN…" and alerts text), which would otherwise end up in the descriptions
+      const left = Math.min(...cols.map(c => c.x0)) - 0.03, right = Math.max(...cols.map(c => c.x1)) + 0.03;
+      const inside = l0.words.filter(w => w.x0 >= left && w.x1 <= right + 0.05 && w.x0 <= right);
+      if (!inside.length) continue;
+      const l = { cy: l0.cy, h: l0.h, words: inside, text: inside.map(w => w.text).join(' ') };
+      // a big gap below the last row ends the table on this page (small print and notes come after it)
+      const gap = lastCy == null ? 0 : l.cy - lastCy, usual = gaps.length ? gaps.slice().sort((a, b) => a - b)[Math.floor(gaps.length / 2)] : null;
+      if (usual && gap > Math.max(usual * 3, l.h * 4)) { inTable = false; continue; }
+      if (lastCy != null && gap > 0) gaps.push(gap);
+      lastCy = l.cy;
       const low = l.text.toLowerCase();
       // balance lines
       const isBF = /(brought forward|balance from (your )?(last|previous) statement|opening balance|start balance|balance b\/?f)/.test(low);
@@ -141,6 +152,7 @@ function parse(pages, bankId) {
       // which column each word sits in: amounts by their right edge (numbers are right-aligned), text by overlap
       const near = (w, keys) => cols.filter(c => keys.includes(c.key)).map(c => ({ c, d: Math.min(Math.abs(w.x1 - c.x1), Math.abs((w.x0 + w.x1) / 2 - c.cx)) })).sort((a, b) => a.d - b.d)[0];
       const row = { date: null, desc: [], type: [], out: null, in: null, amount: null, balance: null, money: [] };
+      const moneyX = (() => { const xs = cols.filter(c => ['out', 'in', 'amount', 'balance'].includes(c.key)).map(c => c.x0); const dsc = cols.find(c => c.key === 'desc'); const mx = xs.length ? Math.min(...xs) : null; return mx != null && dsc && mx > dsc.x0 ? mx : null; })();
       let i = 0;
       const dcol = cols.find(c => c.key === 'date');
       if (dcol && l.words[0] && l.words[0].x0 < dcol.x1 + 0.04) { const d = dateAt(l.words, 0); if (d) { row.date = d; i = d.used; } }
@@ -148,6 +160,7 @@ function parse(pages, bankId) {
         const w = l.words[i], m = money(w.text);
         const n = m ? near(w, ['out', 'in', 'amount', 'balance']) : null;
         if (m && n && n.d < 0.08) { row.money.push({ key: n.c.key, m, x1: w.x1 }); continue; }
+        if (moneyX != null && w.x0 >= moneyX - 0.01) continue; // words (not amounts) over the money columns: notes beside the table
         const tcol = cols.find(c => c.key === 'type');
         if (tcol && w.x0 >= tcol.x0 - 0.01 && w.x1 <= tcol.x1 + 0.06 && !(cols.find(c => c.key === 'desc' && w.x0 >= c.x0 - 0.01))) row.type.push(w.text); else row.desc.push(w.text);
       }

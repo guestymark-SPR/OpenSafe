@@ -2698,9 +2698,24 @@ class Store {
     const B = require('./budget');
     const b = this.budget();
     const have = new Set(b.transactions.map(t => t.key));
-    if (loose) { const dup = new Set(this.alreadyImported(txs, { loose: true }).map(t => t.key)); txs = (txs || []).filter(t => { if (dup.has(t.key)) { have.add(t.key); } return true; }); }
+    // a PDF statement: the same date and amount counts as already in (one for one). If that one came from an
+    // earlier read of a PDF for this account and you haven't changed it, its description is read again from this
+    // one (so re-importing a statement after the reader improves tidies the descriptions and keeps the categories)
+    let refreshed = 0;
+    if (loose) {
+      const pdfImp = new Set((b.imports || []).filter(i => /\.pdf$/i.test(i.file || '')).map(i => i.id)), pool = new Map();
+      for (const t of b.transactions) { const k = t.date + '|' + t.amount; if (!pool.has(k)) pool.set(k, []); pool.get(k).push(t); }
+      for (const t of txs || []) {
+        if (!t || !t.key || have.has(t.key)) continue;
+        const list = pool.get(t.date + '|' + Math.round(t.amount)); if (!list || !list.length) continue;
+        const i = Math.max(0, list.findIndex(x => (x.account || '') === cleanString(account, 60)));
+        const old = list.splice(i, 1)[0]; have.add(t.key);
+        const desc = cleanString(t.description, 300);
+        if (desc && old.description !== desc && !old.edited && pdfImp.has(old.importId) && (old.account || '') === cleanString(account, 60)) { old.description = desc; old.type = cleanString(t.type, 60); refreshed++; }
+      }
+    }
     const imp = { id: uid(), at: nowIso(), bank: cleanString(bank, 20), account: cleanString(account, 60), file: cleanString(file, 120), added: 0 };
-    const res = { added: 0, duplicates: 0, categorised: 0, matched: 0, priceChanges: [], importId: imp.id };
+    const res = { added: 0, duplicates: 0, categorised: 0, matched: 0, priceChanges: [], importId: imp.id, refreshed };
     const fresh = [];
     for (const t of (Array.isArray(txs) ? txs : []).slice(0, 20000)) {
       if (!t || !t.key || have.has(t.key)) { res.duplicates++; continue; }

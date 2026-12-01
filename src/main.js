@@ -1849,10 +1849,10 @@ function registerIpc() {
     const acct = account || (bankcsv.BANKS.find(b => b.id === f.bank) || {}).name;
     let res;
     if (f.multi) { // each file is its own import, so one can be taken back on its own
-      res = { added: 0, duplicates: 0, categorised: 0, matched: 0, priceChanges: [], importIds: [], toGoals: 0 };
+      res = { added: 0, duplicates: 0, categorised: 0, matched: 0, priceChanges: [], importIds: [], toGoals: 0, refreshed: 0 };
       const parts = f.parts.filter(pt => pt.result && pt.result.ok).sort((a, b) => (a.result.transactions[0] || {}).date > (b.result.transactions[0] || {}).date ? 1 : -1);
       for (const pt of parts) { const x = store.importTransactions(pt.result.transactions, { bank: f.bank, account: acct, loose: !!pt.result.fromPdf, file: pt.name });
-        for (const k of ['added', 'duplicates', 'categorised', 'matched', 'toGoals']) res[k] += x[k] || 0; res.priceChanges.push(...x.priceChanges); res.importIds.push(x.importId); (res.oddDates = res.oddDates || []).push(...(x.oddDates || [])); }
+        for (const k of ['added', 'duplicates', 'categorised', 'matched', 'toGoals', 'refreshed']) res[k] += x[k] || 0; res.priceChanges.push(...x.priceChanges); res.importIds.push(x.importId); (res.oddDates = res.oddDates || []).push(...(x.oddDates || [])); }
       res.importId = res.importIds[res.importIds.length - 1];
       res.files = parts.length;
     } else {

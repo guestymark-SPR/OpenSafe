@@ -79,3 +79,18 @@ test('the statement year: best match with the full dates, Dec → Jan, never in 
   assert.strictEqual(bp.statementYear([{ d: { d: 20, m: 12 } }], [2025, 2026], [], new Date('2026-11-01T12:00:00Z')), 2025, 'on 1 Nov 2026, 20 December 2026 is still to come');
   assert.strictEqual(bp.statementYear(tx, [], [], today), null);
 });
+test('notes beside and below the table stay out of the descriptions (Nationwide)', () => {
+  const side = (text, y) => text.split(' ').map((t, i) => W(t, 1.02 + i * 0.05, y)); // beyond the Balance column
+  const rows = [
+    [W('01', 0.05, 0.13), W('Nov', 0.08, 0.13), W('Opening', 0.2, 0.13), W('balance', 0.26, 0.13), W('100.00', 0.9, 0.13), ...side('Receiving an', 0.13)],
+    [W('02', 0.05, 0.16), W('Nov', 0.08, 0.16), W('Contactless', 0.2, 0.16), W('Payment', 0.28, 0.16), ...side('International Payment?', 0.16)],
+    [W('PAN', 0.2, 0.18), W('PHARMACY', 0.24, 0.18), W('9.90', 0.63, 0.18), W('90.10', 0.9, 0.18), ...side('BIC NAIAGB21', 0.18)],
+    [W('03', 0.05, 0.21), W('Nov', 0.08, 0.21), W('Contactless', 0.2, 0.21), W('Payment', 0.28, 0.21), W('note', 0.64, 0.21)],
+    [W('GREGGS', 0.2, 0.23), W('BIRMINGHAM', 0.26, 0.23), W('18.20', 0.63, 0.23), W('71.90', 0.9, 0.23)],
+    // small print well below the table, in the description column
+    [W('CSIS', 0.2, 0.6), W('mobile', 0.25, 0.6), W('number,', 0.3, 0.6), W('we', 0.36, 0.6), W('automatically', 0.4, 0.6), W('send', 0.5, 0.6), W('alerts', 0.55, 0.6)]];
+  const pg = page(rows); pg.words = pg.words.map(w => Object.assign({}, w, { x0: w.x0 * 0.6, x1: w.x1 * 0.6 })); // table on the left 60% of the page
+  const r = bp.parse([pg], 'nationwide');
+  assert.deepStrictEqual(r.transactions.map(t => [t.date, t.amount, t.description]), [['2026-11-02', -990, 'Contactless Payment PAN PHARMACY'], ['2026-11-03', -1820, 'Contactless Payment GREGGS BIRMINGHAM']]);
+  assert.strictEqual(r.problemCount, 0, r.problems.join('; '));
+});
