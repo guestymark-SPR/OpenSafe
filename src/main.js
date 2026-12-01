@@ -605,7 +605,28 @@ async function readLibraryText() {
     }
   } finally { libReading = false; }
 }
-const readSoon = () => setTimeout(() => readLibraryText().catch(() => {}), 300);
+const readSoon = () => setTimeout(() => { readLibraryText().catch(() => {}); emailIndex().catch(() => {}); }, 300);
+// ---------- the Emails page: read the details of emails added before 2.68 (who to, the time, attachments, first lines) ----------
+const mailmeta = require('./mailmeta');
+let mailIndexing = false;
+async function emailIndex() {
+  if (mailIndexing || !store || store.isLocked()) return;
+  mailIndexing = true;
+  try {
+    let n = 0;
+    for (const e of store.libraryView()) {
+      if (e.kind !== 'data' || e.email) continue;
+      const f = e.files.find(x => mailmeta.isEmailName(x.name));
+      if (!f) continue;
+      let info = null;
+      try { const { buffer } = store.readLibraryFile(e.id, f.id); info = mailmeta.read(f.name, buffer); } catch (_) { info = null; }
+      if (!store || store.isLocked()) break;
+      store.setLibraryEmail(e.id, info ? info.email : { snippet: '' }, info ? { from: info.from, docDate: info.docDate } : null);
+      if (++n % 20 === 0) { libChanged(); await new Promise(r => setTimeout(r, 50)); }
+    }
+    if (n) libChanged();
+  } finally { mailIndexing = false; }
+}
 
 /** Add files from disk. Documents: all the files become one document. Data: one entry per file. */
 async function addLibraryPaths(kind, paths, entryId, fields, opts) {
@@ -640,7 +661,7 @@ async function addLibraryBuffers(kind, files, entryId, fields, { askDuplicates =
     const found = store.findLibraryFiles(files.map(f => f.buf));
     const dups = files.map((f, i) => found[i] ? { f, at: found[i] } : null).filter(Boolean);
     if (dups.length && win && !win.isDestroyed()) {
-      const where = (d) => `${d.f.name} — already in ${d.at.kind === 'data' ? 'Data' : 'Documents'}: "${d.at.title}"`;
+      const where = (d) => `${d.f.name} — already in ${d.at.kind === 'data' ? 'Emails' : 'Documents'}: "${d.at.title}"`;
       const c = await dialog.showMessageBox(win, { type: 'question', title: 'Already in OpenSafe', noLink: true, defaultId: 0, cancelId: 0,
         buttons: [dups.length === files.length ? 'Don\'t add' : 'Skip those', 'Add anyway'],
         message: dups.length === 1 ? 'This file is already in OpenSafe.' : `${dups.length} of these files are already in OpenSafe.`,
@@ -650,8 +671,7 @@ async function addLibraryBuffers(kind, files, entryId, fields, { askDuplicates =
   }
   const detailsFor = (f) => {
     const base = { title: f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').slice(0, 200) };
-    if (/\.eml$/i.test(f.name)) { try { const i = doctext.emailInfo(f.buf); return { title: i.subject || base.title, from: i.from, docDate: i.date, folder: 'Emails' }; } catch (_) { /* use the name */ } }
-    if (/\.msg$/i.test(f.name)) { try { const i = doctext.msgInfo(f.buf); return { title: i.subject || base.title, from: i.from, docDate: i.date, folder: 'Emails' }; } catch (_) { /* use the name */ } }
+    if (mailmeta.isEmailName(f.name)) { try { const i = mailmeta.read(f.name, f.buf); return Object.assign(i, { title: i.title || base.title }); } catch (_) { /* use the name */ } }
     return base;
   };
   if (entryId) {
@@ -716,7 +736,7 @@ async function addLibraryFolder(kind, dir) {
     const c = await dialog.showMessageBox(win, { type: 'question', title: 'Already in OpenSafe', noLink: true, defaultId: 0, cancelId: 0,
       buttons: [dups.length === todo.length ? 'Don\'t add' : 'Skip those', 'Add anyway'],
       message: `${dups.length} of the ${ok.length} files in this folder ${dups.length === 1 ? 'is' : 'are'} already in OpenSafe.`,
-      detail: dups.slice(0, 12).map(d => `${path.basename(d.f.path)} — already in ${d.at.kind === 'data' ? 'Data' : 'Documents'}: "${d.at.title}"`).join('\n') + (dups.length > 12 ? `\n…and ${dups.length - 12} more` : '') });
+      detail: dups.slice(0, 12).map(d => `${path.basename(d.f.path)} — already in ${d.at.kind === 'data' ? 'Emails' : 'Documents'}: "${d.at.title}"`).join('\n') + (dups.length > 12 ? `\n…and ${dups.length - 12} more` : '') });
     if (c.response === 0) { const skip = new Set(dups.map(d => d.f)); res.skipped.push(...dups.map(d => ({ name: path.basename(d.f.path), id: d.at.id, title: d.at.title }))); todo = todo.filter(f => !skip.has(f)); }
   }
   // then in small batches, so a big folder doesn't fill the memory
@@ -926,9 +946,11 @@ function registerIpc() {
   // Documents and Data
   const libFilters = [{ name: 'All files', extensions: ['*'] }, { name: 'Documents', extensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'doc', 'docx', 'odt', 'rtf', 'txt', 'xls', 'xlsx', 'ods', 'csv', 'ppt', 'pptx', 'eml', 'msg', 'htm', 'html'] }];
   h('lib:pick', async (kind, entryId) => {
-    const r = await dialog.showOpenDialog(win, { title: entryId ? 'Add files' : kind === 'document' ? 'Add a document (choose all its pages or files)' : 'Add files to Data', properties: ['openFile', 'multiSelections'], filters: libFilters });
+    const mail = kind === 'email';
+    const r = await dialog.showOpenDialog(win, { title: entryId ? 'Add files' : mail ? 'Import emails (choose one or more .eml or .msg files)' : kind === 'document' ? 'Add a document (choose all its pages or files)' : 'Add files to Emails', properties: ['openFile', 'multiSelections'],
+      filters: mail ? [{ name: 'Saved emails', extensions: ['eml', 'msg'] }, { name: 'All files', extensions: ['*'] }] : libFilters });
     if (r.canceled) return { added: 0, ids: [], errors: [] };
-    return addLibraryPaths(kind === 'data' ? 'data' : 'document', r.filePaths.slice(0, 200), entryId ? String(entryId) : '', undefined, { askDuplicates: true });
+    return addLibraryPaths(kind === 'data' || mail ? 'data' : 'document', r.filePaths.slice(0, 200), entryId ? String(entryId) : '', undefined, { askDuplicates: true });
   });
   // ---------- emails from a mailbox file (.mbox): Gmail's download, Thunderbird, Apple Mail ----------
   let mboxNow = null;
@@ -960,7 +982,7 @@ function registerIpc() {
     return res;
   });
   h('lib:pickFolder', async (kind) => {
-    const r = await dialog.showOpenDialog(win, { title: kind === 'data' ? 'Choose a folder to add to Data' : 'Choose a folder of documents to add', properties: ['openDirectory'] });
+    const r = await dialog.showOpenDialog(win, { title: kind === 'data' ? 'Choose a folder to add to Emails (other files)' : 'Choose a folder of documents to add', properties: ['openDirectory'] });
     if (r.canceled || !r.filePaths[0]) return null;
     return addLibraryFolder(kind === 'data' ? 'data' : 'document', r.filePaths[0]);
   });
@@ -1004,7 +1026,7 @@ function registerIpc() {
     const res = { added: 0, ids: [], errors: [] };
     const send = (x) => { if (win && !win.isDestroyed()) win.webContents.send('scan:progress', x); };
     for (const kind of ['document', 'data']) {
-      const mine = list.filter(f => (['.xlsx', '.xls', '.csv', '.ods'].includes(f.ext) ? 'data' : 'document') === kind);
+      const mine = list.filter(f => (['.eml', '.msg'].includes(f.ext) ? 'data' : 'document') === kind); // emails to Emails, everything else to Documents
       for (let i = 0; i < mine.length; i += 20) {
         const batch = [];
         for (const f of mine.slice(i, i + 20)) { try { batch.push({ name: f.name, buf: await fs.promises.readFile(f.path), fields: { folder: pcscan.folderFor(f), noInbox: true } }) /* old papers: not for the Inbox */; } catch (e) { res.errors.push(`${f.name}: ${e.message}`); } }
@@ -1454,9 +1476,14 @@ function registerIpc() {
       if (err) throw new Error(err);
       return true;
     }
-    if (how === 'data') { // keep it in Data as its own entry
+    if (how === 'data') { // keep it in Emails (other files) as its own entry
       const res = await addLibraryBuffers('data', [{ name: a.name, buf: a.bytes }], '', { folder: 'Email attachments' });
       return res;
+    }
+    if (how === 'doc') { // add it to Documents, dated and from the same as the email it came with
+      const e = store.getLibraryEntry(String(id));
+      const fields = { from: e.from || '', docDate: e.docDate || '', caseName: e.caseName || '', notes: 'Attached to the email "' + ((e.email && e.email.subject) || e.title || '') + '"' };
+      return addLibraryBuffers('document', [{ name: a.name, buf: a.bytes }], '', fields, { each: true });
     }
     const r = await dialog.showSaveDialog(win, { title: 'Save attachment', defaultPath: path.join(app.getPath('documents'), a.name) });
     if (r.canceled || !r.filePath) return null;

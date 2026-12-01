@@ -584,6 +584,12 @@ class Store {
       e.posting = { method: m, tracking: cleanString(post.tracking, 40).toUpperCase().replace(/\s+/g, ''), postedOn: cleanDate(post.postedOn), deliveredOn: cleanDate(post.deliveredOn), signedBy: cleanString(post.signedBy, 80) };
       if (!m && !e.posting.tracking && !e.posting.postedOn && !e.posting.deliveredOn) delete e.posting;
     }
+    const em = get('email'); // a saved email's details (see mailmeta.js), for the Emails page
+    if (em && typeof em === 'object') {
+      const at = cleanString(em.at, 40);
+      e.email = { subject: cleanString(em.subject, 200), addr: cleanString(em.addr, 200).toLowerCase(), to: cleanString(em.to, 300), at: !isNaN(Date.parse(at)) ? at : '', atts: Math.max(0, Math.min(999, Math.round(Number(em.atts) || 0))),
+        names: (Array.isArray(em.names) ? em.names : []).map(n => cleanString(n, 120)).filter(Boolean).slice(0, 20), snippet: cleanString(em.snippet, 240), msgId: cleanString(em.msgId, 200), inReplyTo: cleanString(em.inReplyTo, 200) };
+    }
     e.tags = cleanTags(get('tags'));
     e.assetIds = (Array.isArray(get('assetIds')) ? get('assetIds') : []).map(x => cleanString(x, 80)).filter(Boolean).slice(0, 200);
     if (existing && LIBRARY_DOC_TYPES.includes(existing.prevDocType)) e.prevDocType = existing.prevDocType;
@@ -702,6 +708,18 @@ class Store {
     if (e.marks) e.marks = e.marks.filter(m => m.fileId !== fileId);
     try { fs.unlinkSync(this.attachmentPath(e.id, f.file)); } catch (_) { /* already gone */ }
     e.updatedAt = nowIso();
+    this.save();
+    return true;
+  }
+  /** Store a saved email's details (from mailmeta.read), read after it was added. */
+  setLibraryEmail(id, email, fill) {
+    let found;
+    try { found = this._libFind(id); } catch (_) { return false; }
+    const n = this._normaliseLibrary({ email: email || {} }, found.e);
+    found.e.email = n.email;
+    // who it's from and its date, if they were never filled in (nothing you typed is changed)
+    if (fill && !found.e.from && fill.from) found.e.from = cleanString(fill.from, 200);
+    if (fill && !found.e.docDate && fill.docDate) found.e.docDate = cleanDate(fill.docDate);
     this.save();
     return true;
   }
@@ -1433,7 +1451,7 @@ class Store {
     for (const kind of LIBRARY_KINDS) {
       const ps = new Set();
       for (const f of [...lib.filter(e => e.kind === kind).map(e => e.folder), ...(this.data.libFolderList || []).filter(f => f.kind === kind).map(f => f.path)]) { const parts = (f || '').split(' / ').filter(Boolean); parts.forEach((_, i) => ps.add(parts.slice(0, i + 1).join(' / '))); }
-      group(kind === 'document' ? 'docfolder' : 'datafolder', kind === 'document' ? 'Folders in Documents' : 'Folders in Data', [...ps], (p) => lib.filter(e => e.kind === kind && (e.folder === p || (e.folder || '').startsWith(p + ' / '))).length);
+      group(kind === 'document' ? 'docfolder' : 'datafolder', kind === 'document' ? 'Folders in Documents' : 'Folders in Emails', [...ps], (p) => lib.filter(e => e.kind === kind && (e.folder === p || (e.folder || '').startsWith(p + ' / '))).length);
     }
     const cases = [...new Set(lib.map(e => e.caseName).filter(Boolean))];
     group('case', 'Cases', cases, (c) => lib.filter(e => e.caseName === c).length);

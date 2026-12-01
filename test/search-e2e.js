@@ -71,7 +71,8 @@ app.on('browser-window-created', (_e, win) => {
       await js(`document.querySelector('.head [data-action=libAdd]').click()`); await wait(2000);
       R.msgEntries = await js(`window.keep.getData().then(d => d.data.library.filter(e => e.kind === 'data').map(e => e.title + ' [' + e.folder + '] ' + e.docDate))`);
       await js(`(b => { b.dataset.nav = 'files'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
-      await js(`[...document.querySelectorAll('#libList tbody tr')].find(r => r.innerText.includes('Attach and inline')).click()`); await wait(800);
+      R.msgRow = await js(`[...document.querySelectorAll('#mailList .mrow')].map(r => r.querySelector('.mr2').innerText.trim())`);
+      await js(`window.keep.getData().then(d => d.data.library.find(e => e.title === 'Attach and inline').id).then(id => (b => { b.dataset.action = 'libOpen'; b.dataset.lib = id; document.body.append(b); b.click(); b.remove(); })(document.createElement('button')))`); await wait(800);
       await js(`document.querySelector('.btn[data-action=libFileView]').click()`); await wait(2000);
       R.msgReader = await js(`({ head: document.querySelector('.vmhead').innerText.replace(/\\s+/g, ' '), inlinePicture: (document.querySelector('.vframe') && [...document.querySelector('.vframe').contentDocument.images].map(i => i.naturalWidth)) || [] })`);
       await shot('s4-outlook');

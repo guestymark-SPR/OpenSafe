@@ -213,7 +213,7 @@
     $('docList').replaceChildren(...docs.map(d => {
       const el = document.createElement('div'); el.className = 'item'; el.dataset.doc = d.id;
       const fl = d.files || [], pic = d.pages[0] ? d.pages[0].blob : (fl.find(f => /^image\/(jpeg|png|webp|gif)/.test(f.type)) || {}).blob;
-      el.innerHTML = `${pic ? `<img src="${blobUrl(pic)}" alt="">` : `<div class="ph">${fl.length ? '📎' : '📄'}</div>`}<div class="t"><div class="n">${esc(d.title)}</div><div class="m">${esc(fl.length ? (d.kind === 'data' ? 'Data' : 'Document') + ' · shared from another app' : [d.docType, d.from].filter(Boolean).join(' · ')) || '&nbsp;'}</div><div class="m">${fl.length ? `${fl.length} file${fl.length === 1 ? '' : 's'}` : `${d.pages.length} page${d.pages.length === 1 ? '' : 's'}`}</div></div>${d.exportedAt ? '<span class="pill done">Exported</span>' : '<span class="pill">New</span>'}`;
+      el.innerHTML = `${pic ? `<img src="${blobUrl(pic)}" alt="">` : `<div class="ph">${fl.length ? '📎' : '📄'}</div>`}<div class="t"><div class="n">${esc(d.title)}</div><div class="m">${esc(fl.length ? (d.kind === 'data' ? 'Email' : 'Document') + ' · shared from another app' : [d.docType, d.from].filter(Boolean).join(' · ')) || '&nbsp;'}</div><div class="m">${fl.length ? `${fl.length} file${fl.length === 1 ? '' : 's'}` : `${d.pages.length} page${d.pages.length === 1 ? '' : 's'}`}</div></div>${d.exportedAt ? '<span class="pill done">Exported</span>' : '<span class="pill">New</span>'}`;
       return el;
     }));
     $('changes').classList.toggle('hidden', !updates.length);
@@ -1209,7 +1209,7 @@
     const snip = (d) => { const w = words.find(x => (d.text || '').toLowerCase().includes(x)); if (!w) return ''; const i = d.text.toLowerCase().indexOf(w); return '…' + d.text.slice(Math.max(0, i - 40), i + w.length + 50).replace(/\s+/g, ' ') + '…'; };
     sheet(`<h2>📄 Documents</h2>
       <input type="search" id="docQ" placeholder="Search titles, senders and the words in them" value="${esc(docQ)}" class="fullsearch">
-      ${list.length ? `<ul class="stocklist">${list.map(d => `<li data-act="doc" data-id="${d.id}">${esc(d.title)}<small>${esc([d.kind === 'document' ? d.docType : (d.folder || 'Data'), d.from, ukDate(d.docDate), d.ref ? 'Ref ' + d.ref : ''].filter(Boolean).join(' · '))}</small>${words.length && snip(d) ? `<small>${esc(snip(d))}</small>` : ''}</li>`).join('')}</ul>` : `<p class="muted">${docs.length ? 'Nothing matches.' : 'No documents in this inventory file.'}</p>`}
+      ${list.length ? `<ul class="stocklist">${list.map(d => `<li data-act="doc" data-id="${d.id}">${esc(d.title)}<small>${esc([d.kind === 'document' ? d.docType : (d.folder || 'Emails'), d.from, ukDate(d.docDate), d.ref ? 'Ref ' + d.ref : ''].filter(Boolean).join(' · '))}</small>${words.length && snip(d) ? `<small>${esc(snip(d))}</small>` : ''}</li>`).join('')}</ul>` : `<p class="muted">${docs.length ? 'Nothing matches.' : 'No documents in this inventory file.'}</p>`}
       <p class="muted small">Copies chosen on the PC (right-click a document → Keep a copy on my phone), as they were when the file was saved.</p>
       <button class="btn" data-act="closeSheet">Close</button>`);
     const box = $('docQ');
@@ -1218,7 +1218,7 @@
   function showDoc(id) {
     const d = inv && (inv.docs || []).find(x => x.id === id);
     if (!d) return toast('That document isn\'t in the inventory on this phone.');
-    const rows = [['Type', d.kind === 'document' ? d.docType : (d.folder || 'Data')], ['From', d.from], ['Date on it', ukDate(d.docDate)], ['Reference', d.ref], ['Reply or act by', ukDate(d.actBy)]].filter(([, v]) => v);
+    const rows = [['Type', d.kind === 'document' ? d.docType : (d.folder || 'Emails')], ['From', d.from], ['Date on it', ukDate(d.docDate)], ['Reference', d.ref], ['Reply or act by', ukDate(d.actBy)]].filter(([, v]) => v);
     const items = (d.assetIds || []).map(x => inv.items.find(a => a.id === x)).filter(Boolean);
     sheet(`<div class="detail"><h2>${esc(d.title)}</h2>
       <div class="kv">${rows.map(([k, v]) => `<div><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`).join('')}</div>
@@ -1791,7 +1791,7 @@
     if (d.files && d.files.length) { // shared from another app: kept as they are
       dscan = { doc: d, editing: true };
       sheet(`<h2>📎 ${esc(d.title)}</h2><ul class="stocklist">${d.files.map(f => `<li>${esc(f.name)}<small>${esc(sizeText(f.blob.size))}</small></li>`).join('')}</ul>
-        <p class="muted small">${d.exportedAt ? `Exported to the PC on ${ukDate(d.exportedAt.slice(0, 10))}. You can delete the phone's copy to free up space.` : `Goes to ${d.kind === 'data' ? 'Data' : 'Documents'} on the PC with your next export.`}</p>
+        <p class="muted small">${d.exportedAt ? `Exported to the PC on ${ukDate(d.exportedAt.slice(0, 10))}. You can delete the phone's copy to free up space.` : `Goes to ${d.kind === 'data' ? 'Emails' : 'Documents'} on the PC with your next export.`}</p>
         <button class="btn danger" data-act="docDelete">Delete from this phone</button><button class="btn" data-act="closeSheet">Close</button>`);
       return;
     }
@@ -2612,11 +2612,11 @@
     if (!waiting.length) return false;
     const g = sharedNow = waiting[0];
     const first = g.files[0].name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ');
-    const looksData = g.files.every(f => /\.(eml|msg|xlsx?|csv|docx?|txt)$/i.test(f.name) || /^(text\/|message\/)/.test(f.type));
+    const looksData = g.files.every(f => /\.(eml|msg)$/i.test(f.name) || /^message\//.test(f.type));
     sheet(`<h2>📎 Shared to OpenSafe</h2>
       <ul class="stocklist">${g.files.map(f => `<li>${esc(f.name)}<small>${esc(sizeText(f.blob.size))}</small></li>`).join('')}</ul>
       <label>Title<input id="shTitle" value="${esc(g.files.length === 1 ? first : first + ' and ' + (g.files.length - 1) + ' more')}" maxlength="200"></label>
-      <label>Keep in<select id="shKind"><option value="document" ${looksData ? '' : 'selected'}>Documents (letters and papers)${g.files.length > 1 ? ', as one document' : ''}</option><option value="data" ${looksData ? 'selected' : ''}>Data (emails and other files)</option></select></label>
+      <label>Keep in<select id="shKind"><option value="document" ${looksData ? '' : 'selected'}>Documents (letters and papers)${g.files.length > 1 ? ', as one document' : ''}</option><option value="data" ${looksData ? 'selected' : ''}>Emails (saved emails)</option></select></label>
       <p class="muted small">Kept on this phone until your next <b>Send to PC</b>. The files go across as they are.</p>
       <button class="btn primary" data-act="sharedSave">Save</button><button class="btn" data-act="sharedDrop">Don't keep</button>`);
     return true;
@@ -2630,7 +2630,7 @@
     for (const [t, fs] of list) await putDoc({ id: uid(), createdAt: now, kind, title: t, docType: kind === 'document' ? 'Letter' : '', pages: [], files: fs.map(f => ({ name: f.name, type: f.type, blob: f.blob })) });
     await sharedForget(g); sharedNow = null;
     closeSheet(); await renderList();
-    toast(`✓ Saved. It goes to ${kind === 'data' ? 'Data' : 'Documents'} on the PC with your next export.`, 4000);
+    toast(`✓ Saved. It goes to ${kind === 'data' ? 'Emails' : 'Documents'} on the PC with your next export.`, 4000);
     showShared();
   }
 

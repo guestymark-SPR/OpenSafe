@@ -556,9 +556,9 @@
     const when = (t) => t ? new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '';
     if (!w.folder) return `<div class="card tile adv" id="watchCard"><h2>${icon('folder')}Watch a folder</h2>
       <p class="muted">Anything saved into a folder you choose (your scanner's folder, or a folder you save emails and downloads into) is added to OpenSafe by itself, then moved into an <b>Added to OpenSafe</b> folder inside it.</p>
-      <div class="acts"><button class="btn primary" data-action="watchChoose" data-kind="document">${icon('letter')}Watch a folder for Documents…</button><button class="btn" data-action="watchChoose" data-kind="data">${icon('folder')}For Data…</button></div></div>`;
+      <div class="acts"><button class="btn primary" data-action="watchChoose" data-kind="document">${icon('letter')}Watch a folder for Documents…</button><button class="btn" data-action="watchChoose" data-kind="data">${icon('mail')}For Emails…</button></div></div>`;
     return `<div class="card tile adv" id="watchCard"><h2>${icon('folder')}Watch a folder</h2>
-      <p style="margin:0 0 6px">${w.lastError ? `<span style="color:var(--bad)">${icon('alert')}${esc(w.lastError)}</span>` : `${icon('check')}Watching: new files go to <b>${w.kind === 'data' ? 'Data' : 'Documents'}</b>`}</p>
+      <p style="margin:0 0 6px">${w.lastError ? `<span style="color:var(--bad)">${icon('alert')}${esc(w.lastError)}</span>` : `${icon('check')}Watching: new files go to <b>${w.kind === 'data' ? 'Emails' : 'Documents'}</b>`}</p>
       <p class="muted small" style="margin:0"><span class="mono">${esc(w.folder)}</span>${w.added ? `<br>${w.added} added so far${w.lastName ? `, last: ${esc(w.lastName)} (${esc(when(w.lastAt))})` : ''}` : ''}</p>
       <p class="faint" style="margin:8px 0 0">Each file becomes its own ${w.kind === 'data' ? 'entry' : 'document'}. A file already in OpenSafe is just moved aside. While OpenSafe is locked or closed, files wait in the folder. This setting is for this PC only.</p>
       <div class="acts"><button class="btn" data-action="watchChoose" data-kind="${w.kind === 'data' ? 'data' : 'document'}">Change folder…</button><button class="btn ghost" data-action="watchStop">Stop watching</button></div></div>`;
@@ -639,12 +639,16 @@
   }
   const vaultPill = (a) => a.inVault ? `<span class="pill vault">${icon('lock')}Vault</span>` : '';
 
-  // ---------- Documents and Data ----------
-  // Documents: scanned letters and papers. Data: saved emails, PDFs, Word files, photos and anything else.
+  // ---------- Documents and Emails ----------
+  // Documents: scanned letters and papers. Emails: saved emails (.eml, .msg, .mbox), plus any other files kept there ("Other files").
+  // (Emails is stored as the kind 'data', its name before 2.68.)
   const LIB = {
     docs: { kind: 'document', title: 'Documents', one: 'document', many: 'documents', add: 'Add document…' },
-    files: { kind: 'data', title: 'Data', one: 'entry', many: 'entries', add: 'Add files…' }
+    files: { kind: 'data', title: 'Emails', one: 'file', many: 'files', add: 'Add files…' }
   };
+  const isMail = (e) => !!e.email || (e.files || []).some(f => /\.(eml|msg)$/i.test(f.name));
+  /** The entries a page lists: on Emails, either the emails or the other files, by the tab that's open. */
+  const libPageEntries = (kind) => { const all = libEntries(kind); if (kind !== 'data' || state.view !== 'files') return all; return state.mailTab === 'other' ? all.filter(e => !isMail(e)) : all.filter(isMail); };
   const libKindPage = (kind) => kind === 'data' ? 'files' : 'docs';
   const libEntries = (kind) => (state.snap.data.library || []).filter(e => e.kind === kind);
   const libEntry = (id) => (state.snap.data.library || []).find(e => e.id === id);
@@ -684,7 +688,8 @@
   }
   function libFiltered(kind) {
     const f = state.lf || {};
-    let list = libEntries(kind);
+    let list = libPageEntries(kind);
+    if (f.att === 'yes') list = list.filter(e => e.email && e.email.atts); else if (f.att === 'no') list = list.filter(e => !(e.email && e.email.atts));
     if (f.q && state.libHits) list = list.filter(e => state.libHits.has(e.id));
     if (kind === 'document' && f.type) list = list.filter(e => e.docType === f.type);
     if (kind === 'data' && f.folder) list = list.filter(e => (f.folder === '(none)' ? !e.folder : e.folder === f.folder));
@@ -702,14 +707,15 @@
     list.sort((a, b) => by === 'title' ? key(a).localeCompare(key(b), 'en-GB') : key(b).localeCompare(key(a)));
     return list;
   }
-  function viewLibrary(page) {
+  function viewLibrary(page, bare) {
+    if (page === 'files' && !bare) return viewEmails();
     const L = LIB[page], kind = L.kind;
-    const all = libEntries(kind);
+    const all = libPageEntries(kind);
     if (state.lfPage !== page) { state.lf = { sort: 'added' }; state.libHits = null; state.lfPage = page; }
     const f = state.lf;
     const binN = (state.snap.data.libBin || []).filter(b => b.kind === kind).length;
     const vaultLocked = state.snap.security.vault.exists && !state.snap.security.vault.unlocked;
-    const head = `<div class="head"><h1>${L.title}</h1><span class="sub">${all.length} ${all.length === 1 ? L.one : L.many}</span><span class="spacer"></span>
+    const head = bare ? '' : `<div class="head"><h1>${L.title}</h1><span class="sub">${all.length} ${all.length === 1 ? L.one : L.many}</span><span class="spacer"></span>
       <button class="btn askbtn" data-action="libAsk" title="Ask anything about your papers, items and projects">${icon('users')}Ask the secretary…</button>
       ${dd('More', [kind === 'document' && { label: 'New case…', action: 'libCaseNew', icon: 'clipboard' }, kind === 'document' && { label: 'Log a phone call…', action: 'libCallNew', icon: 'phone' }, kind === 'document' && '-',
         { label: 'Find documents on this PC…', action: 'pcFind', icon: 'search' },
@@ -718,7 +724,7 @@
       <button class="btn primary" data-action="libAdd" data-kind="${kind}">${icon('plus')}${L.add}</button></div>`;
     const intro = kind === 'document'
       ? `<p class="lead">Keep an electronic copy of important letters and papers: bills, bank and pension letters, medical and legal letters, certificates. OpenSafe reads the words in them so you can search, and you can set a "reply by" date to get a reminder.</p>`
-      : `<p class="lead">Keep files you want safe and in one place: saved emails (.eml or .msg), PDFs, Word and Excel files, photos and anything else. OpenSafe reads the words in most of them so you can search.</p>`;
+      : `<p class="lead">Other files kept with your emails, such as PDFs, Word and Excel files and photos. OpenSafe reads the words in most of them so you can search. Letters and papers belong in <a href="#" data-nav="docs">Documents</a>.</p>`;
     if (!all.length) return head + intro + `<div class="card empty droplib" id="libDrop" style="max-width:760px">
         <p style="margin-top:0"><b>Nothing here yet.</b> Drag files anywhere on this page, or use <b>${L.add}</b>.</p>
         ${kind === 'document' ? `<p class="muted" style="margin-bottom:0">${icon('phone')}To scan a paper letter, use OpenSafe Capture on your phone: tap <b>Scan → Scan a document</b>, photograph each page, then <b>Export to PC</b> and import the file here (<b>Phone app → Import from phone…</b>). Each scan becomes one PDF, and its words are read on this PC.</p>` : `<p class="muted" style="margin-bottom:0">To keep an email, drag it from your email program onto this page, or save it as a file first (in Outlook: <b>File → Save As</b>, or drag the email to a folder) and add that file here. The text of .eml emails can be searched; .msg files are stored but not searched.</p>`}
@@ -737,6 +743,166 @@
       ${reading ? `<p class="faint small" style="margin:-6px 0 10px">${icon('search')}Reading the words in ${reading} file${reading === 1 ? '' : 's'}… They can be searched once this finishes.</p>` : ''}
       ${vaultLocked ? `<p class="faint small" style="margin:-6px 0 10px">${icon('lock')}Anything in the vault is hidden. <a href="#" data-nav="vault">Unlock the vault</a> to see and search it.</p>` : ''}
       <div id="libList" class="droplib">${libListHtml(kind)}</div>`;
+  }
+  // ---------- Emails: conversations on the left, the one you pick on the right ----------
+  /** The subject without Re:, Fwd: and the like (the same as mailmeta.js), so replies sit with the email they answer. */
+  const mailThreadKey = (subject) => { let t = String(subject || '').trim(), was; do { was = t; t = t.replace(/^\s*((re|fw|fwd|aw|wg|sv|vs|antw|rif|tr)\s*(\[\d+\])?\s*:|\[[^\]]{1,30}\]\s*)/i, '').trim(); } while (t !== was); return t.toLowerCase().replace(/\s+/g, ' ') || '(no subject)'; };
+  const mailAt = (e) => (e.email && e.email.at) || (e.docDate ? e.docDate + 'T12:00:00Z' : e.createdAt);
+  /** "14:05" today, "Tue" this week, "3 Nov" this year, "3 Nov 2024" before. */
+  function mailWhen(iso, long) {
+    const d = new Date(iso); if (isNaN(d)) return '';
+    const now = new Date(), t = (x) => x.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    const hasTime = !/T12:00:00(\.000)?Z$/.test(iso) || !!long;
+    if (long) return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + (hasTime && !/T12:00:00(\.000)?Z$/.test(iso) ? ' at ' + t(d) : '');
+    if (d.toDateString() === now.toDateString()) return hasTime ? t(d) : 'Today';
+    if (now - d < 6 * 864e5 && now > d) return d.toLocaleDateString('en-GB', { weekday: 'short' });
+    return d.toLocaleDateString('en-GB', d.getFullYear() === now.getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  /** The email's title: yours if you changed it, otherwise its subject. */
+  const mailTitle = (e) => { const stem = (n) => String(n || '').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim(); const sub = e.email && e.email.subject; return sub && (!e.title || e.files.some(f => stem(f.name) === e.title)) ? sub : (e.title || sub || '(no subject)'); };
+  const mailWho = (e) => (e.sent ? 'Me' : '') || e.from || (e.email && e.email.addr) || 'Unknown sender';
+  function mailThreads() {
+    const groups = new Map();
+    for (const e of libFiltered('data')) {
+      const k = mailThreadKey((e.email && e.email.subject) || e.title);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(e);
+    }
+    const out = [...groups.entries()].map(([key, msgs]) => {
+      msgs.sort((a, b) => mailAt(a).localeCompare(mailAt(b)));
+      const last = msgs[msgs.length - 1];
+      const who = [...new Set(msgs.map(mailWho).map(x => x.split(/\s+/)[0] === 'Me' ? 'Me' : x))];
+      return { key, msgs, last, at: mailAt(last), who, atts: msgs.reduce((n, e) => n + ((e.email && e.email.atts) || 0), 0) };
+    });
+    const by = state.lf.sort || 'added';
+    if (by === 'title') out.sort((a, b) => mailTitle(a.last).localeCompare(mailTitle(b.last), 'en-GB'));
+    else out.sort((a, b) => b.at.localeCompare(a.at));
+    return out;
+  }
+  function mailListHtml(threads) {
+    if (!threads.length) return `<div class="mailnone faint">${state.lf.q || Object.keys(state.lf).some(k => !['sort', 'q'].includes(k) && state.lf[k]) ? 'No emails match. Try fewer words or clear the filters.' : 'No emails yet.'}</div>`;
+    const hits = state.libHits;
+    return threads.slice(0, 500).map(t => {
+      const snip = (hits && t.msgs.map(e => hits.get(e.id)).find(Boolean)) || (t.last.email && t.last.email.snippet) || '';
+      return `<div class="mrow${t.key === state.mailSel ? ' on' : ''}" role="button" tabindex="0" data-action="mailPick" data-k="${esc(t.key)}">
+        <div class="mr1"><span class="mav" aria-hidden="true">${esc((t.who[t.who.length - 1] || '?').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 1).toUpperCase() || '@')}</span><b class="ell">${esc(t.who.slice(-3).join(', '))}</b>${t.msgs.length > 1 ? `<span class="mcount" title="${t.msgs.length} emails">${t.msgs.length}</span>` : ''}<span class="mdate">${esc(mailWhen(t.at))}</span></div>
+        <div class="mr2 ell">${t.atts ? `<span class="mclip" title="${t.atts} attachment${t.atts === 1 ? '' : 's'}">${icon('clip')}</span>` : ''}${esc(mailTitle(t.last))}</div>
+        ${snip ? `<div class="mr3 ell">${hits && t.msgs.some(e => hits.get(e.id)) ? '…' + esc(snip) + '…' : esc(snip)}</div>` : ''}
+        ${t.last.caseName ? `<div class="mr4"><span class="pill">${icon('clipboard')}${esc(t.last.caseName)}</span></div>` : ''}</div>`;
+    }).join('') + (threads.length > 500 ? `<div class="mailnone faint">Showing the newest 500 conversations. Search to find older ones.</div>` : '');
+  }
+  function mailReadHtml(t) {
+    if (!t) return `<div class="mailempty">${icon('mail')}<p>Pick a conversation on the left to read it.</p></div>`;
+    state.mailOpen = state.mailOpen || new Set();
+    const last = t.msgs[t.msgs.length - 1];
+    const ids = JSON.stringify(t.msgs.map(e => e.id));
+    return `<div class="mrhead"><h2>${esc(mailTitle(last))}</h2>
+        <div class="mrmeta faint">${t.msgs.length} email${t.msgs.length === 1 ? '' : 's'}${last.caseName ? ` · in the case <a href="#" data-action="libCaseOpen" data-case="${esc(last.caseName)}">${esc(last.caseName)}</a>` : ''}</div>
+        <div class="mracts">${t.msgs.length > 1 ? `<button class="btn small" data-action="mailAll">${icon('down')}${t.msgs.every(e => state.mailOpen.has(e.id)) ? 'Close all' : 'Open all'}</button>` : ''}
+          ${dd('Conversation', [{ label: 'Put in a case…', action: 'libCaseSet', icon: 'clipboard', data: { ids } }, { label: 'Link to an item…', action: 'libLinkPick', icon: 'box', data: { ids } }, t.msgs.every(e => e.onPhone) ? { label: 'Take off my phone', action: 'libOnPhone', icon: 'phone', data: { ids, on: '' } } : { label: 'Keep a copy on my phone', action: 'libOnPhone', icon: 'phone', data: { ids, on: '1' } }, { label: t.msgs.length > 1 ? `Bundle PDF of all ${t.msgs.length}…` : 'Make a PDF…', action: 'libBundle', icon: 'printer', data: { ids } }, '-', { label: t.msgs.length > 1 ? `Delete all ${t.msgs.length}…` : 'Delete…', action: 'libDelMany', icon: 'trash', data: { ids } }], { cls: 'btn small' })}</div></div>
+      ${t.msgs.map((e, i) => {
+        const open = state.mailOpen.has(e.id) || i === t.msgs.length - 1;
+        const f = e.files.find(x => /\.(eml|msg)$/i.test(x.name)) || e.files[0];
+        const em = e.email || {};
+        return `<div class="mmsg${open ? ' open' : ''}" data-id="${esc(e.id)}">
+          <div class="mmh" role="button" tabindex="0" data-action="mailToggle" data-id="${esc(e.id)}">
+            <span class="mav" aria-hidden="true">${esc((mailWho(e).replace(/[^\p{L}\p{N}]/gu, '').slice(0, 1) || '@').toUpperCase())}</span>
+            <div class="mmw"><div><b>${esc(mailWho(e))}</b>${em.addr && em.addr !== (e.from || '').toLowerCase() ? ` <span class="faint">&lt;${esc(em.addr)}&gt;</span>` : ''}</div>
+              ${open ? `<div class="faint small">${em.to ? 'To ' + esc(em.to) : ''}</div>` : `<div class="faint small ell">${esc(em.snippet || '')}</div>`}</div>
+            <span class="mmd faint small">${em.atts ? icon('clip') : ''}${esc(mailWhen(mailAt(e), open))}</span>
+            <span class="menuwrap" data-stop="1"><button class="btn small ghost" data-action="moreMenu" title="More" aria-label="More">${icon('more')}</button><div class="menu hidden">
+              <button data-action="libOpen" data-lib="${esc(e.id)}">${icon('file')}Open on its own page</button>
+              <button data-action="aiExplain" data-id="${esc(e.id)}">${icon('search')}Explain this email (secretary)</button>
+              ${f ? `<button data-action="mailFileOpen" data-lib="${esc(e.id)}" data-file="${esc(f.id)}">${icon('upload')}Open in Outlook or another app</button>` : ''}
+              <button data-action="pinToggle" data-type="lib" data-id="${esc(e.id)}">${icon('pin')}Pin to Home</button>
+              <button data-action="libDelMany" data-ids="${esc(JSON.stringify([e.id]))}">${icon('trash')}Delete…</button></div></span></div>
+          ${open && f ? `<div class="mbody" data-lib="${esc(e.id)}" data-file="${esc(f.id)}"><div class="faint small mload">Opening…</div></div>` : ''}</div>`;
+      }).join('')}`;
+  }
+  function viewEmails() {
+    const page = 'files';
+    if (state.lfPage !== page) { state.lf = { sort: 'added' }; state.libHits = null; state.lfPage = page; }
+    const f = state.lf;
+    const all = libEntries('data'), mails = all.filter(isMail), other = all.filter(e => !isMail(e));
+    if (!state.mailTab) state.mailTab = !mails.length && other.length ? 'other' : 'mail'; // nothing but other files yet: show those first
+    if (state.mailTab === 'other' && !other.length) state.mailTab = 'mail';
+    const binN = (state.snap.data.libBin || []).filter(b => b.kind === 'data').length;
+    const head = `<div class="head"><h1>Emails</h1><span class="sub">${mails.length} email${mails.length === 1 ? '' : 's'}</span><span class="spacer"></span>
+      <button class="btn askbtn" data-action="libAsk" title="Ask anything about your emails, papers, items and projects">${icon('users')}Ask the secretary…</button>
+      ${dd('More', [{ label: 'Find emails and papers on this PC…', action: 'pcFind', icon: 'search' }, { label: 'Add a folder of files from the PC…', action: 'libAddFolder', data: { kind: 'data' }, icon: 'folder' },
+        { label: 'Add other files (not emails)…', action: 'libAdd', data: { kind: 'data' }, icon: 'plus' }, binN && '-', binN && { label: `Deleted (${binN})`, action: 'libBin', data: { kind: 'data' }, icon: 'trash' }])}
+      ${dd('Import emails', [{ label: 'Saved emails (.eml or .msg files)…', action: 'libAdd', data: { kind: 'email' }, icon: 'mail' }, { label: 'A mailbox file (.mbox), e.g. from Gmail…', action: 'mboxImport', data: { kind: 'data' }, icon: 'box' }, '-',
+        { label: 'How do I save emails from Outlook or Gmail?', action: 'mailHow', icon: 'help' }], { cls: 'btn primary', iconName: 'download' })}</div>`;
+    const tabs = other.length ? `<div class="vtabs mailtabs"><button class="${state.mailTab !== 'other' ? 'on' : ''}" data-action="mailTab" data-v="mail">${icon('mail')}Emails <span class="faint">${mails.length}</span></button><button class="${state.mailTab === 'other' ? 'on' : ''}" data-action="mailTab" data-v="other">${icon('folder')}Other files <span class="faint">${other.length}</span></button></div>` : '';
+    if (state.mailTab === 'other') return head + tabs + viewLibrary(page, true);
+    const vaultLocked = state.snap.security.vault.exists && !state.snap.security.vault.unlocked;
+    if (!mails.length) return head + tabs + `<div class="card empty droplib mailstart" id="libDrop" style="max-width:820px">
+        <h2 style="margin-top:0">${icon('mail')}Keep your important emails safe</h2>
+        <p>Emails about claims, bills, bookings and orders, kept on this PC with your letters, searchable by the words in them and in their attachments, and readable without the internet.</p>
+        <p><b>Drag saved emails onto this page</b>, or use <b>Import emails</b>. OpenSafe reads <b>.eml</b> and <b>.msg</b> files and <b>.mbox</b> mailbox files.</p>
+        ${mailHowHtml()}
+        ${vaultLocked ? `<p class="note" style="margin-bottom:0">Some emails may be in the vault. <a href="#" data-nav="vault">Unlock the vault</a> to see them.</p>` : ''}</div>`;
+    const threads = mailThreads();
+    if (!threads.some(t => t.key === state.mailSel)) state.mailSel = threads.length ? threads[0].key : '';
+    const sel = threads.find(t => t.key === state.mailSel);
+    const froms = (() => { const m = new Map(); mails.map(e => e.from).filter(Boolean).forEach(x => { const k = x.toLowerCase(); if (!m.has(k)) m.set(k, x); }); return [...m.values()].sort((a, b) => a.localeCompare(b, 'en-GB')); })();
+    const cases = [...new Set(mails.map(e => e.caseName).filter(Boolean))].sort();
+    const reading = mails.reduce((n, e) => n + (e.textPending || 0), 0);
+    return head + tabs + `<div class="libbar">
+        <div class="sidesearch libsearch">${icon('search')}<input id="libQ" type="search" placeholder="Search senders, subjects and the words inside emails and attachments" value="${esc(f.q || '')}" autocomplete="off"></div>
+        <div class="chips">${froms.length > 1 || f.from ? chip('From', 'from', f.from || '', [['', 'Anyone'], ...froms.map(x => [x, x])], '', false, 'setLF') : ''}
+          ${chip('When', 'when', f.when || '', [['', 'Any time'], ['30d', 'Last 30 days'], ['90d', 'Last 3 months'], ['year', 'This year'], ['lastyear', 'Last year'], ['12m', 'Last 12 months']], '', false, 'setLF')}
+          ${cases.length || f.caseName ? chip('Case', 'caseName', f.caseName || '', [['', 'Any case'], ...cases.map(x => [x, x]), ['(none)', 'Not in a case']], '', false, 'setLF') : ''}
+          ${chip('Attachments', 'att', f.att || '', [['', 'With or without'], ['yes', 'With attachments'], ['no', 'Without']], '', false, 'setLF')}
+          ${chip('Sort', 'sort', f.sort === 'title' ? 'title' : 'added', [['added', 'Newest first'], ['title', 'Subject A–Z']], 'added', true, 'setLF')}</div></div>
+      ${reading ? `<p class="faint small" style="margin:-6px 0 10px">${icon('search')}Reading the words in ${reading} email${reading === 1 ? '' : 's'}… They can be searched once this finishes.</p>` : ''}
+      ${vaultLocked ? `<p class="faint small" style="margin:-6px 0 10px">${icon('lock')}Anything in the vault is hidden. <a href="#" data-nav="vault">Unlock the vault</a> to see and search it.</p>` : ''}
+      <div class="mailpanes droplib" id="libList"><div class="maillist" id="mailList" aria-label="Conversations">${mailListHtml(threads)}</div><div class="mailread" id="mailRead">${mailReadHtml(sel)}</div></div>`;
+  }
+  /** How to get emails out of Outlook and Gmail as files (checked against Microsoft's and Google's help). */
+  function mailHowHtml() {
+    return `<div class="mailhow"><details open><summary><b>Outlook on the web</b> (outlook.com, Hotmail, Microsoft 365)</summary><p>Open the email, choose <b>More actions</b> (the three dots) → <b>Download</b>, and choose EML if it asks. Import the file here (.eml or .msg both work).</p></details>
+      <details><summary><b>Outlook on your PC</b> (classic Outlook)</summary><p>Drag the email from Outlook onto your desktop or straight onto this page. It's saved as a .msg file. You can drag several at once.</p></details>
+      <details><summary><b>Gmail</b></summary><p>For one email: open it, choose <b>More</b> (the three dots) → <b>Download message</b>. That saves an .eml file.<br>For lots: go to <b>takeout.google.com</b>, choose <b>Deselect all</b>, tick only <b>Mail</b> (under <b>All Mail data included</b> you can pick just some labels), and download it when it's ready. Unzip it, then use <b>Import emails → A mailbox file (.mbox)</b> and tick the ones to keep.</p></details></div>`;
+  }
+  // the reading pane: load each open email's words and pictures (nothing from the internet)
+  state.mailCache = state.mailCache || new Map();
+  async function mailLoadBodies() {
+    for (const el of $$('#mailRead .mbody')) {
+      const id = el.dataset.lib, fid = el.dataset.file;
+      let m = state.mailCache.get(fid);
+      if (!m) {
+        try { m = await keep.libView(id, fid); } catch (err) { el.innerHTML = `<p class="vnote">${icon('alert')}${esc(err.message)}</p>`; continue; }
+        state.mailCache.set(fid, m);
+        if (state.mailCache.size > 40) state.mailCache.delete(state.mailCache.keys().next().value);
+      }
+      if (!el.isConnected) continue;
+      if (m.kind !== 'email') { el.innerHTML = `<pre class="libtext libmsg vtext">${esc(m.text || m.why || 'This email could not be read.')}</pre>`; continue; }
+      el.innerHTML = `${m.cc ? `<div class="faint small" style="margin:0 0 8px">Cc ${esc(m.cc)}</div>` : ''}
+        ${m.attachments.length ? `<div class="vatts">${m.attachments.map(a => `<span class="vatt">${icon(fileKind(a.name)[1])}<span class="ell" title="${esc(a.name)}">${esc(a.name)}</span><span class="faint">${fileSize(a.size)}</span>
+          <span class="menuwrap"><button class="btn small" data-action="moreMenu" title="Attachment" aria-label="Attachment">${icon('more')}</button><div class="menu hidden">
+            <button data-action="mailAtt" data-how="open" data-lib="${esc(id)}" data-file="${esc(fid)}" data-i="${a.index}">${icon('upload')}Open</button>
+            <button data-action="mailAtt" data-how="save" data-lib="${esc(id)}" data-file="${esc(fid)}" data-i="${a.index}">${icon('download')}Save a copy…</button>
+            <button data-action="mailAtt" data-how="doc" data-lib="${esc(id)}" data-file="${esc(fid)}" data-i="${a.index}">${icon('letter')}Add to Documents</button></div></span></span>`).join('')}</div>` : ''}
+        ${m.remoteImages ? `<p class="vnote">${icon('lock')}${m.remoteImages} picture${m.remoteImages === 1 ? '' : 's'} from the internet ${m.remoteImages === 1 ? 'isn\'t' : 'aren\'t'} shown. OpenSafe never loads them, because they can tell the sender you opened the email.</p>` : ''}
+        ${m.html ? sandboxFrame(m.html, false) : `<pre class="libtext libmsg vtext">${esc(m.text || '')}</pre>`}`;
+      const fr = $('.vframe', el); if (fr) fitFrame(fr);
+    }
+  }
+  function mailShow(key) {
+    state.mailSel = key;
+    for (const r of $$('#mailList .mrow')) r.classList.toggle('on', r.dataset.k === key);
+    const t = mailThreads().find(x => x.key === key);
+    const rd = $('#mailRead'); if (!rd) return;
+    rd.innerHTML = mailReadHtml(t); rd.scrollTop = 0; a11y(rd);
+    mailLoadBodies();
+  }
+  function mailHowDialog() {
+    openModal(`<div class="dialog"><div class="dh"><h2>${icon('mail')}Saving emails to import</h2></div><div class="db">
+      <p style="margin-top:0">OpenSafe keeps copies of emails you choose. It doesn't sign in to your email account, so nothing is sent or deleted there.</p>
+      ${mailHowHtml()}
+      <p class="faint small" style="margin-bottom:0">Steps are from Microsoft's and Google's help pages; the menus may look a little different on your account.</p></div>
+      <div class="df"><button class="btn" data-action="close">Close</button><button class="btn primary" data-action="libAdd" data-kind="email">${icon('download')}Import emails…</button></div></div>`);
   }
   /** Filter chips that only appear when there's something to choose between. */
   function libExtraChips(all, f) {
@@ -1232,12 +1398,12 @@
     };
     state.mbPick = new Set();
     openModal(`<form class="dialog wide" id="mbForm"><div class="dh"><h2>Emails in ${esc(r.name)}</h2></div><div class="db" style="display:block">
-      <p class="muted" style="margin-top:0">${heads.length} email${heads.length === 1 ? '' : 's'}. Tick the ones to keep: each becomes its own entry in ${kind === 'document' ? 'Documents' : 'Data (in the Emails folder)'}, with its attachments, and its words can be searched. Emails already in OpenSafe are skipped.</p>
+      <p class="muted" style="margin-top:0">${heads.length} email${heads.length === 1 ? '' : 's'}. Tick the ones to keep: each is kept in ${kind === 'document' ? 'Documents' : 'Emails'} with its attachments, and its words can be searched. Emails already in OpenSafe are skipped.</p>
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><label class="f" style="flex:1;min-width:220px">Sender, subject or label<input id="mbQ" placeholder="e.g. Veterans UK, CMS, AFCS"></label><label class="f">From date<input type="date" id="mbFrom"></label>
         <button type="button" class="btn" id="mbAll">Tick all shown</button><button type="button" class="btn ghost" id="mbNone">Untick all</button></div>
       <div class="faint small" id="mbCount" style="margin:8px 0"></div>
       <div class="rows" id="mbList" style="max-height:48vh;overflow:auto"></div></div>
-      <div class="df"><label class="f" style="margin-right:auto;flex-direction:row;align-items:center;gap:8px">Add to<select id="mbKind" style="width:auto">${opt('data', 'Data (Emails folder)', kind)}${opt('document', 'Documents', kind)}</select></label>
+      <div class="df"><label class="f" style="margin-right:auto;flex-direction:row;align-items:center;gap:8px">Add to<select id="mbKind" style="width:auto">${opt('data', 'Emails', kind)}${opt('document', 'Documents', kind)}</select></label>
         <button type="button" class="btn" data-action="close">Cancel</button><button type="submit" class="btn primary">${icon('download')}Add the ticked emails</button></div></form>`);
     $('#mbQ').oninput = show; $('#mbFrom').onchange = show;
     $('#mbList').onchange = (ev) => { const c = ev.target; if (c.type !== 'checkbox') return; const i = Number(c.value); if (c.checked) state.mbPick.add(i); else state.mbPick.delete(i); $('#mbCount').textContent = `${state.mbShown.length} of ${heads.length} shown · ${state.mbPick.size} ticked`; };
@@ -1265,7 +1431,7 @@
       <table class="list s3"><tbody>${parts.map(([l, n]) => `<tr><td>${l}</td><td class="num">${mb(n)}</td></tr>`).join('')}</tbody></table>
       <div class="section-title" style="margin-top:14px">Biggest files</div>
       ${r.biggest.length ? `<div class="rows" style="max-height:46vh;overflow:auto">${r.biggest.filter(f => f.bytes).map(f => `<div class="rowi" data-action="storageOpen" data-o="${esc(JSON.stringify(f.open))}"><span style="flex:1;min-width:0"><b>${esc(f.name)}</b><span class="meta"> ${esc(f.what)} · ${esc(f.owner)}</span></span><span class="num nowrap">${mb(f.bytes)}</span></div>`).join('')}</div>` : '<p class="muted">No files yet.</p>'}
-      <p class="faint small" style="margin-bottom:0">Click one to open what it belongs to and decide there. A deleted item, document or Data entry stays in Deleted for 30 days in case you change your mind; a single photo or file taken off something is gone straight away.</p></div>
+      <p class="faint small" style="margin-bottom:0">Click one to open what it belongs to and decide there. A deleted item, document or email stays in Deleted for 30 days in case you change your mind; a single photo or file taken off something is gone straight away.</p></div>
       <div class="df"><button class="btn primary" data-action="close">OK</button></div></div>`);
   }
   // ---------- the secretary: an AI model on this PC, through Ollama ----------
@@ -3136,7 +3302,9 @@
     return saved.length || active ? `<div class="savedbar">${saved.length ? `<span class="meta">${icon('search')}Saved:</span>${saved.map(x => `<span class="savedchip${state.lfSaved === x.id ? ' on' : ''}"><button type="button" data-action="ssOpen" data-id="${esc(x.id)}" title="${esc([x.q && `"${x.q}"`, ...Object.entries(x.f).filter(([k]) => k !== 'sort').map(([k, v]) => `${k}: ${v}`)].filter(Boolean).join(', '))}">${esc(x.name)}</button><button type="button" class="x" data-action="ssDel" data-id="${esc(x.id)}" title="Delete this saved search" aria-label="Delete ${esc(x.name)}">×</button></span>`).join('')}` : ''}
         ${active ? `${state.lfSaved ? '' : `<button type="button" class="btn small" data-action="ssSave">${icon('plus')}Save this search…</button>`}<button type="button" class="btn small ghost" data-action="ssClear">Clear</button>` : ''}</div>` : '';
   }
-  function refreshLibList() { const kind = LIB[state.view] && LIB[state.view].kind; if (kind && $('#libList')) { $('#libList').innerHTML = libListHtml(kind); loadLibThumbs(); } if (kind && $('#savedBar')) $('#savedBar').innerHTML = savedBarHtml(kind); }
+  function refreshLibList() { const kind = LIB[state.view] && LIB[state.view].kind;
+    if (state.view === 'files' && state.mailTab !== 'other') { const ml = $('#mailList'); if (ml) { const th = mailThreads(); ml.innerHTML = mailListHtml(th); a11y(ml); } if ($('#savedBar')) $('#savedBar').innerHTML = savedBarHtml(kind); return; }
+    if (kind && $('#libList')) { $('#libList').innerHTML = libListHtml(kind); loadLibThumbs(); } if (kind && $('#savedBar')) $('#savedBar').innerHTML = savedBarHtml(kind); }
   let libSearchTimer = null;
   function wireLibrary() {
     const kind = LIB[state.view].kind;
@@ -3210,7 +3378,7 @@
         <button data-action="libBundle" data-ids="${esc(JSON.stringify([e.id]))}">${icon('printer')}Make a PDF with contents page…</button>
         <button data-action="libDel" class="danger">${icon('trash')}Delete</button></div></span>
       <button class="btn primary" data-action="libEdit">${icon('edit')}Edit details</button></div>
-    <div class="dhead libhead"><div><div class="meta">${esc(e.kind === 'document' ? e.docType : (e.folder || 'Data'))}${e.from ? (e.sent ? ' · to ' : ' · ') + esc(e.from) : ''}</div><h1 style="margin:2px 0 6px">${esc(e.title)}</h1>
+    <div class="dhead libhead"><div><div class="meta">${esc(e.kind === 'document' ? e.docType : isMail(e) ? 'Email' : (e.folder || 'Emails › Other files'))}${e.from ? (e.sent ? ' · to ' : ' · ') + esc(e.from) : ''}</div><h1 style="margin:2px 0 6px">${esc(e.title)}</h1>
       <div>${e.inVault ? `<span class="pill vault">${icon('lock')}Vault</span> ` : ''}${e.onPhone ? `<span class="pill">${icon('phone')}On my phone</span> ` : ''}${e.sent ? `<span class="pill">${icon('upload')}Sent by me</span> ${replyPill(e)} ` : ''}${e.caseName ? `<span class="pill case" data-action="libCaseOpen" data-case="${esc(e.caseName)}">${icon('folder')}${esc(e.caseName)}</span> ` : ''}${e.actBy ? (e.actDone ? `<span class="pill good">${icon('check')}Done (was due ${ukDate(e.actBy)})</span>` : `<span class="pill ${e.actBy < today ? 'bad' : 'warn'}">${icon('calendar')}Reply or act by ${ukDate(e.actBy)}</span>`) : ''}</div></div></div>
     ${e.autoSorted && e.folder === e.autoSorted.folder && !e.autoSorted.reviewed ? `<div class="sugbar">${icon('folder')}<span><b>Put in ${esc(e.folder)} automatically.</b> ${esc(e.autoSorted.why)}.</span><span class="spacer"></span><button class="btn small" data-action="libSortUndo">Undo</button></div>` : ''}
     ${sugBarHtml(e)}
@@ -3461,10 +3629,10 @@
       case 'libMode': go(act.dataset.v === 'cases' ? 'cases' : 'docs'); return true;
       case 'libCaseOpen': go('case', { caseName: act.dataset.case }); return true;
       case 'libSortUndo': if (e) { const ok = await run(() => keep.libSortUndo(e.id), 'Taken out of the folder. It won\'t be sorted automatically again.'); if (ok !== undefined) await refresh(); } return true;
-      case 'libTxReceipt': if (libEntry(act.dataset.id)) openLibEntry(act.dataset.id); else toast('That receipt is no longer in Data.'); return true;
+      case 'libTxReceipt': if (libEntry(act.dataset.id)) openLibEntry(act.dataset.id); else toast('That receipt is no longer in OpenSafe.'); return true;
       case 'libCaseNew': caseForm(''); return true;
       case 'libCaseEdit': caseForm(state.caseName); return true;
-      case 'libCaseDelete': if (confirm(`Delete the case "${state.caseName}"? Its letters, calls and files stay in Documents and Data, just not in a case.`)) { const ok = await run(() => keep.caseDelete(state.caseName), 'Case deleted'); if (ok !== undefined) { await refresh(); go('cases'); } } return true;
+      case 'libCaseDelete': if (confirm(`Delete the case "${state.caseName}"? Its letters, emails, calls and files stay in Documents and Emails, just not in a case.`)) { const ok = await run(() => keep.caseDelete(state.caseName), 'Case deleted'); if (ok !== undefined) { await refresh(); go('cases'); } } return true;
       case 'libCasePdf': await run(() => keep.casePdf(state.caseName)); return true;
       case 'libAsk': askDialog(act.dataset.case || ''); return true;
       case 'libCaseRename': {
@@ -3513,7 +3681,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   }
 
   // ---------- moving and linking (Documents, Data, items, places) ----------
-  const libFolders = () => [...new Set((state.snap.data.library || []).filter(e => e.kind === 'data' && e.folder).map(e => e.folder))].sort((a, b) => a.localeCompare(b, 'en-GB'));
+  const libFolders = () => [...new Set((state.snap.data.library || []).filter(e => e.kind === 'data' && e.folder && e.folder !== 'Emails').map(e => e.folder))].sort((a, b) => a.localeCompare(b, 'en-GB'));
   /** "Move to" choices for library entries. */
   function libMoveItems(ids) {
     const kinds = new Set(ids.map(id => (libEntry(id) || {}).kind));
@@ -3521,9 +3689,9 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const data = JSON.stringify(ids);
     return [{ head: 'Move to' },
       !(kinds.size === 1 && kinds.has('document')) && { label: 'Documents', action: 'libMoveTo', icon: 'letter', data: { ids: data, kind: 'document' } },
-      !(kinds.size === 1 && kinds.has('data')) && { label: 'Data', action: 'libMoveTo', icon: 'folder', data: { ids: data, kind: 'data', folder: '' } },
-      ...libFolders().map(f => ({ label: 'Data › ' + f, action: 'libMoveTo', icon: 'folder', data: { ids: data, kind: 'data', folder: f } })),
-      { label: 'New Data folder…', action: 'libMoveNewFolder', icon: 'plus', data: { ids: data } },
+      !(kinds.size === 1 && kinds.has('data')) && { label: 'Emails', action: 'libMoveTo', icon: 'mail', data: { ids: data, kind: 'data', folder: '' } },
+      ...libFolders().map(f => ({ label: 'Emails › ' + f, action: 'libMoveTo', icon: 'folder', data: { ids: data, kind: 'data', folder: f } })),
+      { label: 'New folder in Emails…', action: 'libMoveNewFolder', icon: 'plus', data: { ids: data } },
       '-', { label: 'Link to an item…', action: 'libLinkPick', icon: 'box', data: { ids: data } },
       { label: 'Put in a case…', action: 'libCaseSet', icon: 'folder', data: { ids: data } },
       ids.every(id => (libEntry(id) || {}).onPhone) ? { label: 'Take off my phone', action: 'libOnPhone', icon: 'phone', data: { ids: data, on: '' } } : { label: 'Keep a copy on my phone', action: 'libOnPhone', icon: 'phone', data: { ids: data, on: '1' } },
@@ -3575,10 +3743,10 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     await refresh();
   }
   function newFolderForm(ids) {
-    openModal(`<form class="dialog narrow" id="nfForm"><div class="dh"><h2>New Data folder</h2></div><div class="db">
+    openModal(`<form class="dialog narrow" id="nfForm"><div class="dh"><h2>New folder in Emails</h2></div><div class="db">
       <label class="f s3">Folder name<input name="folder" maxlength="120" required placeholder="e.g. Tax, Car, Holiday"></label></div>
       <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Move here</button></div></form>`);
-    $('#nfForm').onsubmit = async (ev) => { ev.preventDefault(); const f = ev.target.folder.value.trim(); if (!f) return; closeModal(); await libMoveIds(ids, { kind: 'data', folder: f }, 'Data › ' + f); };
+    $('#nfForm').onsubmit = async (ev) => { ev.preventDefault(); const f = ev.target.folder.value.trim(); if (!f) return; closeModal(); await libMoveIds(ids, { kind: 'data', folder: f }, 'Emails › ' + f); };
   }
   function linkPick(ids) {
     itemPicker(ids.length === 1 ? 'Link to an item' : `Link ${ids.length} entries to an item`, async (aid) => {
@@ -3650,7 +3818,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       if (to.newFolder) newFolderForm(info.ids);
       else if (to.link) linkPick(info.ids);
       else if (to.vault !== undefined) { await run(() => Promise.all(info.ids.map(id => keep.libVault(id, to.vault)))); await refresh(); }
-      else await libMoveIds(info.ids, to, to.caseName ? 'the case ' + to.caseName : (to.kind === 'document' ? 'Documents' : 'Data') + (to.folder ? ' › ' + to.folder : ''));
+      else await libMoveIds(info.ids, to, to.caseName ? 'the case ' + to.caseName : (to.kind === 'document' ? 'Documents' : 'Emails') + (to.folder ? ' › ' + to.folder : ''));
     }
   }
   // dragging a file out of OpenSafe, to the desktop, a folder or an email: Windows does the copying
@@ -3671,8 +3839,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       const id = libRow.dataset.lib, ids = state.libPick && state.libPick.has(id) ? [...state.libPick] : [id];
       dragInfo = { type: 'lib', ids };
       const unlocked = state.snap.security.vault.unlocked;
-      const t = [{ head: 'Move to' }, { label: 'Documents', icon: 'letter', to: { kind: 'document' } }, { label: 'Data', icon: 'folder', to: { kind: 'data', folder: '' } },
-        ...libFolders().map(f => ({ label: f, icon: 'folder', depth: 1, to: { kind: 'data', folder: f } })), { label: 'New Data folder…', icon: 'plus', depth: 1, to: { newFolder: true } },
+      const t = [{ head: 'Move to' }, { label: 'Documents', icon: 'letter', to: { kind: 'document' } }, { label: 'Emails', icon: 'mail', to: { kind: 'data', folder: '' } },
+        ...libFolders().map(f => ({ label: f, icon: 'folder', depth: 1, to: { kind: 'data', folder: f } })), { label: 'New folder in Emails…', icon: 'plus', depth: 1, to: { newFolder: true } },
         { head: 'Also' }, { label: 'Link to an item…', icon: 'box', to: { link: true } }, unlocked && { label: 'Vault', icon: 'lock', to: { vault: true } }].filter(Boolean);
       dropPanel(ids.length === 1 ? 'Move 1 entry' : `Move ${ids.length} entries`, t);
       $$('tr[data-lib]').forEach(r => { if (ids.includes(r.dataset.lib)) r.classList.add('dragging'); });
@@ -3727,6 +3895,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.68.0', 'Data is now Emails', ['<b>Paperwork → Data</b> is now <b>Emails</b>, made for reading emails: conversations on the left (replies and forwards sit with the email they answer), the one you pick on the right, newest email open, with who it\'s from and to, the date and time, and its attachments.', '<b>Import emails ▾</b>: .eml and .msg files, or a whole .mbox mailbox (Gmail\'s download), plus <b>How do I save emails from Outlook or Gmail?</b> with the steps.', 'An attachment\'s <b>⋯ → Add to Documents</b> keeps it as a letter, dated and from the same as the email. <b>Conversation ▾</b> puts a whole conversation in a case, on your phone or in a Bundle PDF.', 'Filters for From, When, Case and Attachments. Emails you kept before have their details read in the background.', 'Other files that were in Data are under <b>Other files</b>. <b>Find documents on this PC</b> now puts emails in Emails and spreadsheets in Documents.']],
     ['2.67.0', 'Envelopes; the secretary plans your week', ['On a letter you wrote: <b>More → Print an envelope or label…</b> (DL or C5 envelope, or one address label on a sheet of 21, at the position you choose). The letter form has an <b>Envelope…</b> button too.', 'Home → <b>Plan my week</b>: the secretary reads the next seven days (appointments, reminders, dates in letters, bills) and the Inbox, and writes a plan: what to do first, then day by day.']],
     ['2.66.0', 'Pin to Home; saved searches', ['A <b>pin</b> button on papers, cases, items and projects puts them in a <b>Pinned</b> row at the top of Home, one click away. Click it again to unpin.', 'Documents and Data: a new <b>When</b> filter (last 30 days, 3 months, this year, last year, 12 months), and <b>Save this search…</b> keeps a search with its filters. It sits above the list and always shows what matches now.']],
     ['2.65.0', 'Find documents on this PC', ['Documents → <b>More → Find documents on this PC…</b>: tick where to look (Documents, Desktop, Downloads, OneDrive, other drives, or any folder) and what kinds of file, and OpenSafe lists what it finds, folder by folder.', 'Ones already in OpenSafe, and copies of the same file, are marked. Untick any you don\'t want; the rest go into folders named after where they were found.', 'Nothing is added until you say, and found papers don\'t fill up the Inbox.']],
@@ -3801,7 +3970,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   const CHECKS = [
     ['pdf', 2, 'Open one of your real PDF letters', 'Documents → click a letter, then double-click its PDF. Every page should show, and zoom should work.'],
     ['search', 1, 'Search for a word inside a letter', 'Type a word that\'s only in the body of a letter (not its title) in <b>Search everything</b>. The letter should be found, with the word highlighted.'],
-    ['msg', 2, 'Add an Outlook email', 'In classic Outlook, drag an email to your desktop (it saves as a .msg file), then drag that file onto Data. Its subject and date should fill in, and it should open in the reader.'],
+    ['msg', 2, 'Add an Outlook email', 'In classic Outlook, drag an email to your desktop (it saves as a .msg file), then drag that file onto Emails. Its subject and date should fill in, and it should open in the reader.'],
     ['bundle', 1, 'Make a bundle', 'Tick two or three letters and choose <b>Bundle PDF…</b>; the PDF should open with a contents page and "Page 1 of …" at the bottom of every page.'],
     ['drag', 1, 'Drag with the mouse', 'Items → drag an item by its row. A panel of places should appear; drop it on one and its place should change.'],
     ['label', 1, 'Scan a QR label with the phone', 'Print one label (an item → More → Print QR label…), scan it with Capture. The item should open.'],
@@ -3816,7 +3985,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     ['statement', 2, 'Draft a statement', 'Open a case → More → <b>Draft a statement…</b>. Each letter should be a numbered paragraph in date order, with your highlights and notes. Save it and open the Word file.'],
     ['form', 2, 'Fill in a real form', 'Add a fillable PDF form you need (for example from a council or government site) and choose <b>⋯ → Fill in this form…</b>. Your name and address should be suggested; check the filled-in copy in your PDF app.'],
     ['complaint', 2, 'Start a complaint', 'Open a case → More → <b>Start a complaint…</b>, pick who it\'s about and the date you complained. The stages should appear with their time limits; click <b>Got their reply…</b> and the date for the next stage should be worked out.'],
-    ['order', 2, 'Items from an order email', 'Drag an order confirmation email (.eml, or .msg from Outlook) into Data, open it, then More → <b>Make items from this order…</b>. The shop, order number and lines should be filled in; check them, add, and each item should have the email as a PDF receipt.'],
+    ['order', 2, 'Items from an order email', 'Drag an order confirmation email (.eml, or .msg from Outlook) into Emails, open it, then More → <b>Make items from this order…</b>. The shop, order number and lines should be filled in; check them, add, and each item should have the email as a PDF receipt.'],
     ['weekly', 3, 'Monday summary', 'Settings → <b>Show it now</b>. A Windows notification should appear with this week\'s reminders. Next Monday it should come by itself when you open OpenSafe (or from the tray, with Keep reminders running on).'],
     ['budget', 1, 'Bank statement import', 'Bills &amp; budget → <b>Import bank CSV…</b>. Choose your bank, then a CSV downloaded from it. Check the dates and amounts in the preview (money out should be minus) before you import. If it says the columns don\'t match, choose them and tell me which bank, so the list can be corrected.'],
     ['bills', 2, 'Bills matched to statements', 'Add a bill under <b>Bills &amp; income</b> with words that appear in its statement line (like OCTOPUS). Import a statement: the payment should show the bill\'s name, and its next date should move on.'],
@@ -3871,7 +4040,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       <div class="card"><h2>${icon('help')}Finding your way</h2><ul class="helplist">
         <li><b>Search everything</b> (top left) finds items, letters and files, and the words inside them.</li>
         <li><b>Right-click</b> an item, document, file or place for what you can do with it.</li>
-        <li><b>Drag</b> items onto places, or documents between Documents and Data; tick several first to move them together.</li>
+        <li><b>Drag</b> items onto places, or papers between Documents and Emails; tick several first to move them together.</li>
         <li><b>+ New</b> (bottom left) adds an item, document, files, packing list or policy from any page.</li>
         <li><b>More ▾</b> on each page holds the less-used actions.</li>
         <li>Your data stays on this PC. Only barcode look-ups, recall checks, currency rates and updates use the internet.</li></ul>
@@ -3897,12 +4066,12 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const mark = (t) => { let h = esc(t); for (const w of q.toLowerCase().split(/\s+/).filter(x => x.length > 1)) h = h.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`); return h; };
     const section = (title, ico, list, row, more) => list.length ? `<div class="card srch"><h2>${icon(ico)}${title} <span class="faint">(${list.length})</span><span class="spacer"></span>${more}</h2><div class="rows">${list.slice(0, 8).map(row).join('')}</div>${list.length > 8 ? `<p class="meta" style="margin:8px 0 0">${list.length - 8} more…</p>` : ''}</div>` : '';
     return `<div class="head"><h1>Search</h1><span class="sub">${total ? `${total} result${total === 1 ? '' : 's'} for "${esc(q)}"` : `Nothing found for "${esc(q)}"`}</span></div>
-      ${!total ? `<div class="card empty">Nothing matches "<b>${esc(q)}</b>". Search looks through item details, the words in their receipts and manuals, and Documents and Data (including the words inside letters, PDFs and emails). Words still being read can't be found yet.</div>` : ''}
+      ${!total ? `<div class="card empty">Nothing matches "<b>${esc(q)}</b>". Search looks through item details, the words in their receipts and manuals, and Documents and Emails (including the words inside letters, PDFs and emails). Words still being read can't be found yet.</div>` : ''}
       <div class="srchgrid">
       ${section('Items', 'box', items, x => `<div class="rowi" data-open="${x.a.id}">${thumb(x.a)}<span style="flex:1;min-width:0"><b>${mark(x.a.name)}</b><div class="meta">${esc([x.a.category, x.a.location].filter(Boolean).join(' · '))}</div>${x.snippet ? `<div class="meta snippet">In ${esc(x.inDoc)}: …${mark(x.snippet)}…</div>` : ''}</span>${icon('chevron')}</div>`, `<button class="btn small" data-action="srchItems">Show in Items</button>`)}
       ${section('Documents', 'letter', docs, x => `<div class="rowi" data-action="libOpen" data-lib="${esc(x.e.id)}">${libThumb(x.e)}<span style="flex:1;min-width:0"><b>${mark(x.e.title)}</b><div class="meta">${esc([x.e.docType, x.e.from, x.e.docDate && ukDate(x.e.docDate)].filter(Boolean).join(' · '))}</div>${x.snippet ? `<div class="meta snippet">…${mark(x.snippet)}…</div>` : ''}</span>${icon('chevron')}</div>`, `<button class="btn small" data-action="srchLib" data-page="docs">Show in Documents</button>`)}
       ${section('Payments', 'pound', pays, x => `<div class="rowi" data-action="bTxEdit" data-id="${esc(x.id)}"><span class="meta nowrap" style="min-width:90px">${ukDate(x.date)}</span><span style="flex:1;min-width:0"><b>${mark(x.description)}</b><div class="meta">${esc([x.category, x.account].filter(Boolean).join(' · '))}</div></span><b class="${x.amount > 0 ? 'good' : ''}">${gbp(x.amount, true)}</b></div>`, `<a href="#" class="small" data-action="bSearchTx">See them in Transactions</a>`)}
-      ${section('Data', 'folder', data, x => `<div class="rowi" data-action="libOpen" data-lib="${esc(x.e.id)}">${libThumb(x.e)}<span style="flex:1;min-width:0"><b>${mark(x.e.title)}</b><div class="meta">${esc([x.e.folder, x.e.from].filter(Boolean).join(' · '))}</div>${x.snippet ? `<div class="meta snippet">…${mark(x.snippet)}…</div>` : ''}</span>${icon('chevron')}</div>`, `<button class="btn small" data-action="srchLib" data-page="files">Show in Data</button>`)}
+      ${section('Emails', 'mail', data, x => `<div class="rowi" data-action="libOpen" data-lib="${esc(x.e.id)}">${libThumb(x.e)}<span style="flex:1;min-width:0"><b>${mark(x.e.title)}</b><div class="meta">${esc([x.e.folder, x.e.from].filter(Boolean).join(' · '))}</div>${x.snippet ? `<div class="meta snippet">…${mark(x.snippet)}…</div>` : ''}</span>${icon('chevron')}</div>`, `<button class="btn small" data-action="srchLib" data-page="files">Show in Data</button>`)}
       </div>`;
   }
 
@@ -3972,7 +4141,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         ${[['From', m.from], ['To', m.to], ['Cc', m.cc], ['Date', m.date]].filter(x => x[1]).map(([k, v]) => `<div class="lkv"><span class="k">${k}</span><span class="v">${esc(v)}</span></div>`).join('')}
         ${m.attachments.length ? `<div class="vatts">${m.attachments.map(a => `<span class="vatt">${icon(fileKind(a.name)[1])}<span class="ell" title="${esc(a.name)}">${esc(a.name)}</span><span class="faint">${fileSize(a.size)}</span>
           <span class="menuwrap"><button class="btn small" data-action="moreMenu">${icon('more')}</button><div class="menu hidden">
-            <button data-action="libAttOpen" data-i="${a.index}">${icon('upload')}Open</button><button data-action="libAttSave" data-i="${a.index}">${icon('download')}Save a copy…</button><button data-action="libAttKeep" data-i="${a.index}">${icon('folder')}Keep in Data</button></div></span></span>`).join('')}</div>` : ''}
+            <button data-action="libAttOpen" data-i="${a.index}">${icon('upload')}Open</button><button data-action="libAttSave" data-i="${a.index}">${icon('download')}Save a copy…</button><button data-action="libAttKeep" data-i="${a.index}">${icon('letter')}Add to Documents</button></div></span></span>`).join('')}</div>` : ''}
         ${m.remoteImages ? `<p class="vnote">${icon('lock')}${m.remoteImages} picture${m.remoteImages === 1 ? '' : 's'} from the internet ${m.remoteImages === 1 ? 'isn\'t' : 'aren\'t'} shown. OpenSafe never loads them, because they can tell the sender you opened the email.</p>` : ''}</div>
         ${m.html ? sandboxFrame(m.html, false) : `<pre class="libtext libmsg vtext">${esc(m.text)}</pre>`}</div>`;
       const fr = $('.vframe', body); if (fr) fitFrame(fr);
@@ -4080,7 +4249,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       case 'libMarkGo': { const k = (libEntry(vstate.id).marks || []).find(x => x.id === act.dataset.mark); const pg = k && $(`#viewer .vpage[data-n="${k.page}"]`); if (pg) { $('#viewer .vbody').scrollTop = pg.offsetTop + pg.offsetHeight * k.y0 - 80; const mk = pg.querySelector(`.vmark[data-mark="${k.id}"]`); if (mk) { mk.classList.add('flash'); setTimeout(() => mk.classList.remove('flash'), 1400); } } closeMenus(); return true; }
       case 'libAttOpen': await run(() => keep.libMailAttachment(vstate.id, vstate.fileId, Number(act.dataset.i), 'open')); return true;
       case 'libAttSave': { const p = await run(() => keep.libMailAttachment(vstate.id, vstate.fileId, Number(act.dataset.i), 'save')); if (p) toast('✓ Attachment saved'); return true; }
-      case 'libAttKeep': { const r = await run(() => keep.libMailAttachment(vstate.id, vstate.fileId, Number(act.dataset.i), 'data')); if (r && r.added) { toast('✓ Kept in Data, in the folder "Email attachments"', 4000); await refresh(); } else if (r && r.errors.length) toast(r.errors.join('; '), 6000); return true; }
+      case 'libAttKeep': { const r = await run(() => keep.libMailAttachment(vstate.id, vstate.fileId, Number(act.dataset.i), 'doc')); if (r && r.added) { toast('✓ Added to Documents', 4000); await refresh(); } else if (r && r.errors.length) toast(r.errors.join('; '), 6000); return true; }
     }
     return false;
   }
@@ -4093,7 +4262,20 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const opening = m.classList.contains('hidden');
     closeMenus();
     if (!opening) return;
-    m.classList.remove('hidden', 'up'); m.style.maxHeight = ''; m.style.overflowY = ''; wrap.classList.add('open');
+    m.classList.remove('hidden', 'up'); m.style.maxHeight = ''; m.style.overflowY = ''; m.style.position = m.style.top = m.style.left = m.style.right = m.style.bottom = ''; wrap.classList.add('open');
+    // inside a box that scrolls (the Emails reading pane), the menu floats over the page so the box doesn't cut it off
+    const box = wrap.closest('.mailread, .maillist');
+    if (box) {
+      const b = btn.getBoundingClientRect(), h = m.offsetHeight, w = m.offsetWidth;
+      m.style.position = 'fixed'; m.style.bottom = 'auto'; m.style.right = 'auto';
+      m.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, b.right - w)) + 'px';
+      const below = window.innerHeight - b.bottom - 14;
+      if (h <= below || below >= b.top - 14) { m.style.top = (b.bottom + 6) + 'px'; if (h > below) { m.style.maxHeight = below + 'px'; m.style.overflowY = 'auto'; } }
+      else { const top = Math.max(8, b.top - 6 - h); m.style.top = top + 'px'; if (h > b.top - 14) { m.style.maxHeight = (b.top - 14) + 'px'; m.style.overflowY = 'auto'; } }
+      box.addEventListener('scroll', closeMenus, { once: true });
+      const first = m.querySelector('button'); if (first) first.focus({ preventScroll: true });
+      return;
+    }
     // open upwards if there's no room below; if it doesn't fit either way, it fits the room below and scrolls
     const r = m.getBoundingClientRect(), b = btn.getBoundingClientRect(), v = $('#view');
     const bottom = Math.min(window.innerHeight, v && v.contains(m) ? v.getBoundingClientRect().bottom : window.innerHeight) - 8;
@@ -4164,7 +4346,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     calendar: ['Calendar', 'Everything with a date on one page: appointments you add, appointments and hearings found in your letters, reminders (warranties, MOTs, renewals, replies due, case and project steps, benefit reviews) and your bills and income. Tick or untick the kinds at the top. Click a day to see it in full; click anything to open it. Export saves the next 12 months as a calendar file (.ics) that Google Calendar, Outlook or your phone can import; it is a copy, so it does not update by itself.'],
     inbox: ['Inbox', 'New letters from other people wait here until you\'ve dealt with them: scanned, added, from your watched folder or your phone. If the secretary is set up, it reads each one in the background and says what it is, what to do and by when, which case it belongs to, and drafts a reply when one is needed. Done takes a letter out of the Inbox; it stays in Documents.'],
     cases: ['Cases', 'Each case gathers the letters, phone calls and files about one matter (a complaint, a claim, a dispute) so you can see it in order. New case starts one, even before any letters arrive. Open a case for its summary, chronology, plan, bundle PDF, and Secretary → Ask about this case.'],
-    files: ['Data', 'Any other files you want to keep safely: spreadsheets, emails, photos, downloads. Organise them into folders. Drag the arrow on a row to copy a file back out.'],
+    files: ['Emails', 'Emails you want to keep: from Outlook (.msg or .eml), Gmail (.eml, or a whole .mbox download) and others. Replies are put with the email they answer, so each conversation reads top to bottom. Search finds the words in emails and their attachments. Any other files kept here are under Other files.'],
     places: ['Places', 'Your things by where they are, like folders in Outlook: the list on the left opens and closes (click the arrow), and clicking a place shows the places inside it as folders, then the items kept right there. Drag items onto a place to move them. New place adds a room, cupboard, shelf or box inside the one you\'re in.'],
     folders: ['Folders', 'Documents, cases and Data as folders, like Outlook: open and close them on the left, click a folder to see the folders inside it and what\'s in it. Drag documents onto a folder (or a case) to move them. New folder makes one, even before anything is in it.'],
     trips: ['Packing lists', 'Lists for trips made from the things in OpenSafe, so you know what you took and what came back.'],
@@ -4215,7 +4397,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const d = state.snap.data, list = [];
     const page = (k, l, words) => list.push({ label: 'Go to ' + l, words, run: () => go(k), icon: 'chevron' });
     page('dashboard', 'Home', 'start summary'); page('reminders', 'Reminders', 'due warranty'); page('items', 'Items', 'things inventory'); page('docs', 'Documents', 'letters paperwork'); page('folders', 'Folders', 'paperwork documents data cases tree');
-    page('cases', 'Cases', 'case complaint claim matter dispute'); page('files', 'Data', 'files folders'); page('places', 'Places', 'rooms locations'); page('trips', 'Packing lists', 'trip'); page('budget', 'Bills & budget', 'money bank spending');
+    page('cases', 'Cases', 'case complaint claim matter dispute'); page('files', 'Emails', 'email emails mail outlook gmail eml msg mbox data files'); page('places', 'Places', 'rooms locations'); page('trips', 'Packing lists', 'trip'); page('budget', 'Bills & budget', 'money bank spending');
     page('policies', 'Insurance', 'policy cover'); page('vault', 'Vault', 'private pin'); page('reports', 'Reports & printing', 'print pdf claim'); page('phone', 'Phone app', 'capture');
     page('data', 'Import & backup', 'backup restore'); page('settings', 'Settings', 'options password'); page('help', 'Help and what\'s new', 'news');
     const act = (label, words, fn, ic = 'plus') => list.push({ label, words, run: fn, icon: ic });
@@ -4246,7 +4428,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     act('Keyboard shortcuts', 'keys help', () => shortcutsHelp(), 'help');
     act('Undo the last change', 'undo back', async () => { try { const l = await keep.undo(); await refresh(); toast('↶ Undone: ' + l); } catch (e) { toast('⚠ ' + e.message, 3500); } }, 'back');
     for (const a of (d.assets || []).slice(0, 2000)) list.push({ label: a.name, sub: ['Item', a.category, a.location].filter(Boolean).join(' · '), words: [a.brand, a.model, a.serial].join(' '), run: () => go('item', { itemId: a.id }), icon: 'box' });
-    for (const e of (d.library || []).slice(0, 2000)) list.push({ label: e.title || 'Untitled', sub: [e.kind === 'document' ? 'Document' : 'Data', e.from, e.caseName].filter(Boolean).join(' · '), words: (e.ref || ''), run: () => openLibEntry(e.id), icon: e.kind === 'document' ? 'letter' : 'folder' });
+    for (const e of (d.library || []).slice(0, 2000)) list.push({ label: e.title || 'Untitled', sub: [e.kind === 'document' ? 'Document' : isMail(e) ? 'Email' : 'Emails › other file', e.from, e.caseName].filter(Boolean).join(' · '), words: (e.ref || ''), run: () => openLibEntry(e.id), icon: e.kind === 'document' ? 'letter' : 'folder' });
     for (const r of ((d.budget || {}).regular || [])) list.push({ label: r.name, sub: r.kind === 'income' ? 'Income' : 'Bill', words: r.match || '', run: () => { state.btab = 'regular'; go('budget'); regularForm(r); }, icon: 'pound' });
     for (const p of (d.policies || [])) list.push({ label: [p.insurer, p.type].filter(Boolean).join(' '), sub: 'Insurance', words: p.policyNumber || '', run: () => go('policies'), icon: 'shield' });
     return list;
@@ -4309,7 +4491,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   const HUBS = [
     { id: 'home', label: 'Home', icon: 'home', c: 1, pages: [['dashboard', 'Overview', 'home', 1], ['calendar', 'Calendar', 'calendar', 2], ['reminders', 'Reminders', 'bell', 7], ['projects', 'Projects', 'flag', 4]] },
     { id: 'things', label: 'Things', icon: 'box', c: 2, pages: [['places', 'Places', 'pin', 6], ['items', 'All items', 'box', 2], ['trips', 'Packing lists', 'bag', 4]] },
-    { id: 'paperwork', label: 'Paperwork', icon: 'letter', c: 5, pages: [['inbox', 'Inbox', 'mail', 3], ['folders', 'Folders', 'folder', 5], ['docs', 'Documents', 'letter', 7], ['cases', 'Cases', 'clipboard', 3], ['files', 'Data', 'sheet', 8], ['contacts', 'Contacts', 'users', 4], ['policies', 'Insurance', 'shield', 1], ['vault', 'Vault', 'lock', 5]] },
+    { id: 'paperwork', label: 'Paperwork', icon: 'letter', c: 5, pages: [['inbox', 'Inbox', 'mail', 3], ['folders', 'Folders', 'folder', 5], ['docs', 'Documents', 'letter', 7], ['cases', 'Cases', 'clipboard', 3], ['files', 'Emails', 'at', 8], ['contacts', 'Contacts', 'users', 4], ['policies', 'Insurance', 'shield', 1], ['vault', 'Vault', 'lock', 5]] },
     { id: 'money', label: 'Money', icon: 'pound', c: 3, pages: [['budget:today', 'Today', 'home', 1], ['budget:tx', 'Transactions', 'sheet', 3], ['budget:regular', 'Bills & income', 'calendar', 2], ['budget:awards', 'Benefits & pensions', 'shield', 4], ['budget:budgets', 'Budgets & goals', 'check', 5], ['budget:save', 'Save more', 'pound', 6], ['budget:reports', 'Reports', 'chart', 7]] },
     { id: 'tools', label: 'Tools', icon: 'printer', c: 8, pages: [['reports', 'Reports & printing', 'printer', 8], ['phone', 'Phone app', 'phone', 2], ['data', 'Import & backup', 'database', 6], ['help', 'Help & what\'s new', 'help', 3]] }
   ];
@@ -4446,6 +4628,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (state.view === 'case' && state.caseTab === 'proof') proofWire();
     wirePlan();
     if (state.view === 'docs' || state.view === 'files') wireLibrary();
+    if (state.view === 'files') mailLoadBodies();
     if (state.view === 'libitem') loadLibItem();
     if (state.view === 'search' || state.view === 'folders') loadLibThumbs();
     if (state.view === 'items' && state.f.q.trim().length > 1 && (!state.itemHits || state.itemHits.q !== state.f.q.trim())) {
@@ -4507,7 +4690,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         <span class="areah">${icon(ic)}${title}</span><span class="num">${num}</span><span class="foot${warn ? ' warnt' : ''}">${foot}</span></button>`;
     const tiles = [
       tile('things', 2, 'box', 'Things', `${s.count} item${s.count === 1 ? '' : 's'}`, `Worth ${money0(s.currentTotal)} now${locs.length ? ` · ${locs.length} place${locs.length === 1 ? '' : 's'}` : ''}`),
-      tile('paperwork', 5, 'letter', 'Paperwork', `${docs} document${docs === 1 ? '' : 's'}`, docDue ? `${docDue} repl${docDue === 1 ? 'y' : 'ies'} or deadline${docDue === 1 ? '' : 's'} soon` : `${files} other file${files === 1 ? '' : 's'} in Data`, docDue > 0),
+      tile('paperwork', 5, 'letter', 'Paperwork', `${docs} document${docs === 1 ? '' : 's'}`, docDue ? `${docDue} repl${docDue === 1 ? 'y' : 'ies'} or deadline${docDue === 1 ? '' : 's'} soon` : `${files} in Emails`, docDue > 0),
       tile('money', 3, 'pound', 'Money', hasTx && m ? (m.left < 0 ? `${gbp(-m.left)} over` : `${gbp(m.left)} left`) : 'Not set up', hasTx ? (fc && fc.short ? `May run short on ${ukDate(fc.short)}` : fc ? 'Bills covered for six weeks' : 'This month, after bills and saving') : 'Import a bank statement to start', !!(fc && fc.short)),
       tile('paperwork" data-page="policies', 1, 'shield', 'Insurance', `${pols.length} polic${pols.length === 1 ? 'y' : 'ies'}`, polRem ? `${esc(polRem.assetName)}: ${dueText(polRem.daysLeft)}` : yearly ? `${money0(yearly)} a year` : 'Add your policies to get renewal reminders', !!polRem && polRem.daysLeft <= 30)
     ].join('');
@@ -4893,7 +5076,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         <label class="switch" style="font-weight:500;margin-left:16px"><input type="checkbox" id="sortYear" ${st.byYear ? 'checked' : ''}> A folder for each year inside (Tax / 2026)</label>
         <p class="faint small" style="margin:4px 0 12px">Automatic sorting only files things it's sure about, and only once: anything it files shows <b>Put here automatically</b> with an <b>Undo</b> button. Things already in a folder are never moved.</p>
         ${list.length ? `<div class="sortrows">${list.map((x, i) => `<label class="duprow sortrow"><input type="checkbox" name="pick" value="${i}" ${x.sure ? 'checked' : ''}>
-            <span style="flex:1;min-width:0"><b>${esc(x.title)}</b> <span class="pill">${x.kind === 'document' ? 'Documents' : 'Data'}</span>${x.sure ? '' : ' <span class="pill warn">Not sure</span>'}
+            <span style="flex:1;min-width:0"><b>${esc(x.title)}</b> <span class="pill">${x.kind === 'document' ? 'Documents' : 'Emails'}</span>${x.sure ? '' : ' <span class="pill warn">Not sure</span>'}
               <span class="meta" style="display:block">${esc([x.from, x.docDate ? ukDate(x.docDate) : ''].filter(Boolean).join(' · '))}${x.from || x.docDate ? ' · ' : ''}${esc(x.why)}</span></span>
             <span class="nowrap">→ <input name="f${i}" value="${esc(x.folder)}" list="sortFolders" style="width:220px" aria-label="Folder for ${esc(x.title)}"></span>
             <button type="button" class="btn small" data-action="dupOpen" data-lib="${esc(x.id)}">Open</button></label>`).join('')}</div>
@@ -4932,7 +5115,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const size = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
     const libHtml = lib.map((g, gi) => `<div class="card dupg" data-g="l${gi}"><h3>${icon('duplicate')}${esc(g.reason)}</h3>
         ${g.entries.map(e => `<label class="duprow"><input type="radio" name="dk-l${gi}" value="${esc(e.id)}" ${e.id === best(g) ? 'checked' : ''}>
-          <span style="flex:1;min-width:0"><b>${esc(e.title)}</b> <span class="pill">${e.kind === 'document' ? 'Documents' : 'Data'}${e.folder ? ' › ' + esc(e.folder) : ''}</span>${e.caseName ? ` <span class="pill case">${esc(e.caseName)}</span>` : ''}${e.inVault ? ` <span class="pill vault">${icon('lock')}Vault</span>` : ''}
+          <span style="flex:1;min-width:0"><b>${esc(e.title)}</b> <span class="pill">${e.kind === 'document' ? 'Documents' : 'Emails'}${e.folder ? ' › ' + esc(e.folder) : ''}</span>${e.caseName ? ` <span class="pill case">${esc(e.caseName)}</span>` : ''}${e.inVault ? ` <span class="pill vault">${icon('lock')}Vault</span>` : ''}
             <span class="meta" style="display:block">${esc([e.from, e.docDate ? ukDate(e.docDate) : '', 'added ' + ukDate(e.createdAt.slice(0, 10))].filter(Boolean).join(' · '))} · ${e.files.length ? e.files.map(f => esc(f.name) + ' (' + size(f.size) + ')').join(', ') : 'no files'}</span></span>
           <button type="button" class="btn small" data-action="dupOpen" data-lib="${esc(e.id)}">Open</button></label>`).join('')}
         <div class="acts"><button class="btn small primary" data-action="dupLibMerge" data-g="${gi}">Keep the ticked one, merge the rest into it</button><button class="btn small" data-action="dupNot" data-key="${esc(g.key)}">Not duplicates</button></div></div>`).join('');
@@ -5062,7 +5245,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         <p class="faint" style="margin:10px 0 0">Importing the same file twice is safe: nothing is added twice.</p></div>
       <div class="card tile" style="grid-column:1/-1"><h2>${icon('upload')}Send your inventory to the phone</h2>
         <p class="muted">A read-only, encrypted copy of your items with small photos, packing lists and the grab list, to search on the phone or open by scanning a QR label. You'll enter the passphrase once on the phone.</p>
-        ${(() => { const n = (state.snap.data.library || []).filter(e => e.onPhone).length; return `<p class="muted" style="margin-top:0">${icon('letter')}${n ? `<b>${n} document${n === 1 ? '' : 's'}</b> from Documents and Data go${n === 1 ? 'es' : ''} too, as page pictures you can read offline.` : 'No documents go with it yet.'} To add one, right-click it in Documents or Data → <b>Keep a copy on my phone</b>.</p>`; })()}
+        ${(() => { const n = (state.snap.data.library || []).filter(e => e.onPhone).length; return `<p class="muted" style="margin-top:0">${icon('letter')}${n ? `<b>${n} document${n === 1 ? '' : 's'}</b> from Documents and Emails go${n === 1 ? 'es' : ''} too, as page pictures you can read offline.` : 'No documents go with it yet.'} To add one, right-click it in Documents or Data → <b>Keep a copy on my phone</b>.</p>`; })()}
         <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap">
           <label class="f" style="min-width:260px">Passphrase (at least 6 characters)<input id="pvPass" type="password" autocomplete="new-password"></label>
           ${state.snap.security.vault.unlocked ? '<label class="switch" style="font-weight:500"><input type="checkbox" id="pvVault"> Include vault items</label>' : ''}
@@ -5167,7 +5350,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         <p class="muted">A list you keep in Excel, Google Sheets or Numbers. Save it as CSV first (Excel: <b>File → Save As → CSV UTF-8</b>). You choose which column is which before anything is added.</p>
         <div class="acts"><button class="btn primary" data-action="csvPick">${icon('upload')}Choose CSV file…</button></div></div>
       <div class="card tile"><h2>${icon('mail')}Emails from Gmail or Thunderbird</h2>
-        <p class="muted">A mailbox file (<b>.mbox</b>). For Gmail, download one from <b>takeout.google.com</b> (choose only Mail; it can take a while to be ready), unzip it, and choose the .mbox file. You pick which emails to keep. From Outlook, drag emails onto Documents or Data instead.</p>
+        <p class="muted">A mailbox file (<b>.mbox</b>). For Gmail, download one from <b>takeout.google.com</b> (choose only Mail; it can take a while to be ready), unzip it, and choose the .mbox file. You pick which emails to keep. From Outlook, drag emails onto the Emails page instead.</p>
         <div class="acts"><button class="btn" data-action="mboxImport" data-kind="data">${icon('download')}Choose a mailbox file…</button></div></div>
       <div class="card tile"><h2>${icon('phone')}From your phone</h2>
         <p class="muted">Items exported from OpenSafe Capture (an <b>.opensafe</b> file).</p>
@@ -5359,7 +5542,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const name = F ? F.split(' / ').pop() : root.label;
     const vaultLocked = state.snap.security.vault.exists && !state.snap.security.vault.unlocked;
     const upKey = F ? P + ':' + (P === 'c' || !F.includes(' / ') ? '' : F.split(' / ').slice(0, -1).join(' / ')) : '';
-    return `<div class="head"><h1>Folders</h1><span class="sub">${docs.length} document${docs.length === 1 ? '' : 's'} · ${data.length} in Data</span><span class="spacer"></span>
+    return `<div class="head"><h1>Folders</h1><span class="sub">${docs.length} document${docs.length === 1 ? '' : 's'} · ${data.length} in Emails</span><span class="spacer"></span>
         <button class="btn askbtn" data-action="libAsk" title="Ask anything about your papers, items and projects">${icon('users')}Ask the secretary…</button>
         ${dd('More', [{ label: 'Sort into folders…', action: 'sortDlg', icon: 'folder' }, { label: 'Find duplicates…', action: 'findDupes2', data: { scope: 'paper' }, icon: 'duplicate' }, kind && '-', kind && { label: 'Add a folder from the PC…', action: 'libAddFolder', data: { kind }, icon: 'folder' }])}
         ${kind ? `<button class="btn primary" data-action="fNew" data-k="${esc(cur)}">${icon('plus')}New folder${F ? ' here' : ''}…</button>` : ''}</div>
@@ -5420,7 +5603,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const docs = (state.snap.data.library || []).filter(e => e.assetIds.includes(a.id));
     return `<div class="card"><div class="dsec-h" style="display:flex;align-items:center">Linked documents and files<span class="spacer"></span><button class="btn small ghost" data-action="ctxLinkDoc" data-id="${esc(a.id)}" title="Link a document or file">${icon('plus')}</button></div>
       ${docs.length ? `<div class="rows">${docs.map(e => `<div class="rowi" data-action="libOpen" data-lib="${esc(e.id)}">${icon(e.kind === 'document' ? 'letter' : 'folder')}<span style="flex:1;min-width:0"><b class="ell" style="display:block">${esc(e.title)}</b><span class="meta">${esc(e.kind === 'document' ? e.docType : 'Data' + (e.folder ? ' › ' + e.folder : ''))}</span></span><button class="btn small ghost" data-action="libUnlink" data-lib="${esc(e.id)}" data-asset="${esc(a.id)}" title="Unlink (the document isn't deleted)">${icon('plus', 'xrot')}</button></div>`).join('')}</div>`
-        : `<p class="muted small" style="margin:6px 0 0">Link letters, manuals or emails from Documents and Data, so they show here.</p>`}</div>`;
+        : `<p class="muted small" style="margin:6px 0 0">Link letters, manuals or emails from Documents and Emails, so they show here.</p>`}</div>`;
   }
   function linkDocToItem(assetId) {
     const rows = (state.snap.data.library || []).filter(e => !e.assetIds.includes(assetId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(e => ({ id: e.id, title: e.title, sub: [e.kind === 'document' ? e.docType : 'Data' + (e.folder ? ' › ' + e.folder : ''), e.from].filter(Boolean).join(' · '), thumb: `<span class="pkic">${icon(e.kind === 'document' ? 'letter' : 'folder')}</span>` }));
@@ -5903,6 +6086,16 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'kpMode': { const r = await run(() => keep.pointsMode(act.dataset.lib, act.dataset.v)); if (r) toast(act.dataset.v === 'off' ? 'OpenSafe won\'t read key points from this one. (More → Read key points from this, to change it back.)' : (r.points || []).length ? `✓ ${r.points.length} key point${r.points.length === 1 ? '' : 's'} found` : 'No key points found in its words.', 5000); state.caseSums = {}; await refresh(); break; }
         case 'kpShow': await run(() => keep.pointHide(act.dataset.lib, act.dataset.key, false)); state.caseSums = {}; await refresh(); break;
         case 'mboxImport': await mboxDialog(act.dataset.kind || 'data'); break;
+        case 'mailPick': mailShow(act.dataset.k); break;
+        case 'mailToggle': { state.mailOpen = state.mailOpen || new Set(); const id = act.dataset.id; if (state.mailOpen.has(id)) state.mailOpen.delete(id); else state.mailOpen.add(id); const rd = $('#mailRead'), y = rd ? rd.scrollTop : 0; mailShow(state.mailSel); if (rd) rd.scrollTop = y; break; }
+        case 'mailAll': { state.mailOpen = state.mailOpen || new Set(); const t = mailThreads().find(x => x.key === state.mailSel); if (t) { const all = t.msgs.every(e => state.mailOpen.has(e.id)); t.msgs.forEach(e => all ? state.mailOpen.delete(e.id) : state.mailOpen.add(e.id)); } mailShow(state.mailSel); break; }
+        case 'mailTab': state.mailTab = act.dataset.v === 'other' ? 'other' : 'mail'; state.lf = { sort: 'added' }; state.libHits = null; render(); break;
+        case 'mailHow': mailHowDialog(); break;
+        case 'mailFileOpen': await run(() => keep.libOpen(act.dataset.lib, act.dataset.file)); break;
+        case 'mailAtt': { const how = act.dataset.how, r = await run(() => keep.libMailAttachment(act.dataset.lib, act.dataset.file, Number(act.dataset.i), how));
+          if (how === 'save' && r) toast('✓ Attachment saved');
+          else if (how === 'doc' && r) { if (r.added) { toast('✓ Added to Documents, with the email\'s sender and date', 4000); await refresh(); } else if (r.errors && r.errors.length) toast(r.errors.join('; '), 6000); }
+          break; }
         case 'storageOpen': { const o = JSON.parse(act.dataset.o || '{}'); closeModal(); if (o.item) go('item', { itemId: o.item }); else if (o.lib) go('libitem', { libId: o.lib }); else if (o.place !== undefined) { state.place = o.place; go('places'); } break; }
         case 'navBack': navBack(); break;
         case 'openPinned': { const x = pinnedList()[Number(act.dataset.i)]; if (x) x.open(); break; }
@@ -6169,7 +6362,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'bRuleDel': await run(() => keep.budgetRuleDelete(act.dataset.text)); await refresh(); budgetRulesForm(); break;
         case 'bUndo': { const n = await run(() => keep.budgetUndo(act.dataset.id)); await refresh(); budgetImportsForm(); toast(`Removed ${n} transaction${n === 1 ? '' : 's'}`); break; }
         case 'kinOpen': { const d = await run(() => keep.kinInfo()); if (d) kinForm(d); break; }
-        case 'watchChoose': { const st = await run(() => keep.watchChoose(act.dataset.kind)); if (st) toast(`✓ Watching that folder for ${st.kind === 'data' ? 'Data' : 'Documents'}`, 4000); await refresh(); break; }
+        case 'watchChoose': { const st = await run(() => keep.watchChoose(act.dataset.kind)); if (st) toast(`✓ Watching that folder for ${st.kind === 'data' ? 'Emails' : 'Documents'}`, 4000); await refresh(); break; }
         case 'watchStop': await run(() => keep.watchStop(), 'Stopped watching the folder'); await refresh(); break;
         case 'summaryShow': { const t = await run(() => keep.summaryText()); if (t !== undefined) { await keep.summaryShow().catch(() => {}); toast('This week: ' + t.replace(/\n/g, ' · '), 7000); } break; }
         case 'remIcs': { const res = await run(() => keep.remindersIcs()); if (res) icsDone(res); break; }

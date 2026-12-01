@@ -108,18 +108,17 @@ app.on('browser-window-created', (_e, win) => {
       R.dataToast = await js(`document.getElementById('toast').innerText`);
       R.readAll4 = await waitRead();
       await js(`(b => { b.dataset.nav = 'files'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(1000);
-      R.dataList = await js(`[...document.querySelectorAll('#libList tbody tr')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())`);
+      // 2.68: Data is Emails: the email is a conversation; the Word and Excel files are under Other files
+      R.dataList = await js(`[...document.querySelectorAll('#mailList .mrow')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())`);
       await shot('l6-data-list');
+      await js(`{ const q = document.getElementById('libQ'); q.value = 'Low Rider'; q.dispatchEvent(new Event('input')); }`); await wait(800);
+      R.dataSearchEmail = await js(`[...document.querySelectorAll('#mailList .mrow .mr2')].map(b => b.innerText.trim())`);
+      await js(`(b => { b.dataset.action = 'mailTab'; b.dataset.v = 'other'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
+      R.otherList = await js(`[...document.querySelectorAll('#libList tbody tr b')].map(b => b.innerText)`);
       await js(`{ const q = document.getElementById('libQ'); q.value = 'DPS-998877'; q.dispatchEvent(new Event('input')); }`); await wait(800);
       R.dataSearchDocx = await js(`[...document.querySelectorAll('#libList tbody tr b')].map(b => b.innerText)`);
-      await js(`{ const q = document.getElementById('libQ'); q.value = 'Low Rider'; q.dispatchEvent(new Event('input')); }`); await wait(800);
-      R.dataSearchEmail = await js(`[...document.querySelectorAll('#libList tbody tr b')].map(b => b.innerText)`);
       await js(`{ const q = document.getElementById('libQ'); q.value = ''; q.dispatchEvent(new Event('input')); }`); await wait(600);
-      await js(`document.querySelector('.libbar .chip').click()`); await wait(200);
-      await js(`[...document.querySelectorAll('.libbar .menu:not(.hidden) button')].find(b => b.innerText.trim() === 'Emails').click()`); await wait(400);
-      R.folderFilter = await js(`[...document.querySelectorAll('#libList tbody tr b')].map(b => b.innerText)`);
       // save a copy of the Word file
-      await js(`document.querySelector('.libbar .chip.on .x').click()`); await wait(400);
       await js(`[...document.querySelectorAll('#libList tbody tr')].find(r => r.innerText.includes('tenancy')).click()`); await wait(800);
       await js(`document.querySelector('[data-action=libFileCopy]').click()`); await wait(600);
       R.savedCopyMatches = fs.existsSync(savedTo) && fs.readFileSync(savedTo).equals(fs.readFileSync(path.join(SAMPLES, 'tenancy.docx')));
@@ -153,7 +152,8 @@ app.on('browser-window-created', (_e, win) => {
       await js(`document.querySelector('[data-theme=dark]').click()`); await wait(800);
       await js(`(b => { b.dataset.nav = 'files'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(1200);
       await shot('l8-data-dark');
-      await js(`[...document.querySelectorAll('#libList tbody tr')].find(r => r.innerText.includes('Booking')).click()`); await wait(1500);
+      await shot('l8b-emails-dark');
+      await js(`window.keep.getData().then(d => d.data.library.find(e => /Booking/.test(e.title)).id).then(id => (b => { b.dataset.action = 'libOpen'; b.dataset.lib = id; document.body.append(b); b.click(); b.remove(); })(document.createElement('button')))`); await wait(1500);
       await shot('l9-email-dark');
       R.emailPage = await js(`document.querySelector('.libleft > .card:last-child').innerText.replace(/\\s+/g, ' ')`);
     } catch (e) { R.fatal = e.stack; }

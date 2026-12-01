@@ -97,11 +97,12 @@ app.on('browser-window-created', (_e, win) => {
       await js(`document.querySelector('.selbar .ddbtn').click()`); await wait(300);
       R.libMoveMenu = await js(`[...document.querySelectorAll('.selbar .menu button')].map(b => b.innerText.trim())`);
       await shot('p5-doc-move');
-      await js(`[...document.querySelectorAll('.selbar .menu button')].find(b => b.innerText.includes('New Data folder')).click()`); await wait(300);
+      await js(`[...document.querySelectorAll('.selbar .menu button')].find(b => b.innerText.includes('New folder in Emails')).click()`); await wait(300);
       await js(`{ const f = document.getElementById('nfForm'); f.folder.value = 'Garage paperwork'; f.requestSubmit(); }`); await wait(900);
       R.afterFolder = (await store()).library.map(e => `${e.title}: ${e.kind}${e.folder ? ' › ' + e.folder : ''}`).sort();
       // drag one back to Documents from the Data page
       await js(`(b => { b.dataset.nav = 'files'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
+      await js(`(b => { b.dataset.action = 'mailTab'; b.dataset.v = 'other'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500); // 2.68: non-email files are under Other files
       R.dragDoc = await dragTo('tr[data-lib="' + manual.id + '"]', 'Documents');
       await wait(900);
       const lib = (await store()).library;
