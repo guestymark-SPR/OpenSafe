@@ -18,6 +18,10 @@ const { Store } = require('../src/store');
     { key: 'd', date: '2026-11-10', amount: -999, description: 'NETFLIX', type: 'CARD SUBSCRIPTION' },
     { key: 'e', date: '2026-11-15', amount: -2756, description: 'KFC REDDITCH', type: 'CONTACTLESS' },
   ], { bank: 'starling', account: 'Starling' });
+  s.importTransactions([
+    { key: 'n1', date: '2026-10-22', amount: -3000, description: 'NATIONWIDE PETROL', type: 'CARD' },
+    { key: 'n2', date: '2026-11-12', amount: -4500, description: 'NATIONWIDE ARGOS', type: 'CARD' },
+  ], { bank: 'nationwide', account: 'Nationwide' });
   const kfc = s.budget().transactions.find(t => /KFC/.test(t.description)); kfc.note = 'with the kids';
   s.save();
 }
@@ -38,6 +42,7 @@ app.on('browser-window-created', (_e, win) => {
       await fire('bTab', { t: 'tx' }); await wait(600);
       await js(`(c => { if (c && !c.checked) c.click(); })(document.getElementById('bAll'))`); await wait(600);
       R.default = await names();
+      R.defaultAccounts = await js(`[...document.querySelectorAll('table.btx tbody tr')].map(r => r.querySelector('.meta .nowrap, td.nowrap.meta').innerText + ' ' + r.querySelector('.acctag').innerText)`);
       R.sortOptions = await js(`[...document.querySelectorAll('#txSortSel option')].map(o => o.textContent)`);
       for (const k of ['old', 'az', 'za', 'out', 'in', 'big', 'small']) { await sortBy(k); R['sort_' + k] = await names(); }
       // clicking a heading: Description → A to Z, again → Z to A
