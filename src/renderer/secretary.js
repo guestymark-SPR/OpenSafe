@@ -30,7 +30,7 @@
     $('out').innerHTML = html(res.text, res.sources);
     $('src').innerHTML = res.sources.length ? `<h2>Read from</h2>${res.sources.map(x => `<a href="#" class="srcrow" data-open="${esc(x.id)}"><b>[${x.n}]</b> ${esc(x.title)} <span>· ${esc([x.from, ukDate(x.date), x.where].filter(Boolean).join(' · '))}</span></a>`).join('')}` : '';
     $('stop').classList.add('hidden');
-    for (const b of ['copy', 'save', 'letter']) $(b).disabled = false;
+    for (const b of ['copy', 'save', 'letter', 'read']) $(b).disabled = false;
     document.title = '✓ ' + document.title;
   });
   window.sec.onError((m) => {
@@ -41,6 +41,13 @@
     const a = e.target.closest('[data-open]'); if (a) { e.preventDefault(); window.sec.open(a.dataset.open); return; }
   });
   $('stop').onclick = () => window.sec.stop();
+  // read the answer aloud (the [numbers] are left out); press again to stop
+  if (window.ReadAloud) window.ReadAloud.onState((st) => { $('read').textContent = st.speaking ? 'Stop reading' : 'Read aloud'; });
+  $('read').onclick = async () => {
+    if (window.ReadAloud.state().speaking) { window.ReadAloud.stop(); return; }
+    const r = await window.ReadAloud.speak(text);
+    if (!r.ok) { $('read').textContent = r.why === 'novoice' ? 'No Windows voice' : 'Read aloud'; $('read').title = r.why === 'novoice' ? 'Add a voice in Windows Settings → Time & language → Speech → Manage voices → Add voices, then reopen OpenSafe.' : $('read').title; }
+  };
   $('copy').onclick = async () => { await window.sec.copy(text); $('copy').textContent = '✓ Copied'; setTimeout(() => { $('copy').textContent = 'Copy'; }, 1500); };
   $('save').onclick = async () => { if (await window.sec.save()) { $('save').textContent = '✓ Saved in its notes'; $('save').disabled = true; } };
   $('letter').onclick = () => window.sec.toLetter();

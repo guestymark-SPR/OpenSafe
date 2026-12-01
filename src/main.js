@@ -1313,6 +1313,8 @@ function registerIpc() {
   h('lib:suggestion', (id, use, keys) => { const r = libNote(store.useSuggestion(String(id), !!use, Array.isArray(keys) ? keys.map(String) : null)); if (r && r.caseName) refreshSuggestionsSoon(); return r; });
   h('lib:get', (id) => store.getLibraryEntry(String(id)));
   h('lib:text', (id, fileId) => store.libraryText(String(id), String(fileId)));
+  // all of a paper's words, for reading aloud
+  h('lib:readText', (id) => { const e = store._allLibrary().find(x => x.id === String(id)); if (!e) throw new Error('Document not found'); return { title: e.title, from: e.from || '', text: letterText(e) }; });
   h('lib:search', (kind, q) => store.librarySearch(kind === 'data' ? 'data' : 'document', String(q || '').slice(0, 200)));
   h('lib:removeFile', (id, fileId) => libNote(store.removeLibraryFile(String(id), String(fileId))));
   h('lib:delete', (id) => libNote(store.deleteLibraryEntry(String(id))));

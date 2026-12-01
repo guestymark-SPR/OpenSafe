@@ -2882,6 +2882,32 @@
       passages(q, `<div class="note" style="margin-bottom:10px">The secretary ${why}, so here are the passages in your papers that best match. <button type="button" class="linkbtn" data-action="aiSetup">Set up the secretary…</button></div>`);
     };
   }
+  // ---------- Read aloud: a bar at the bottom while it reads ----------
+  function readBar(st) {
+    let b = $('#readbar');
+    if (!st.speaking) { if (b) b.remove(); return; }
+    if (!b) {
+      b = document.createElement('div'); b.id = 'readbar'; b.className = 'readbar'; document.body.append(b);
+      const vs = window.ReadAloud.voices(), cur = window.ReadAloud.voice(), r = window.ReadAloud.rate();
+      b.innerHTML = `<span class="rbic">${icon('volume')}</span><b id="rbTitle">Reading aloud</b>
+        <button class="btn small" data-action="readPause" id="rbPause">${icon('pause')}Pause</button><button class="btn small" data-action="readStop">${icon('stop')}Stop</button>
+        <select id="rbVoice" title="Voice (installed in Windows)">${vs.map(v => `<option value="${esc(v.voiceURI)}"${v.voiceURI === cur ? ' selected' : ''}>${esc(v.name.replace(/^Microsoft /, '').replace(/ - .*$/, ''))} (${esc(v.lang)})</option>`).join('')}</select>
+        <select id="rbRate" title="Speed">${[[0.8, 'Slower'], [1, 'Normal'], [1.2, 'Faster'], [1.4, 'Fast']].map(([v, l]) => `<option value="${v}"${Math.abs(v - r) < 0.01 ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+      $('#rbVoice').onchange = (ev) => { window.ReadAloud.voice(ev.target.value); if (state.reading) window.ReadAloud.speak(state.reading.text); };
+      $('#rbRate').onchange = (ev) => { window.ReadAloud.rate(Number(ev.target.value)); if (state.reading) window.ReadAloud.speak(state.reading.text); };
+    }
+    $('#rbTitle').textContent = state.reading ? `Reading: ${state.reading.title}` : 'Reading aloud';
+    $('#rbPause').innerHTML = st.paused ? `${icon('play')}Carry on` : `${icon('pause')}Pause`;
+  }
+  if (window.ReadAloud) window.ReadAloud.onState((st) => { if (st.error) toast(`Reading stopped (${st.error}).`); if (!st.speaking) state.reading = null; readBar(st); });
+  async function readAloud(title, text) {
+    if (!window.ReadAloud) return toast('Reading aloud isn\'t available here.');
+    state.reading = { title, text };
+    const r = await window.ReadAloud.speak(text);
+    if (!r.ok) { state.reading = null;
+      if (r.why === 'novoice') openModal(`<div class="dialog narrow"><div class="dh"><h2>${icon('volume')}No voice to read with</h2></div><div class="db"><p>OpenSafe reads aloud with the voices installed in Windows, on this PC. None were found.</p><p>To add one: Windows <b>Settings → Time &amp; language → Speech</b>, then under <b>Manage voices</b> select <b>Add voices</b> and add <b>English (United Kingdom)</b>. Then close and reopen OpenSafe.</p></div><div class="df"><button class="btn primary" data-action="close">OK</button></div></div>`);
+      else if (r.why === 'empty') toast('There are no words in this one to read yet.'); else toast('Reading aloud isn\'t available here.'); }
+  }
   // ---------- Compare two letters ----------
   function cmpPick(id) {
     const e = libEntry(id); if (!e) return;
@@ -3088,6 +3114,7 @@
         ${e.files.some(f => /\.(eml|msg)$/i.test(f.name)) ? `<button data-action="libOrderItems">${icon('box')}Make items from this order…</button>` : ''}
         ${e.reply ? `<button data-action="libLetterEdit">${icon('edit')}Change this letter…</button>` : e.statement ? '' : !e.sent ? `<button data-action="libLetterReply">${icon('edit')}Write a reply…</button>` : ''}
         ${e.kind === 'document' && !e.sent && !e.call ? ((e.points || []).length ? `<button data-action="kpMode" data-lib="${esc(e.id)}" data-v="off">${icon('search')}Don't read key points from this</button>` : `<button data-action="kpMode" data-lib="${esc(e.id)}" data-v="on">${icon('search')}Read key points from this</button>`) : ''}
+        <button data-action="readLetter" data-id="${esc(e.id)}">${icon('volume')}Read it aloud</button>
         ${e.kind === 'document' && !e.call ? `<button data-action="cmpPick" data-id="${esc(e.id)}">${icon('columns')}Compare with another letter…</button>` : ''}
         <button data-action="libOnPhone" data-ids="${esc(JSON.stringify([e.id]))}" data-on="${e.onPhone ? '' : '1'}">${icon('phone')}${e.onPhone ? 'Take off my phone' : 'Keep a copy on my phone'}</button>
         <button data-action="libBundle" data-ids="${esc(JSON.stringify([e.id]))}">${icon('printer')}Make a PDF with contents page…</button>
@@ -3610,6 +3637,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.64.0', 'Read aloud', ['On a letter: <b>More → Read it aloud</b>. A bar at the bottom pauses or stops it, and picks the voice and speed.', 'The secretary\'s window has <b>Read aloud</b> for its answer too.', 'It uses the voices installed in Windows, on this PC, so nothing is sent anywhere. If there are none, it says how to add one.']],
     ['2.63.0', 'Evidence check; everything with one organisation', ['Case → <b>What I need to prove → What am I missing?</b>: the secretary reads your points, the words you linked and the case, says how strong each point looks and what else could help, and suggests points you might also need to show. Tick what to keep.', 'Contacts → <b>Everything with them</b>: every letter, reply, phone call (with what they promised) and appointment with that organisation, newest first, by case if you like.']],
     ['2.62.0', 'Compare two letters; appointments from letters', ['On a letter: <b>More → Compare with another letter…</b> puts the amounts of money and dates from both side by side, with what changed, what\'s only in one, and (if you want) what stayed the same. <b>Explain what changed</b> has the secretary go through it, quoting both letters.', '<b>Inbox:</b> when a new letter sets an appointment, assessment, hearing or call, the secretary picks out the date, time and place, and <b>Add to calendar</b> fills them in for you.']],
     ['2.61.1', 'Menus on top again', ['Fixed: More and other drop-down menus opened behind the cards and filters below them, so they couldn\'t be read. Every menu now opens on top.', 'A long menu that doesn\'t fit the window now fits and scrolls inside.']],
@@ -5944,6 +5972,11 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'calPrint': { const c = state.cal; await run(() => keep.calendarPdf({ mode: c.mode, day: c.mode === 'week' ? c.day : c.month + '-01', kinds: Object.keys(CAL_KINDS).filter(k => !c.hide.includes(k)) })); break; }
         case 'apptNew': apptForm(null, act.dataset.d); break;
         case 'cmpPick': cmpPick(act.dataset.id); break;
+        case 'readLetter': { closeMenus(); const r = await run(() => keep.libReadText(act.dataset.id)); if (!r) break;
+          if (!r.text.trim()) { toast('OpenSafe hasn\'t read any words in this one yet.'); break; }
+          await readAloud(r.title, `${r.title}${r.from ? '. From ' + r.from : ''}.\n${r.text}`); break; }
+        case 'readPause': { const st = window.ReadAloud.state(); if (st.paused) window.ReadAloud.resume(); else window.ReadAloud.pause(); break; }
+        case 'readStop': window.ReadAloud.stop(); break;
         case 'ctTimeline': state.ctCase = ''; state.ctTl = null; go('contact', { ctName: act.dataset.name }); break;
         case 'ctCase': state.ctCase = act.dataset.case; render(); break;
         case 'cmpOpen': closeModal(); await cmpLoad(act.dataset.a, act.dataset.b); break;

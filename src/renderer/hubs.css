@@ -428,3 +428,11 @@ blockquote.pre{white-space:pre-wrap}
 .tlrow.k5 .tldot{background:var(--c5s);color:var(--c5)}.tlrow.k6 .tldot{background:var(--c6s);color:var(--c6)}.tlrow.k7 .tldot{background:var(--c7s);color:var(--c7)}
 .tlpromise{margin-top:4px;font-size:13px;padding:4px 8px;border-radius:8px;background:var(--c6s);display:inline-flex;gap:6px;align-items:center}
 .tlpromise .ic{width:14px;height:14px;color:var(--c6)}
+/* Read aloud bar */
+.readbar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:900;display:flex;align-items:center;gap:8px;padding:8px 10px 8px 14px;border-radius:999px;
+  background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow-lg,0 10px 30px rgba(0,0,0,.2));max-width:calc(100vw - 300px)}
+.readbar b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px;font-size:13.5px}
+.readbar select{width:auto;max-width:170px;padding:4px 8px;font-size:12.5px}
+.rbic{color:var(--accent,#1f6f61);display:inline-flex}
+body.anim .rbic{animation:rbpulse 1.4s ease-in-out infinite}
+@keyframes rbpulse{50%{opacity:.45}}

@@ -280,6 +280,7 @@ contextBridge.exposeInMainWorld('keep', {
   libLink: (ids, assetId, on) => call('lib:link', ids, assetId, on),
   libGet: (id) => call('lib:get', id),
   libText: (id, fileId) => call('lib:text', id, fileId),
+  libReadText: (id) => call('lib:readText', id),
   libSearch: (kind, q) => call('lib:search', kind, q),
   libRemoveFile: (id, fileId) => call('lib:removeFile', id, fileId),
   libDelete: (id) => call('lib:delete', id),
