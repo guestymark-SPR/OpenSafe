@@ -566,8 +566,11 @@ function checkup(b, today, { periods, months, nowKey }) {
     seen[k] = t;
   }
   // 5. regular bills and subscriptions to review, biggest yearly cost first, with any rise
+  // bills you can't cancel or switch supplier for (council tax, rent or mortgage, water) aren't offered for review
+  const fixedCat = new Set((b.categories || []).filter(c => /council tax|rent|mortgage|water/i.test(c.name)).map(c => c.id));
   for (const r of (b.regular || []).filter(r => r.kind !== 'income' && !r.cancelled && (!r.ends || r.ends >= today))) {
     if (r.reviewed && r.reviewed > addDays(today, -182)) continue;
+    if (fixedCat.has(r.categoryId) || /\bcouncil tax\b|\brent\b|\bmortgage\b|\bwater\b/i.test(r.name || '')) continue;
     const yearly = r.amount * PER_YEAR[r.every || 'month'];
     const rises = (r.history || []).filter(h => h.to > h.from);
     const first = (r.history || [])[0];

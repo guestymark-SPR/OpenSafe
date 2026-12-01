@@ -14,7 +14,7 @@ test('empty folders for Documents and Data: made, tidied, kept once', () => {
   s.addLibraryFolder('document', 'tax / 2026');
   assert.deepStrictEqual(s.data.libFolderList, [{ kind: 'document', path: 'Tax / 2026' }]);
   assert.throws(() => s.addLibraryFolder('document', ' / '), /name/);
-  assert.throws(() => s.addLibraryFolder('photos', 'X'), /Documents or Data/);
+  assert.throws(() => s.addLibraryFolder('photos', 'X'), /Documents or Emails/);
 });
 
 test('renaming a folder moves everything inside it, and the folders inside it', () => {

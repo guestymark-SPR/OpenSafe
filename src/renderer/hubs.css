@@ -743,3 +743,7 @@ table.btx th .sortarr { font-size: .8em; }
 .callsheet .cpphone { font-size: 1.15em; display: flex; gap: 8px; align-items: center; margin: 0 0 6px; }
 .callsheet .cpopen { background: var(--soft, rgba(127,127,127,.08)); border-radius: 8px; padding: 8px 10px; }
 .callsheet .srcn { font-size: .85em; text-decoration: none; }
+
+/* Transactions: Split shows when you point at a row (it read as part of the amount) */
+table.btx .adv { opacity: 0; transition: opacity .12s; }
+table.btx tr:hover .adv, table.btx tr:focus-within .adv, table.btx .adv:focus-visible { opacity: 1; }

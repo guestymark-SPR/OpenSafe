@@ -65,3 +65,9 @@ test('store: keep hides for six months, cancel ends it and counts the saving; sa
   s.dismissFinding('dbl:t9'); s.dismissFinding('dbl:t9');
   assert.deepStrictEqual(s.budget().dismissed, ['dbl:t9']);
 });
+test('bills to review leave out ones you can\'t cancel or switch (council tax, rent, water)', () => {
+  const b = { transactions: [{ id: 'x', date: '2026-11-01', amount: -100, description: 'SHOP' }], categories: [{ id: 'ct', name: 'Council tax', kind: 'spend' }, { id: 'tv', name: 'TV and subscriptions', kind: 'spend' }],
+    regular: [{ id: 'r1', kind: 'bill', name: 'Sandwell Council', categoryId: 'ct', amount: 16000, every: 'month' }, { id: 'r2', kind: 'bill', name: 'Severn Trent water', amount: 3000, every: 'month' },
+      { id: 'r3', kind: 'bill', name: 'Netflix', categoryId: 'tv', amount: 1299, every: 'month', subscription: true }] };
+  assert.deepStrictEqual(B.checkup(b, today, { periods: {}, months: {}, nowKey: '2026-11' }).bills.map(x => x.name), ['Netflix']);
+});

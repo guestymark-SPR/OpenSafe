@@ -38,7 +38,7 @@ app.on('browser-window-created', (_e, win) => {
     try {
       win.setSize(1320, 900); await wait(1500);
       await js(`document.querySelector('[data-hub=paperwork]').click()`); await wait(500);
-      await js(`document.querySelector('[data-action=findDupes2]').click()`); await wait(900);
+      await js(`(b => { b.dataset.action = 'findDupes2'; b.dataset.scope = 'paper'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(900);
       R.title = await js(`document.querySelector('#dupDlg2 h2').textContent`);
       R.groups = await groups();
       await shot('d1-paper');
@@ -59,7 +59,7 @@ app.on('browser-window-created', (_e, win) => {
       // Places
       await js(`document.querySelector('[data-hub=things]').click()`); await wait(500);
       await js(`(b => { b.dataset.nav = 'places'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
-      await js(`document.querySelector('[data-action=findDupes2]').click()`); await wait(900);
+      await js(`(b => { b.dataset.action = 'findDupes2'; b.dataset.scope = 'paper'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(900);
       R.placeGroups = await groups();
       await shot('d2-places');
       // Loft at home and at Mum's: not the same

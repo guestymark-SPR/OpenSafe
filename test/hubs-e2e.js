@@ -16,7 +16,7 @@ process.env.OPENSAFE_DATA_DIR = dir;
 { const s = new Store(dir); s.load();
   s.saveAsset({ name: 'Cordless drill', category: 'Tools', location: 'Home / Garage', purchasePrice: 89 });
   s.saveLibraryEntry({ kind: 'document', title: 'Pension letter', from: 'Veterans UK' });
-  s.importTransactions([{ key: 'k1', date: '2026-11-02', amount: -1200, description: 'Tesco' }], { bank: 'starling' });
+  s.importTransactions([{ key: 'k1', date: new Date().toISOString().slice(0, 10), amount: -1200, description: 'XYZ CORNER SHOP' }], { bank: 'starling' });
   s.save(); }
 require('../src/main.js');
 
@@ -44,7 +44,7 @@ app.on('browser-window-created', (_e, win) => {
       await js(`document.querySelector('[data-hub=things]').click()`); await wait(400);
       await js(`document.querySelector('.hubtabs [data-nav=places]').click()`); await wait(400);
       await js(`document.querySelector('[data-hub=money]').click()`); await wait(400);
-      await js(`document.querySelector('.hubtabs [data-t=goals]').click()`); await wait(400);
+      await js(`document.querySelector('[data-action=bTab][data-t=budgets]').click()`); await wait(400);
       await js(`document.querySelector('[data-hub=home]').click()`); await wait(400);
       await js(`document.querySelector('[data-hub=things]').click()`); await wait(400); R.thingsAgain = await page();
       await js(`document.querySelector('[data-hub=money]').click()`); await wait(400); R.moneyAgain = await page();

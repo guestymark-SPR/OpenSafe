@@ -519,7 +519,7 @@ async function importFromPath(file) {
   const sp = res.spend;
   if (sp.cash) lines.push(`${sp.cash} cash receipt${sp.cash === 1 ? '' : 's'} added to Bills & budget (account "Cash").`);
   if (sp.linked) lines.push(`${sp.linked} card receipt${sp.linked === 1 ? ' was' : 's were'} matched to ${sp.linked === 1 ? 'its payment' : 'their payments'} in Bills & budget.`);
-  if (sp.waiting) lines.push(`${sp.waiting} card receipt${sp.waiting === 1 ? '' : 's'} will be matched to ${sp.waiting === 1 ? 'its payment' : 'their payments'} when you import a bank statement that has ${sp.waiting === 1 ? 'it' : 'them'}. The receipt pictures are in Data → Receipts.`);
+  if (sp.waiting) lines.push(`${sp.waiting} card receipt${sp.waiting === 1 ? '' : 's'} will be matched to ${sp.waiting === 1 ? 'its payment' : 'their payments'} when you import a bank statement that has ${sp.waiting === 1 ? 'it' : 'them'}. The receipt pictures are in Paperwork → Emails → Other files → Receipts.`);
   res.errors.push(...sp.errors);
   if (res.calls.added) lines.push(`${res.calls.added} phone call${res.calls.added === 1 ? '' : 's'} added to Documents (and ${res.calls.added === 1 ? 'its case' : 'their cases'}).`);
   res.errors.push(...res.calls.errors);

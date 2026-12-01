@@ -158,8 +158,8 @@ app.on('browser-window-created', (_e, win) => {
       await fire('planTab', { v: 'map' }); await wait(300);
       R.mapPhotoCount = await js(`[...document.querySelectorAll('.mmnode')].find(n => n.innerText.startsWith('Hull')).innerText.replace(/\\s+/g, ' ')`);
       // a payment from Money counts as Spent
-      await js(`document.querySelector('[data-hub=money]').click()`); await wait(300);
-      await js(`document.querySelector('#nav .subnav [data-action=bTab][data-t=tx]').click()`); await wait(700);
+      await js(`(b => { b.dataset.action = 'bTab'; b.dataset.t = 'tx'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(700);
+      await js(`(c => { if (c && !c.checked) c.click(); })(document.getElementById('bAll'))`); await wait(500);
       await js(`(c => { c.click(); })(document.querySelector('[data-bpick]'))`); await wait(400);
       R.projBtn = await js(`!!document.querySelector('[data-action=bSelProject]')`);
       await fire('bSelProject'); await wait(400);

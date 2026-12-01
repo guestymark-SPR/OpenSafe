@@ -1030,7 +1030,7 @@ class Store {
   }
   /** A folder for Documents or Data, made before anything is put in it ("Tax / 2026" is Tax, then 2026 inside it). */
   addLibraryFolder(kind, path) {
-    if (!LIBRARY_KINDS.includes(kind)) throw new Error('Choose Documents or Data.');
+    if (!LIBRARY_KINDS.includes(kind)) throw new Error('Choose Documents or Emails.');
     const p = libFolderPath(path);
     if (!p) throw new Error('Give the folder a name.');
     const list = this.data.libFolderList = this.data.libFolderList || [];

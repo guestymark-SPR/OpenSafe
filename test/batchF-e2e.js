@@ -56,7 +56,7 @@ app.on('browser-window-created', (_e, win) => {
       await js(`{ const f = document.getElementById('itemForm'); f.owner.value = 'Mark'; f.requestSubmit(); }`); await wait(800);
       // dashboard: borrowed not counted, owner card, recalls
       await js(`(b => { b.dataset.nav = 'dashboard'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(400);
-      R.itemsFoot = await js(`[...document.querySelectorAll('.stat')].find(c => /^items/i.test(c.innerText)).innerText.replace(/\\n/g, ' | ')`);
+      R.itemsFoot = await js(`[...document.querySelectorAll('.card.area')].find(c => /things/i.test(c.innerText)).innerText.replace(/\\n/g, ' | ')`);
       R.ownerCard = await js(`[...document.querySelectorAll('.card h2')].some(h => h.innerText === 'Who owns what')`);
       await js(`document.querySelector('[data-action=checkRecalls]').click()`); await wait(2500);
       R.recallQueries = fetched.map(u => decodeURIComponent(u.split('q=')[1].split('&')[0]));
@@ -67,9 +67,9 @@ app.on('browser-window-created', (_e, win) => {
       // duplicates
       await js(`(b => { b.dataset.nav = 'items'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(300);
       await js(`document.querySelector('[data-action=findDupes]').click()`); await wait(600);
-      R.dupGroups = await js(`[...document.querySelectorAll('#dupDlg [data-group] h3')].map(h => h.innerText)`);
+      R.dupGroups = await js(`[...document.querySelectorAll('#dupDlg2 .dupg')].filter(g => g.querySelector('[data-action=dupMerge]')).map(g => g.querySelector('h3').innerText)`);
       await shot('f2-duplicates');
-      await js(`window.confirm = () => true; document.querySelector('#dupDlg [data-action=dupMerge]').click()`); await wait(900);
+      await js(`window.confirm = () => true; document.querySelector('#dupDlg2 [data-action=dupMerge]').click()`); await wait(900);
       R.afterMerge = (await items()).sort();
       // delete two at once
       for (const n of ['Old chair', 'Broken lamp']) { await js(`[...document.querySelectorAll('[data-open]')].find(r => r.querySelector('.name').innerText === ${JSON.stringify(n)}).querySelector('.selbox').click()`); await wait(300); }

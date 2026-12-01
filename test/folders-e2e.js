@@ -78,8 +78,8 @@ app.on('browser-window-created', (_e, win) => {
       await key('Up'); await key('Return'); await wait(300);
       R.keyboard = await js(`document.querySelector('.frow.on .fn').textContent`);
       await shot('f3-places-after');
-      // ---- Paperwork opens on Folders
-      await click('[data-hub=paperwork]'); await wait(600);
+      // ---- Paperwork → Folders (Paperwork itself opens on the Inbox since 2.53)
+      await js(`(b => { b.dataset.nav = 'folders'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(600);
       R.paperTabs = await js(`[...document.querySelectorAll('.hubtabs button')].map(b => b.textContent.trim())`);
       R.paper = [await js(`document.querySelector('#view h1').firstChild.textContent`), await tree(), await tiles(), await rows()];
       await shot('f4-folders');

@@ -88,8 +88,9 @@ app.on('browser-window-created', (_e, win) => {
       await js(`document.querySelector('#view .head [data-action=bCats]').click()`); await wait(500);
       await js(`(() => { const tr = [...document.querySelectorAll('#bcForm tbody tr')].find(r => r.querySelector('[data-k=name]').value === 'Groceries'); tr.querySelector('[data-k=limit]').value = '100'; tr.querySelector('[data-k=rollover]').checked = true; })()`);
       await js(`document.querySelector('#bcForm [type=submit]').click()`); await wait(900);
-      await tab('overview');
+      await tab('tx');
       R.period = await js(`document.querySelector('#view .head .seg button[disabled]').innerText`);
+      await tab('overview');
       R.forecastNote = await txt('#view .note');
       await shot('c4-overview');
       await tab('calendar');
