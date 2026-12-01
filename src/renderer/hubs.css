@@ -712,3 +712,14 @@ table.btx tr.acctrow.sel td{background:color-mix(in srgb,var(--acc) 22%,transpar
 #apStep .apticks { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 4px 4px; }
 #apStep .apticks .chk { display: flex; gap: 8px; align-items: center; font-size: .92em; }
 #apStep .apticks input { width: auto; }
+
+/* Transactions: sort by a column, and the filters panel */
+table.btx th .thsort { all: unset; cursor: pointer; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; display: inline-flex; gap: 4px; align-items: center; }
+table.btx th .thsort:hover, table.btx th .thsort.on { color: var(--accent, inherit); text-decoration: underline; text-underline-offset: 3px; }
+table.btx th .thsort:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+table.btx th.num .thsort { justify-content: flex-end; }
+table.btx th .sortarr { font-size: .8em; }
+#txSortSel { width: auto; }
+.txfilters { margin: 0 0 10px; padding: 12px 14px; }
+.txfilters .txfgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 12px; align-items: end; }
+.txfilters .txfgrid .f { margin: 0; }

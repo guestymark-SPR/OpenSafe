@@ -3078,9 +3078,51 @@
     const wk = new Date(Date.parse((bCalc().today || new Date().toISOString().slice(0, 10))) - 6 * 864e5).toISOString().slice(0, 10);
     const kind = Object.fromEntries(b.categories.map(x => [x.id, x.kind]));
     const acct = state.bacct || '';
-    const chipOk = (t) => (!acct || (t.account || 'Account') === acct) &&  (chip === 'bills' ? !!t.billId : chip === 'in' ? t.amount > 0 && !['transfer', 'savings'].includes(kind[t.categoryId]) : chip === 'week' ? t.date >= wk : true);
-    return b.transactions.filter(t => (acct || chip === 'week' || chip === 'none' || state.bAll || inP(t.date, state.bm)) && chipOk(t) && (!q || (t.description + ' ' + (t.note || '')).toLowerCase().includes(q))
-      && (!c || (c === 'none' ? !t.categoryId : t.categoryId === c || (t.splits || []).some(x => x.categoryId === c)))).slice()[state.bacct ? 'sort' : 'reverse']((a, z) => a.date.localeCompare(z.date));
+    const chipOk = (t) => (!acct || (t.account || 'Account') === acct) &&  (chip === 'bills' ? !!t.billId : chip === 'in' ? t.amount > 0 && !['transfer', 'savings'].includes(kind[t.categoryId]) : chip === 'out' ? t.amount < 0 && !['transfer', 'savings'].includes(kind[t.categoryId]) : chip === 'week' ? t.date >= wk : true);
+    const f = txFilters(), dated = !!(f.from || f.to);
+    const fOk = (t) => (!f.from || t.date >= f.from) && (!f.to || t.date <= f.to) && (f.min === '' || Math.abs(t.amount) >= f.min * 100) && (f.max === '' || Math.abs(t.amount) <= f.max * 100) && (!f.type || (t.type || '') === f.type) && (!f.note || !!t.note);
+    const list = b.transactions.map((t, i) => [t, i]).filter(([t]) => (acct || dated || chip === 'week' || chip === 'none' || state.bAll || inP(t.date, state.bm)) && chipOk(t) && fOk(t) && (!q || (t.description + ' ' + (t.note || '')).toLowerCase().includes(q))
+      && (!c || (c === 'none' ? !t.categoryId : t.categoryId === c || (t.splits || []).some(x => x.categoryId === c))));
+    const by = txSortKey(), catName = (t) => t.splits && t.splits.length ? 'Split' : ((bcat(t.categoryId) || {}).name || '');
+    const abc = (x, y) => String(x || '').localeCompare(String(y || ''), 'en-GB', { sensitivity: 'base', numeric: true });
+    const newest = (a, z) => z[0].date.localeCompare(a[0].date) || z[1] - a[1];
+    const cmp = {
+      new: newest,
+      old: (a, z) => a[0].date.localeCompare(z[0].date) || a[1] - z[1],
+      az: (a, z) => abc(a[0].description, z[0].description) || newest(a, z),
+      za: (a, z) => abc(z[0].description, a[0].description) || newest(a, z),
+      out: (a, z) => a[0].amount - z[0].amount || newest(a, z),
+      in: (a, z) => z[0].amount - a[0].amount || newest(a, z),
+      big: (a, z) => Math.abs(z[0].amount) - Math.abs(a[0].amount) || newest(a, z),
+      small: (a, z) => Math.abs(a[0].amount) - Math.abs(z[0].amount) || newest(a, z),
+      cat: (a, z) => (!catName(a[0]) - !catName(z[0])) || abc(catName(a[0]), catName(z[0])) || newest(a, z),
+      catz: (a, z) => (!catName(a[0]) - !catName(z[0])) || abc(catName(z[0]), catName(a[0])) || newest(a, z),
+      acct: (a, z) => abc(a[0].account, z[0].account) || newest(a, z),
+    }[by] || newest;
+    return list.sort(cmp).map(x => x[0]);
+  }
+  // ---------- Transactions: sort and filter (remembered) ----------
+  const TX_SORTS = [['new', 'Date: newest first'], ['old', 'Date: oldest first'], ['az', 'Description: A to Z'], ['za', 'Description: Z to A'], ['out', 'Biggest money out first'], ['in', 'Biggest money in first'], ['big', 'Amount: largest first'], ['small', 'Amount: smallest first'], ['cat', 'Category: A to Z'], ['catz', 'Category: Z to A'], ['acct', 'Account']];
+  /** The sort chosen, or newest first (oldest first when showing one account, so it reads like the statement). */
+  const txSortKey = () => lsGet('txSort', '') || (state.bacct ? 'old' : 'new');
+  function txFilters() { const f = state.txf || (state.txf = lsGet('txFilters', {}) || {}); return { from: f.from || '', to: f.to || '', min: f.min === undefined || f.min === null || f.min === '' ? '' : +f.min, max: f.max === undefined || f.max === null || f.max === '' ? '' : +f.max, type: f.type || '', note: !!f.note }; }
+  const txFilterCount = () => { const f = txFilters(); return [f.from || f.to, f.min !== '', f.max !== '', f.type, f.note].filter(Boolean).length; };
+  function setTxFilters(patch) { const f = Object.assign({}, state.txf || {}, patch); for (const k of Object.keys(f)) if (f[k] === '' || f[k] === false || f[k] === null) delete f[k]; state.txf = f; lsSet('txFilters', f); }
+  /** A column heading that sorts by it (click again to turn it round). */
+  function txTh(label, a, z, cls = '') {
+    const by = txSortKey(), on = by === a || by === z, next = by === a ? z : a;
+    return `<th class="${cls}"><button type="button" class="thsort${on ? ' on' : ''}" data-action="txSort" data-by="${next}" title="Sort by ${label.toLowerCase()} (click again to turn it round)">${label}${on ? `<span class="sortarr" title="${esc((TX_SORTS.find(x => x[0] === by) || ['', ''])[1])}">${['old', 'az', 'cat', 'out', 'small'].includes(by) ? '▲' : '▼'}</span>` : ''}</button></th>`;
+  }
+  function txFilterPanel(b) {
+    const f = txFilters(), types = [...new Set(b.transactions.map(t => t.type).filter(Boolean))].sort();
+    return `<div class="card txfilters" id="txFilters"><div class="txfgrid">
+      <label class="f">From<input type="date" id="txfFrom" value="${esc(f.from)}"></label>
+      <label class="f">To<input type="date" id="txfTo" value="${esc(f.to)}"></label>
+      <label class="f">At least £<input id="txfMin" inputmode="decimal" placeholder="any" value="${f.min === '' ? '' : esc(String(f.min))}"></label>
+      <label class="f">At most £<input id="txfMax" inputmode="decimal" placeholder="any" value="${f.max === '' ? '' : esc(String(f.max))}"></label>
+      ${types.length ? `<label class="f">Type<select id="txfType"><option value="">Any</option>${types.map(x => `<option ${x === f.type ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>` : ''}
+      <label class="switch" style="align-self:end"><input type="checkbox" id="txfNote" ${f.note ? 'checked' : ''}> Has a note</label></div>
+      <p class="faint small" style="margin:6px 0 0">Amounts are either way (in or out). A From or To date looks through every month. ${txFilterCount() ? '<button type="button" class="linkbtn" data-action="txfClear">Clear these filters</button>' : ''}</p></div>`;
   }
   // ---------- which bank and account each transaction came from, each account with its own colour ----------
   const ACCT_COLOURS = ['#2f80c8', '#d9822b', '#3a9d5d', '#8a5cc7', '#c94f6d', '#1f9aa3', '#b08a1e', '#5b6b7c', '#d4572f', '#6b8e23'];
@@ -3110,16 +3152,19 @@
     for (const id of [...pick]) if (!list.some(t => t.id === id)) pick.delete(id);
     const opts = (sel) => `<option value="">No category</option>${b.categories.map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}`;
     const tot = list.reduce((x, t) => x + t.amount, 0);
-    const chips = [['', 'All'], ['none', 'Needs a category'], ['week', 'Last 7 days'], ['bills', 'Bills'], ['in', 'Money in']];
+    const chips = [['', 'All'], ['none', 'Needs a category'], ['week', 'Last 7 days'], ['bills', 'Bills'], ['in', 'Money in'], ['out', 'Money out']];
     return `<div class="chips txchips">${chips.map(([v, l]) => `<button class="chip ${(state.bchip || '') === v ? 'on' : ''}" data-action="bChip" data-v="${v}">${l}${v === 'none' ? (n => n ? ` (${n})` : '')(b.transactions.filter(t => !t.categoryId && !(t.splits || []).length).length) : ''}</button>`).join('')}</div>
       ${acctLegendHtml(b, imps)}
-      ${state.bacct ? `<div class="note" style="margin-bottom:8px">Showing only <b>${esc(state.bacct)}</b>, all months, oldest first. <button class="btn small" data-action="bAcctTx" data-acct="">Show every account</button></div>` : ''}
+      ${state.bacct ? `<div class="note" style="margin-bottom:8px">Showing only <b>${esc(state.bacct)}</b>, all months, ${esc((TX_SORTS.find(x => x[0] === txSortKey()) || ['', ''])[1].toLowerCase())}. <button class="btn small" data-action="bAcctTx" data-acct="">Show every account</button></div>` : ''}
       <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input type="search" id="bq" placeholder="Search descriptions" value="${esc(state.bq || '')}" style="flex:1;min-width:200px">
         <select id="bc"><option value="">All categories</option><option value="none" ${state.bc === 'none' ? 'selected' : ''}>No category</option>${b.categories.map(c => `<option value="${esc(c.id)}" ${state.bc === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+        <select id="txSortSel" title="Sort by" aria-label="Sort by">${TX_SORTS.map(([k, l]) => `<option value="${k}" ${txSortKey() === k ? 'selected' : ''}>Sort: ${esc(l)}</option>`).join('')}</select>
+        <button type="button" class="btn${txFilterCount() ? ' on' : ''}" data-action="txfToggle" aria-expanded="${state.txfOpen ? 'true' : 'false'}">${icon('list')}Filters${txFilterCount() ? ` <b class="badge">${txFilterCount()}</b>` : ''}</button>
         <label class="switch"><input type="checkbox" id="bAll" ${state.bAll ? 'checked' : ''}> All months</label></div>
+      ${state.txfOpen ? txFilterPanel(b) : txFilterCount() ? `<div class="faint small" style="margin:-4px 0 8px">${txFilterCount()} filter${txFilterCount() === 1 ? '' : 's'} on. <button type="button" class="linkbtn" data-action="txfToggle">Show</button> · <button type="button" class="linkbtn" data-action="txfClear">Clear</button></div>` : ''}
       ${pick.size ? `<div class="selbar" style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><b>${pick.size} chosen</b><select id="bSelCat"><option value="">Put in category…</option>${b.categories.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select>
         ${b.goals && b.goals.some(g => !g.done) ? `<button class="btn small" data-action="bSelGoal">${icon('pound')}Put towards a goal…</button>` : ''}<button class="btn small" data-action="bSelCase">${icon('folder')}Add to a case…</button>${(state.snap.data.projects || []).length ? `<button class="btn small" data-action="bSelProject">${icon('flag')}Add to a project…</button>` : ''}<button class="btn small danger" data-action="bSelDel">${icon('trash')}Delete</button><button class="btn small" data-action="bSelNone">Clear</button></div>` : ''}
-      ${!list.length ? `<div class="card empty">${b.transactions.length ? 'Nothing matches.' : 'No transactions yet. Use Import bank CSV… to add some.'}</div>` : `<div class="card" style="padding:0"><table class="list btx"><thead><tr><th style="width:30px"></th><th>Date</th><th>Description</th><th>Category</th><th class="num">Amount</th></tr></thead><tbody>
+      ${!list.length ? `<div class="card empty">${b.transactions.length ? 'Nothing matches.' : 'No transactions yet. Use Import bank CSV… to add some.'}</div>` : `<div class="card" style="padding:0"><table class="list btx"><thead><tr><th style="width:30px"></th>${txTh('Date', 'new', 'old')}${txTh('Description', 'az', 'za')}${txTh('Category', 'cat', 'catz')}${txTh('Amount', 'out', 'in', 'num')}</tr></thead><tbody>
         ${list.slice(0, 1500).map(t => { const ac = txAccount(t, imps); return `<tr class="acctrow${pick.has(t.id) ? ' sel' : ''}" style="--acc:${ac.colour}"><td><input type="checkbox" data-bpick="${esc(t.id)}" ${pick.has(t.id) ? 'checked' : ''}></td><td class="nowrap meta">${ukDate(t.date)}</td>
           <td><a href="#" class="txdesc" data-action="bTxEdit" data-id="${esc(t.id)}" title="Change its date, amount or description">${esc(t.description)}</a>${t.edited ? ' <span class="pill" title="Changed by you">edited</span>' : ''}${t.billId ? ` <span class="pill acc" title="Matched to a regular payment">${icon('calendar')}${esc((b.regular.find(r => r.id === t.billId) || {}).name || 'Regular')}</span>` : ''}${t.caseName ? ` <span class="pill case" data-action="libCaseOpen" data-case="${esc(t.caseName)}">${icon('folder')}${esc(t.caseName)}</span>` : ''}${t.projectId && projOf(t.projectId) ? ` <span class="pill case" data-action="projOpen" data-id="${esc(t.projectId)}" title="Open the project">${icon('flag')}${esc(projOf(t.projectId).name)}</span>` : ''}${t.receiptId ? ` <span class="pill" data-action="libTxReceipt" data-id="${esc(t.receiptId)}" title="Open the receipt photographed on your phone" style="cursor:pointer">${icon('letter')}Receipt</span>` : ''}${t.goalId ? ` <span class="pill good">${icon('pound')}${esc(((b.goals || []).find(g => g.id === t.goalId) || {}).name || 'Goal')}</span>` : ''}
             <div class="meta"><span class="acctag" title="Which bank and account this came from">${esc(ac.bank && !ac.name.toLowerCase().includes(ac.bank.toLowerCase()) ? `${ac.bank} · ${ac.name}` : ac.name)}</span>${t.type ? ` <span class="faint">${esc(t.type)}</span>` : ''}</div>${t.note ? `<div class="meta">${esc(t.note)}</div>` : ''}</td>
@@ -3430,6 +3475,17 @@
     if ($('#bq')) $('#bq').oninput = () => { state.bq = $('#bq').value; const pos = $('#bq').selectionStart; render(); const n = $('#bq'); n.focus(); n.setSelectionRange(pos, pos); };
     if ($('#bc')) $('#bc').onchange = () => { state.bc = $('#bc').value; render(); };
     if ($('#bAll')) $('#bAll').onchange = () => { state.bAll = $('#bAll').checked; render(); };
+    if ($('#txSortSel')) $('#txSortSel').onchange = () => { lsSet('txSort', $('#txSortSel').value); keepScroll(); };
+    if ($('#txFilters')) {
+      const money = (v) => { const x = String(v || '').replace(/[£,\s]/g, ''); return x === '' || !Number.isFinite(+x) ? '' : Math.abs(+x); };
+      const upd = (patch, focus) => { setTxFilters(patch); keepScroll(); if (focus && $(focus)) { const n = $(focus); n.focus(); if (n.setSelectionRange && n.type !== 'date') { const l = n.value.length; n.setSelectionRange(l, l); } } };
+      $('#txfFrom').onchange = (ev) => upd({ from: ev.target.value });
+      $('#txfTo').onchange = (ev) => upd({ to: ev.target.value });
+      $('#txfMin').onchange = (ev) => upd({ min: money(ev.target.value) });
+      $('#txfMax').onchange = (ev) => upd({ max: money(ev.target.value) });
+      if ($('#txfType')) $('#txfType').onchange = (ev) => upd({ type: ev.target.value });
+      $('#txfNote').onchange = (ev) => upd({ note: ev.target.checked });
+    }
     if ($('#bSelCat')) $('#bSelCat').onchange = async () => { const c = $('#bSelCat').value; if (!c) return; const ids = [...state.bPick]; await run(() => keep.budgetTxCategory(ids, c, ''), `✓ ${ids.length} put in ${(bcat(c) || {}).name}`); state.bPick = new Set(); await refresh(); };
     $$('[data-btxcat]').forEach(sel => { sel.onchange = async () => {
       const id = sel.dataset.btxcat, cat = sel.value, t = bdata().transactions.find(x => x.id === id);
@@ -4426,6 +4482,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.79.0', 'Sort and filter transactions', ['Money → Transactions has a <b>Sort</b> list: date (newest or oldest first), description A to Z or Z to A, biggest money out or in, amount largest or smallest, category A to Z or Z to A, or account. It\'s remembered.', 'Click the <b>Date</b>, <b>Description</b>, <b>Category</b> or <b>Amount</b> heading to sort by it; click again to turn it round.', '<b>Money out</b> is a new quick filter, and <b>Filters</b> adds From and To dates, at least and at most £, the type of payment (contactless, direct debit…) and Has a note. <b>Clear these filters</b> turns them off.']],
     ['2.78.0', 'Secretary autopilot', ['<b>Settings → Secretary → 5. Autopilot</b> (off until you turn it on): when the secretary reads a new letter or email, it does the clear-cut things itself: a reminder for the deadline, the appointment in your Calendar, and putting it in the case it belongs to (only a case you already have). Tick off any of the three.', 'It never changes anything you set yourself, and doesn\'t add an appointment that\'s already in your Calendar.', '<b>What the secretary did</b> on Home and the Inbox lists each thing with a link to the letter and <b>Undo</b>, plus <b>Undo all of today\'s</b> and <b>Everything it\'s done</b>. Anything you undo isn\'t done again for that letter.', 'A Windows notification says how many things it did when OpenSafe isn\'t in front.']],
     ['2.77.1', 'The secretary no longer gets stuck', ['Fixed: <b>Find my cases</b> and <b>Write the story</b> could sit at the same percentage for ever. Small models on a laptop sometimes keep writing blank lines (or the same words) and never finish. OpenSafe now notices that, stops it, and uses what was written; there\'s a limit on how long an answer can be, and a plain message if the secretary stops answering for four minutes.', 'The bar keeps moving while the secretary writes, and shows how many words it has written so far.']],
     ['2.77.0', 'Which bank each payment came from, in colour', ['In <b>Transactions</b> every payment shows its bank and account, and each account has its own colour (a bar and tint on its rows). The key at the top shows every account: click one to see only that account, or its coloured dot to change its colour.']],
@@ -6964,6 +7021,9 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'ibReread': e.preventDefault(); await run(() => keep.inboxReread(act.dataset.id), 'The secretary will read it again'); await refresh(); break;
         case 'ibReply': { const d = await run(() => keep.letterDraft(act.dataset.id)); if (d) letterForm(d, null); break; }
         case 'ibDraft': { const en = libEntry(act.dataset.id); if (!en || !en.prep || !en.prep.draft) break; const d = await run(() => keep.letterDraft(en.id)); if (!d) break; d.letter.body = String(en.prep.draft).replace(/^\s*dear [^\n]*\n+/i, '').replace(/\n+\s*yours (sincerely|faithfully)[\s\S]*$/i, '').trim(); letterForm(d, null); toast('The draft is in the letter. Check every fact and fill in anything in [square brackets] before sending.', 7000); break; }
+        case 'txSort': lsSet('txSort', act.dataset.by); { const sc = $('#view').scrollTop; render(); $('#view').scrollTop = sc; } break;
+        case 'txfToggle': state.txfOpen = !state.txfOpen; { const sc = $('#view').scrollTop; render(); $('#view').scrollTop = sc; } break;
+        case 'txfClear': state.txf = {}; lsSet('txFilters', {}); { const sc = $('#view').scrollTop; render(); $('#view').scrollTop = sc; } toast('Filters cleared'); break;
         case 'bChip': state.bchip = act.dataset.v || ''; if (state.bchip === 'none') state.bc = ''; state.bPick = new Set(); openPage('budget:tx'); break;
         case 'bLimitsFromUsual': { const H = bCalc().habits, u = Object.fromEntries(((H && H.categories) || []).map(r => [r.id, r.usual])); const cats = bdata().categories.map(c => Object.assign({}, c, c.kind === 'spend' && !c.limit && (u[c.id] || 0) >= 2000 ? { limit: Math.ceil(u[c.id] / 500) * 500 } : {})); await run(() => keep.budgetCategories(cats), '✓ Limits set: change any of them here'); await refresh(); break; }
         case 'bTipHide': await run(() => keep.budgetTipHide(act.dataset.key), 'Hidden for three months'); await refresh(); break;
