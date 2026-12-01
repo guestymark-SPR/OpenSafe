@@ -688,3 +688,14 @@ body.resizing iframe{pointer-events:none}
 .sprog{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:8px 0 2px}
 .sprog .pbar{flex-basis:100%;height:10px;border-radius:6px;background:var(--line);overflow:hidden}
 .sprog .pfill{height:100%;border-radius:6px;background:linear-gradient(90deg,var(--accent-2),var(--accent));transition:width .35s ease}
+/* Transactions: each account its own colour (2.77) */
+.acctlegend{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.acctchip{display:inline-flex;align-items:center;gap:0;border:1px solid color-mix(in srgb,var(--acc) 45%,var(--line));background:color-mix(in srgb,var(--acc) 10%,var(--panel));border-radius:20px;padding:2px 4px 2px 4px}
+.acctchip.on{outline:2px solid var(--acc);outline-offset:1px}
+.accsw{width:18px;height:18px;border-radius:50%;border:2px solid #fff;background:var(--acc);box-shadow:0 0 0 1px color-mix(in srgb,var(--acc) 60%,#000);cursor:pointer;padding:0;flex:none}
+.accname{border:0;background:none;font:inherit;font-size:13px;color:var(--ink);cursor:pointer;padding:3px 8px}
+table.btx tr.acctrow td{background:color-mix(in srgb,var(--acc) 8%,transparent)}
+table.btx tr.acctrow td:first-child{box-shadow:inset 4px 0 0 var(--acc)}
+table.btx tr.acctrow:hover td{background:color-mix(in srgb,var(--acc) 15%,transparent)}
+table.btx tr.acctrow.sel td{background:color-mix(in srgb,var(--acc) 22%,transparent)}
+.acctag{display:inline-block;font-size:11.5px;font-weight:600;padding:0 7px;border-radius:9px;background:color-mix(in srgb,var(--acc) 18%,transparent);color:color-mix(in srgb,var(--acc) 70%,var(--ink))}

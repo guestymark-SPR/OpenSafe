@@ -3023,13 +3023,37 @@
     return b.transactions.filter(t => (acct || chip === 'week' || chip === 'none' || state.bAll || inP(t.date, state.bm)) && chipOk(t) && (!q || (t.description + ' ' + (t.note || '')).toLowerCase().includes(q))
       && (!c || (c === 'none' ? !t.categoryId : t.categoryId === c || (t.splits || []).some(x => x.categoryId === c)))).slice()[state.bacct ? 'sort' : 'reverse']((a, z) => a.date.localeCompare(z.date));
   }
+  // ---------- which bank and account each transaction came from, each account with its own colour ----------
+  const ACCT_COLOURS = ['#2f80c8', '#d9822b', '#3a9d5d', '#8a5cc7', '#c94f6d', '#1f9aa3', '#b08a1e', '#5b6b7c', '#d4572f', '#6b8e23'];
+  if (!state.bankNames) { state.bankNames = {}; keep.budgetBanks().then(l => { for (const x of l || []) state.bankNames[x.id] = x.name; if (state.view === 'budget') render(); }).catch(() => {}); }
+  /** { key (as the account filter uses it), name, bank, colour } for a transaction. */
+  function txAccount(t, imps) {
+    const i = imps.get(t.importId) || {}, bank = i.bank && i.bank !== 'other' ? (state.bankNames[i.bank] || i.bank) : '';
+    const key = t.account || 'Account', name = t.account || bank || 'Account';
+    return { key, name, bank, colour: acctColour(key) };
+  }
+  function acctColour(key) {
+    const m = lsGet('acctColours', {});
+    if (m[key] === undefined) { const used = Object.values(m); let i = 0; while (used.includes(i) && i < ACCT_COLOURS.length - 1) i++; m[key] = used.includes(i) ? Object.keys(m).length % ACCT_COLOURS.length : i; lsSet('acctColours', m); }
+    return ACCT_COLOURS[m[key] % ACCT_COLOURS.length];
+  }
+  function acctLegendHtml(b, imps) {
+    const accts = new Map();
+    for (const t of b.transactions) { const a = txAccount(t, imps); if (!accts.has(a.key)) accts.set(a.key, Object.assign({ n: 0 }, a)); accts.get(a.key).n++; }
+    if (!accts.size) return '';
+    return `<div class="acctlegend">${[...accts.values()].map(a => `<span class="acctchip${state.bacct === a.key ? ' on' : ''}" style="--acc:${a.colour}">
+        <button type="button" class="accsw" data-action="acctColour" data-acct="${esc(a.key)}" title="Change the colour" aria-label="Change the colour of ${esc(a.name)}"></button>
+        <button type="button" class="accname" data-action="bAcctTx" data-acct="${state.bacct === a.key ? '' : esc(a.key)}" title="${state.bacct === a.key ? 'Show every account' : 'Show only this account'}"><b>${esc(a.name)}</b>${a.bank && !a.name.toLowerCase().includes(a.bank.toLowerCase()) ? ` <span class="faint">${esc(a.bank)}</span>` : ''} <span class="faint">${a.n.toLocaleString('en-GB')}</span></button></span>`).join('')}</div>`;
+  }
   function budgetTx() {
     const b = bdata(), list = budgetTxList(), pick = state.bPick || (state.bPick = new Set());
+    const imps = new Map((b.imports || []).map(i => [i.id, i]));
     for (const id of [...pick]) if (!list.some(t => t.id === id)) pick.delete(id);
     const opts = (sel) => `<option value="">No category</option>${b.categories.map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}`;
     const tot = list.reduce((x, t) => x + t.amount, 0);
     const chips = [['', 'All'], ['none', 'Needs a category'], ['week', 'Last 7 days'], ['bills', 'Bills'], ['in', 'Money in']];
     return `<div class="chips txchips">${chips.map(([v, l]) => `<button class="chip ${(state.bchip || '') === v ? 'on' : ''}" data-action="bChip" data-v="${v}">${l}${v === 'none' ? (n => n ? ` (${n})` : '')(b.transactions.filter(t => !t.categoryId && !(t.splits || []).length).length) : ''}</button>`).join('')}</div>
+      ${acctLegendHtml(b, imps)}
       ${state.bacct ? `<div class="note" style="margin-bottom:8px">Showing only <b>${esc(state.bacct)}</b>, all months, oldest first. <button class="btn small" data-action="bAcctTx" data-acct="">Show every account</button></div>` : ''}
       <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input type="search" id="bq" placeholder="Search descriptions" value="${esc(state.bq || '')}" style="flex:1;min-width:200px">
         <select id="bc"><option value="">All categories</option><option value="none" ${state.bc === 'none' ? 'selected' : ''}>No category</option>${b.categories.map(c => `<option value="${esc(c.id)}" ${state.bc === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
@@ -3037,11 +3061,11 @@
       ${pick.size ? `<div class="selbar" style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><b>${pick.size} chosen</b><select id="bSelCat"><option value="">Put in category…</option>${b.categories.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select>
         ${b.goals && b.goals.some(g => !g.done) ? `<button class="btn small" data-action="bSelGoal">${icon('pound')}Put towards a goal…</button>` : ''}<button class="btn small" data-action="bSelCase">${icon('folder')}Add to a case…</button>${(state.snap.data.projects || []).length ? `<button class="btn small" data-action="bSelProject">${icon('flag')}Add to a project…</button>` : ''}<button class="btn small danger" data-action="bSelDel">${icon('trash')}Delete</button><button class="btn small" data-action="bSelNone">Clear</button></div>` : ''}
       ${!list.length ? `<div class="card empty">${b.transactions.length ? 'Nothing matches.' : 'No transactions yet. Use Import bank CSV… to add some.'}</div>` : `<div class="card" style="padding:0"><table class="list btx"><thead><tr><th style="width:30px"></th><th>Date</th><th>Description</th><th>Category</th><th class="num">Amount</th></tr></thead><tbody>
-        ${list.slice(0, 1500).map(t => `<tr class="${pick.has(t.id) ? 'sel' : ''}"><td><input type="checkbox" data-bpick="${esc(t.id)}" ${pick.has(t.id) ? 'checked' : ''}></td><td class="nowrap meta">${ukDate(t.date)}</td>
+        ${list.slice(0, 1500).map(t => { const ac = txAccount(t, imps); return `<tr class="acctrow${pick.has(t.id) ? ' sel' : ''}" style="--acc:${ac.colour}"><td><input type="checkbox" data-bpick="${esc(t.id)}" ${pick.has(t.id) ? 'checked' : ''}></td><td class="nowrap meta">${ukDate(t.date)}</td>
           <td><a href="#" class="txdesc" data-action="bTxEdit" data-id="${esc(t.id)}" title="Change its date, amount or description">${esc(t.description)}</a>${t.edited ? ' <span class="pill" title="Changed by you">edited</span>' : ''}${t.billId ? ` <span class="pill acc" title="Matched to a regular payment">${icon('calendar')}${esc((b.regular.find(r => r.id === t.billId) || {}).name || 'Regular')}</span>` : ''}${t.caseName ? ` <span class="pill case" data-action="libCaseOpen" data-case="${esc(t.caseName)}">${icon('folder')}${esc(t.caseName)}</span>` : ''}${t.projectId && projOf(t.projectId) ? ` <span class="pill case" data-action="projOpen" data-id="${esc(t.projectId)}" title="Open the project">${icon('flag')}${esc(projOf(t.projectId).name)}</span>` : ''}${t.receiptId ? ` <span class="pill" data-action="libTxReceipt" data-id="${esc(t.receiptId)}" title="Open the receipt photographed on your phone" style="cursor:pointer">${icon('letter')}Receipt</span>` : ''}${t.goalId ? ` <span class="pill good">${icon('pound')}${esc(((b.goals || []).find(g => g.id === t.goalId) || {}).name || 'Goal')}</span>` : ''}
-            ${t.type || t.account ? `<div class="meta faint">${esc([t.type, t.account].filter(Boolean).join(' · '))}</div>` : ''}${t.note ? `<div class="meta">${esc(t.note)}</div>` : ''}</td>
+            <div class="meta"><span class="acctag" title="Which bank and account this came from">${esc(ac.bank && !ac.name.toLowerCase().includes(ac.bank.toLowerCase()) ? `${ac.bank} · ${ac.name}` : ac.name)}</span>${t.type ? ` <span class="faint">${esc(t.type)}</span>` : ''}</div>${t.note ? `<div class="meta">${esc(t.note)}</div>` : ''}</td>
           <td class="nowrap">${t.splits && t.splits.length ? `<button class="btn small" data-action="bSplit" data-id="${esc(t.id)}" title="${esc(t.splits.map(x => ((bcat(x.categoryId) || {}).name || 'No category') + ' ' + gbp(Math.abs(x.amount))).join(', '))}">Split: ${t.splits.length} parts</button>` : `<select data-btxcat="${esc(t.id)}" class="small">${opts(t.categoryId)}</select> <button class="btn small ghost adv" data-action="bSplit" data-id="${esc(t.id)}" title="Split across categories (for example a shop that was half food, half clothes)">Split</button>`}</td>
-          <td class="num nowrap" style="color:${t.amount > 0 ? 'var(--good)' : 'inherit'}">${gbp(t.amount, true)}</td></tr>`).join('')}</tbody>
+          <td class="num nowrap" style="color:${t.amount > 0 ? 'var(--good)' : 'inherit'}">${gbp(t.amount, true)}</td></tr>`; }).join('')}</tbody>
         <tfoot><tr><td></td><td colspan="3" class="muted">${list.length.toLocaleString('en-GB')} shown${list.length > 1500 ? ' (the first 1,500 are listed: search or choose a category to narrow it down)' : ''}</td><td class="num"><b>${gbp(tot, true)}</b></td></tr></tfoot></table></div>`}`;
   }
   function tidyHtml() {
@@ -4343,6 +4367,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.77.0', 'Which bank each payment came from, in colour', ['In <b>Transactions</b> every payment shows its bank and account, and each account has its own colour (a bar and tint on its rows). The key at the top shows every account: click one to see only that account, or its coloured dot to change its colour.']],
     ['2.76.0', 'Find my cases in its own window, with a progress bar', ['<b>Find my cases</b> opens in its own window, so you can carry on using OpenSafe. A bar fills to 100% as it goes, and the taskbar button flashes when it\'s ready; it fills again while it writes the stories of the cases you make.', 'The secretary reads them in parts of about 25, grouped by sender, which works better on a laptop.', '<b>Write the story</b> on a case shows a bar too, and you can use the rest of OpenSafe meanwhile.']],
     ['2.75.1', 'Find my cases: better suggestions', ['Before the secretary reads anything, <b>Find my cases</b> now finds what clearly goes with a case you have: the same email conversation, the case\'s reference, or the same sender. Each suggestion says why, and the secretary then looks at the rest, grouped by sender. Works without the secretary too.', 'The ticks in Find my cases are the right size again, and "The papers don\'t say" no longer shows as a reason.']],
     ['2.75.0', 'The secretary builds your cases and tells their story', ['<b>Cases → Find my cases…</b>: the secretary reads your letters, emails and calls that aren\'t in a case and suggests new cases for what belongs together, and what belongs to cases you have. You tick what\'s right; nothing moves until you say.', 'At the top of a case, <b>Write the story</b>: where we are, what needs doing and by when (Add as a step, tick when done), what you\'re waiting for, and the story so far, with a numbered link on every fact that opens the letter, email or call it came from. <b>Update the story</b> when new things arrive.']],
@@ -6797,6 +6822,9 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'bDebtEdit': debtForm(bdata().debts.find(d => d.id === act.dataset.id)); break;
         case 'bBelongings': e.preventDefault(); await run(() => keep.budgetSettings({ belongings: (bdata().settings || {}).belongings === false })); await refresh(); break;
         case 'bSplit': splitForm(bdata().transactions.find(t => t.id === act.dataset.id)); break;
+        case 'acctColour': { const m = lsGet('acctColours', {}), k = act.dataset.acct, others = Object.entries(m).filter(([x]) => x !== k).map(([, v]) => v);
+          let n = m[k] === undefined ? 0 : m[k]; for (let i = 0; i < ACCT_COLOURS.length; i++) { n = (n + 1) % ACCT_COLOURS.length; if (!others.includes(n)) break; } // the next colour no other account has
+          m[k] = n; lsSet('acctColours', m); render(); break; }
         case 'bAcctTx': e.preventDefault(); state.bacct = act.dataset.acct || ''; state.bchip = ''; state.bc = ''; state.bq = ''; state.bPick = new Set(); openPage('budget:tx'); break;
         case 'bStatementRem': state.btab = 'today'; if (state.view !== 'budget') go('budget'); fire('bImport'); break;
         case 'bTxEdit': e.preventDefault(); txEditForm(bdata().transactions.find(x => x.id === act.dataset.id)); break;
