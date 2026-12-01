@@ -106,3 +106,19 @@ test('the log is kept, saved and capped', () => {
   assert.equal(t.autopilotLog()[499].title, 'T509');
   assert.equal(t.autopilotSettings().on, true);
 });
+
+test('a statement read with the wrong year: its transactions move by whole years and keep their categories', () => {
+  const s = fresh();
+  const r = s.importTransactions([{ key: 'a', date: '2016-08-10', amount: -990, description: 'PAN PHARMACY' }, { key: 'b', date: '2016-02-29', amount: -100, description: 'LEAP DAY' }], { bank: 'nationwide', account: 'Nationwide' });
+  const other = s.importTransactions([{ key: 'c', date: '2026-10-31', amount: -2756, description: 'KFC' }], { bank: 'starling', account: 'Starling' });
+  const t = s.budget().transactions.find(x => x.description === 'PAN PHARMACY'); t.categoryId = 'health'; t.note = 'prescription';
+  assert.equal(s.shiftImportYears(r.importId, 10), 2);
+  const b = s.budget().transactions;
+  assert.equal(b.find(x => x.description === 'PAN PHARMACY').date, '2026-08-10');
+  assert.equal(b.find(x => x.description === 'PAN PHARMACY').categoryId, 'health');
+  assert.equal(b.find(x => x.description === 'PAN PHARMACY').note, 'prescription');
+  assert.equal(b.find(x => x.description === 'LEAP DAY').date, '2026-02-28');
+  assert.equal(b.find(x => x.description === 'KFC').date, '2026-10-31', 'other imports untouched');
+  assert.throws(() => s.shiftImportYears(r.importId, 0));
+  void other;
+});

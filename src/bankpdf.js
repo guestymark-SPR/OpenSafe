@@ -92,11 +92,37 @@ const iso = (y, m, d) => { const t = new Date(Date.UTC(y, m - 1, d)); return t.g
  * pages: [{ words: [{ text, x0, x1, y0, y1 }] }] with positions as fractions of the page (0 to 1).
  * Returns the same shape as a CSV read: { ok, transactions, skipped, problems, problemCount, check, reason }.
  */
+/**
+ * The year the statement starts in, for dates printed without one. Statements also print old dates in their small
+ * print (when an account was opened, a rule's start date), so the earliest year anywhere can be years out. Each year
+ * found is tried: the one whose months, run through the rows (moving on a year at Dec → Jan), match the most full
+ * dates in the text wins; not one that would put rows more than a month in the future; ties go to the latest year.
+ */
+function statementYear(tx, years, fulls, today = new Date()) {
+  const cands = [...new Set(years)].filter(y => y > 1990 && y <= today.getUTCFullYear() + 1);
+  if (!cands.length) return null;
+  const limit = new Date(today.getTime() + 31 * 864e5).toISOString().slice(0, 10);
+  let best = null;
+  for (const y0 of cands) {
+    let y = y0, prevM = null; const span = new Set(); let future = false;
+    for (const t of tx) {
+      if (!t.d) continue;
+      if (t.d.y) y = t.d.y; else if (prevM && t.d.m < prevM - 6) y++;
+      prevM = t.d.m; span.add(y * 100 + t.d.m);
+      if (iso(t.d.y || y, t.d.m, t.d.d) > limit) future = true;
+    }
+    const score = fulls.filter(([fy, fmn]) => span.has(fy * 100 + fmn)).length;
+    const r = { y0, score, future };
+    if (!best || (best.future && !future) || (best.future === future && (score > best.score || (score === best.score && y0 > best.y0)))) best = r;
+  }
+  return best.y0;
+}
 function parse(pages, bankId) {
   const allText = pages.map(p => p.words.map(w => w.text).join(' ')).join(' ');
   // years from full dates anywhere (the statement period), for dates printed without a year
-  const years = []; let fm; FULLDATE.lastIndex = 0;
-  while ((fm = FULLDATE.exec(allText))) years.push(+(fm[3] || fm[6]));
+  const years = [], fulls = []; let fm; FULLDATE.lastIndex = 0;
+  const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  while ((fm = FULLDATE.exec(allText))) { const y = +(fm[3] || fm[6]), m = fm[2] ? MON[fm[2].slice(0, 3).toLowerCase()] : +fm[5]; years.push(y); if (m >= 1 && m <= 12) fulls.push([y, m]); }
   const rows = [];
   let opening = null, closing = null, found = false, cols = null;
   for (const pg of pages) {
@@ -170,8 +196,8 @@ function parse(pages, bankId) {
   flush();
 
   // years: dates without one take the statement's year, moving on when the month goes backwards (Dec → Jan)
-  let year = years.length ? Math.min(...years) : null;
   const needYear = tx.some(t => t.d && !t.d.y);
+  let year = needYear ? statementYear(tx, years, fulls) : (years.length ? Math.min(...years) : null);
   if (needYear && !year) return { ok: false, reason: 'The dates in this statement don\'t show a year, and no statement date was found to take it from.' };
   let prevM = null;
   for (const t of tx) {
@@ -274,4 +300,4 @@ async function read(buf, bankId, opts) {
   return r;
 }
 
-module.exports = { read, parse, pdfWords, lines, findHeading, dateAt, money };
+module.exports = { statementYear, read, parse, pdfWords, lines, findHeading, dateAt, money };

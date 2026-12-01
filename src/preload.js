@@ -194,6 +194,7 @@ contextBridge.exposeInMainWorld('keep', {
   budgetRemap: (token, map) => call('budget:remap', token, map),
   budgetImport: (token, account) => call('budget:import', token, account),
   budgetUndo: (id) => call('budget:undo', id),
+  budgetShiftYears: (id, years) => call('budget:shiftYears', id, years),
   budgetCategories: (list) => call('budget:categories', list),
   budgetTxCategory: (ids, cat, rule) => call('budget:txCategory', ids, cat, rule),
   budgetTxCase: (ids, name) => call('budget:txCase', ids, name),

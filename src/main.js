@@ -1869,6 +1869,7 @@ function registerIpc() {
     const ids = new Set(res.importIds), now = budgetNow(), added = new Set(store.budget().transactions.filter(t => ids.has(t.importId)).map(t => t.id));
     return Object.assign(res, { unusual: now.alerts.unusual.filter(u => added.has(u.id)), short: now.alerts.short });
   });
+  h('budget:shiftYears', (id, years) => { const n = store.shiftImportYears(String(id), years); notifyChanged(); return n; });
   h('budget:undo', (id) => { const n = store.undoImport(id); notifyChanged(); return n; });
   h('budget:categories', (list) => { const r = store.saveBudgetCategories(list); notifyChanged(); return r; });
   h('budget:txCategory', (ids, cat, rule) => { const r = store.setTransactionCategory(ids, cat, rule); notifyChanged(); return r; });

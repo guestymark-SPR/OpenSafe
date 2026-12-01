@@ -22,6 +22,7 @@ const { Store } = require('../src/store');
     { key: 'n1', date: '2026-10-22', amount: -3000, description: 'NATIONWIDE PETROL', type: 'CARD' },
     { key: 'n2', date: '2026-11-12', amount: -4500, description: 'NATIONWIDE ARGOS', type: 'CARD' },
   ], { bank: 'nationwide', account: 'Nationwide' });
+  s.importTransactions([{ key: 'o1', date: '2016-08-10', amount: -990, description: 'PAN PHARMACY' }, { key: 'o2', date: '2016-11-05', amount: -1820, description: 'GREGGS' }], { bank: 'nationwide', account: 'Nationwide old', file: 'statement.pdf' });
   const kfc = s.budget().transactions.find(t => /KFC/.test(t.description)); kfc.note = 'with the kids';
   s.save();
 }
@@ -73,6 +74,14 @@ app.on('browser-window-created', (_e, win) => {
       await fs.promises.writeFile(path.join(OUT, 'filters.png'), (await win.webContents.capturePage()).toPNG());
       await fire('txfClear'); await wait(500);
       R.cleared = await names();
+      // Imports → Change the year… on the statement read as 2016
+      await fire('bImports'); await wait(500);
+      R.importsRow = await js(`[...document.querySelectorAll('#modal tr')].map(r => r.innerText.replace(/\\s+/g, ' ')).find(t => /Nationwide old/.test(t))`);
+      await js(`[...document.querySelectorAll('#modal tr')].find(r => /Nationwide old/.test(r.innerText)).querySelector('[data-action=bShiftYears]').click()`); await wait(400);
+      R.shiftText = await js(`document.getElementById('shyForm').innerText.replace(/\\s+/g, ' ')`);
+      await fs.promises.writeFile(path.join(OUT, 'year.png'), (await win.webContents.capturePage()).toPNG());
+      await js(`(f => { f.elements.y.value = '2026'; f.requestSubmit(); })(document.getElementById('shyForm'))`); await wait(1200);
+      R.shiftedDates = await js(`window.keep.getData().then(d => (d.data.budget || {}).transactions.filter(t => /PAN PHARMACY|GREGGS/.test(t.description)).map(t => t.date))`);
       R.errors = await js(`window.__errs || []`);
     } catch (e) { R.fatal = e.stack; }
     fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(R, null, 2));

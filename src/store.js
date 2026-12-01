@@ -3332,6 +3332,19 @@ class Store {
     return n;
   }
   /** Take back an import: removes the transactions it added. */
+  /** A statement read with the wrong year: move every transaction it added by whole years (29 Feb → 28 Feb). Categories and notes stay. */
+  shiftImportYears(importId, years) {
+    const n = Math.trunc(Number(years)); if (!n || Math.abs(n) > 50) throw new Error('Choose how many years to move them.');
+    const b = this.budget(); let moved = 0;
+    for (const t of b.transactions) {
+      if (t.importId !== importId) continue;
+      const [y, m, d] = t.date.split('-').map(Number), ny = y + n;
+      const last = new Date(Date.UTC(ny, m, 0)).getUTCDate();
+      t.date = `${ny}-${String(m).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`; moved++;
+    }
+    if (!moved) throw new Error('That import has no transactions left.');
+    this.save(); return moved;
+  }
   undoImport(importId) {
     const b = this.budget();
     const before = b.transactions.length;

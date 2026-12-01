@@ -60,3 +60,22 @@ test('CSV then PDF of the same months: same date and amount counted once each', 
   assert.strictEqual(s.importTransactions(r.transactions, { bank: 'starling', loose: true }).added, 0, 'the same PDF again adds nothing');
   assert.strictEqual(s.budget().imports[0].file, '');
 });
+test('an old date in the small print doesn\'t set the year (Nationwide read as 2016)', () => {
+  const small = [W('Account', 0.05, 0.95), W('opened', 0.12, 0.95), W('5', 0.2, 0.95), W('November', 0.22, 0.95), W('2016', 0.3, 0.95)];
+  const pg = page([
+    [W('10', 0.05, 0.13), W('Aug', 0.08, 0.13), W('TESCO', 0.2, 0.13), W('10.00', 0.63, 0.13), W('90.00', 0.9, 0.13)],
+    [W('12', 0.05, 0.16), W('Aug', 0.08, 0.16), W('SHELL', 0.2, 0.16), W('Effective', 0.3, 0.16), W('Date', 0.36, 0.16), W('09', 0.4, 0.16), W('Aug', 0.42, 0.16), W('2026', 0.45, 0.16), W('20.00', 0.63, 0.16), W('70.00', 0.9, 0.16)]]);
+  pg.words = pg.words.filter(w => !/^(1|November|2026)$/.test(w.text) || w.y0 !== 0.05).concat(small);
+  const r = bp.parse([pg], 'nationwide');
+  assert.deepStrictEqual(r.transactions.map(t => t.date), ['2026-08-10', '2026-08-12']);
+});
+test('the statement year: best match with the full dates, Dec → Jan, never in the future', () => {
+  const tx = [{ d: { d: 20, m: 12 } }, { d: { d: 3, m: 1 } }];
+  const today = new Date('2026-12-01T12:00:00Z');
+  // a December 2025 – January 2026 statement, with a 2016 date in the small print
+  assert.strictEqual(bp.statementYear(tx, [2016, 2025, 2026], [[2016, 11], [2025, 12], [2026, 1]], today), 2025);
+  // nothing to match: the latest year that doesn't put rows in the future
+  assert.strictEqual(bp.statementYear([{ d: { d: 2, m: 11 } }], [2016, 2026], [], today), 2026);
+  assert.strictEqual(bp.statementYear([{ d: { d: 20, m: 12 } }], [2025, 2026], [], new Date('2026-11-01T12:00:00Z')), 2025, 'on 1 Nov 2026, 20 December 2026 is still to come');
+  assert.strictEqual(bp.statementYear(tx, [], [], today), null);
+});
