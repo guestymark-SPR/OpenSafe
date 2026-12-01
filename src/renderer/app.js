@@ -1609,8 +1609,15 @@
       <label class="f" ${d.sar ? 'style="display:none"' : ''}>Expect a reply within<select name="expect"><option value="">No reminder</option>${[14, 28, 56].map(n => `<option value="${n}" ${n === 28 && !entryId ? 'selected' : ''}>${n} days</option>`).join('')}</select></label>
       <div class="f"><span>Save as</span><span style="display:flex;gap:16px"><label class="switch"><input type="checkbox" name="fmtPdf" checked> PDF</label><label class="switch"><input type="checkbox" name="fmtDocx" checked> Word</label></span></div>
       <div class="err s3" id="ltErr"></div></div>
-      <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">${icon('check')}${entryId ? 'Save changes' : 'Save letter'}</button></div></form>`);
+      <div class="df"><button type="button" class="btn" id="lfEnv" title="Print an envelope or address label for this letter">${icon('mail')}Envelope…</button><span class="spacer"></span><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">${icon('check')}${entryId ? 'Save changes' : 'Save letter'}</button></div></form>`);
     const f = $('#letterForm'), el = f.elements;
+    $('#lfEnv').onclick = async () => { // the envelope from what's in the form now; the letter form stays as it is
+      const L = {}; for (const k of ['fromName', 'fromAddress', 'toName', 'toAddress']) L[k] = el[k].value;
+      if (!L.toName.trim() || !L.toAddress.trim()) { toast('Fill in who it\'s to and their address first.'); return; }
+      const lt = lsGet('envLast', { size: 'DL', ret: true, pos: 1 });
+      try { await keep.letterEnvelope({ letter: L, size: lt.size, returnAddress: lt.ret !== false, position: lt.pos }); toast(`✓ Opened the ${lt.size === 'label' ? 'label' : lt.size + ' envelope'} PDF. Change the size from the letter's More menu after saving.`, 5000); }
+      catch (err) { toast('⚠ ' + String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); }
+    };
     el.greeting.oninput = () => { $('#ltClose').textContent = /sir|madam|to whom/i.test(el.greeting.value) ? 'Yours faithfully' : 'Yours sincerely'; };
     el.toName.onchange = () => {
       const k = el.toName.value.trim().toLowerCase(), a = (d.addresses || {})[k], r = (d.refs || {})[k];
@@ -2888,6 +2895,25 @@
       passages(q, `<div class="note" style="margin-bottom:10px">The secretary ${why}, so here are the passages in your papers that best match. <button type="button" class="linkbtn" data-action="aiSetup">Set up the secretary…</button></div>`);
     };
   }
+  // ---------- Envelopes and address labels ----------
+  function envForm(src) {
+    const last = lsGet('envLast', { size: 'DL', ret: true, pos: 1 });
+    openModal(`<form class="dialog narrow" id="envForm"><div class="dh"><h2>${icon('mail')}Envelope or address label</h2></div><div class="db">
+      <div class="section-title s3">Print on</div>
+      <div class="rows s3">${[['DL', 'A DL envelope (220 × 110 mm): A4 folded in three'], ['C5', 'A C5 envelope (229 × 162 mm): A4 folded in half'], ['label', 'One address label on an A4 sheet of 21 (63.5 × 38.1 mm, like Avery L7160)']].map(([k, l]) => `<label class="rowi"><input type="radio" name="size" value="${k}" ${last.size === k ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+      <label class="f s3" id="envPos">Which label on the sheet (1 is top left, counting across)<input type="number" name="pos" min="1" max="21" value="${Number(last.pos) || 1}"></label>
+      <label class="switch s3" id="envRet"><input type="checkbox" name="ret" ${last.ret !== false ? 'checked' : ''}> Put my address at the top left, for returns</label>
+      <p class="s3 faint small" style="margin:0">It opens as a PDF to print. Check your printer's envelope setting and which way round the envelope goes in: printers differ.</p><div class="err s3" id="envErr"></div></div>
+      <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">${icon('printer')}Make the PDF</button></div></form>`);
+    const f = $('#envForm'), sync = () => { const lab = f.elements.size.value === 'label'; $('#envPos').classList.toggle('hidden', !lab); $('#envRet').classList.toggle('hidden', lab); };
+    for (const r of f.querySelectorAll('input[name=size]')) r.onchange = sync; sync();
+    f.onsubmit = async (ev) => {
+      ev.preventDefault(); const size = f.elements.size.value, pos = Math.max(1, Math.min(21, Number(f.elements.pos.value) || 1));
+      lsSet('envLast', { size, ret: f.elements.ret.checked, pos: size === 'label' ? (pos % 21) + 1 : pos }); // next time, the next label along
+      try { await keep.letterEnvelope(Object.assign({ size, returnAddress: f.elements.ret.checked, position: pos }, src)); closeModal(); toast('✓ Opened the PDF: print it from there'); }
+      catch (err) { $('#envErr').textContent = String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); }
+    };
+  }
   // ---------- Find documents on this PC ----------
   const kb = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
   async function pcFind() {
@@ -3175,6 +3201,7 @@
         ${state.snap.security.vault.unlocked ? `<button data-action="libVault" data-to="${e.inVault ? '' : '1'}">${icon(e.inVault ? 'unlock' : 'lock')}${e.inVault ? 'Move out of the vault' : 'Move into the vault'}</button>` : state.snap.security.vault.exists ? '' : ''}
         ${e.statement ? `<button data-action="libStatementEdit">${icon('edit')}Change this statement…</button>` : ''}
         ${e.files.some(f => /\.(eml|msg)$/i.test(f.name)) ? `<button data-action="libOrderItems">${icon('box')}Make items from this order…</button>` : ''}
+        ${e.reply ? `<button data-action="envForm" data-id="${esc(e.id)}">${icon('mail')}Print an envelope or label…</button>` : ''}
         ${e.reply ? `<button data-action="libLetterEdit">${icon('edit')}Change this letter…</button>` : e.statement ? '' : !e.sent ? `<button data-action="libLetterReply">${icon('edit')}Write a reply…</button>` : ''}
         ${e.kind === 'document' && !e.sent && !e.call ? ((e.points || []).length ? `<button data-action="kpMode" data-lib="${esc(e.id)}" data-v="off">${icon('search')}Don't read key points from this</button>` : `<button data-action="kpMode" data-lib="${esc(e.id)}" data-v="on">${icon('search')}Read key points from this</button>`) : ''}
         <button data-action="readLetter" data-id="${esc(e.id)}">${icon('volume')}Read it aloud</button>
@@ -3700,6 +3727,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.67.0', 'Envelopes; the secretary plans your week', ['On a letter you wrote: <b>More → Print an envelope or label…</b> (DL or C5 envelope, or one address label on a sheet of 21, at the position you choose). The letter form has an <b>Envelope…</b> button too.', 'Home → <b>Plan my week</b>: the secretary reads the next seven days (appointments, reminders, dates in letters, bills) and the Inbox, and writes a plan: what to do first, then day by day.']],
     ['2.66.0', 'Pin to Home; saved searches', ['A <b>pin</b> button on papers, cases, items and projects puts them in a <b>Pinned</b> row at the top of Home, one click away. Click it again to unpin.', 'Documents and Data: a new <b>When</b> filter (last 30 days, 3 months, this year, last year, 12 months), and <b>Save this search…</b> keeps a search with its filters. It sits above the list and always shows what matches now.']],
     ['2.65.0', 'Find documents on this PC', ['Documents → <b>More → Find documents on this PC…</b>: tick where to look (Documents, Desktop, Downloads, OneDrive, other drives, or any folder) and what kinds of file, and OpenSafe lists what it finds, folder by folder.', 'Ones already in OpenSafe, and copies of the same file, are marked. Untick any you don\'t want; the rest go into folders named after where they were found.', 'Nothing is added until you say, and found papers don\'t fill up the Inbox.']],
     ['2.64.0', 'Read aloud', ['On a letter: <b>More → Read it aloud</b>. A bar at the bottom pauses or stops it, and picks the voice and speed.', 'The secretary\'s window has <b>Read aloud</b> for its answer too.', 'It uses the voices installed in Windows, on this PC, so nothing is sent anywhere. If there are none, it says how to add one.']],
@@ -4196,6 +4224,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     act('Add a document from files', 'new document upload', () => { go('docs'); fire('libAdd', { kind: 'document' }); });
     act('Add a folder of documents', 'folder import', () => { go('docs'); fire('libAddFolder', { kind: 'document' }); });
     act('Find documents on this PC', 'search pc scan drive all documents', () => { go('docs'); fire('pcFind'); });
+    act('Plan my week (secretary)', 'week plan diary what to do', () => fire('weekPlan'));
     act('Import a bank statement', 'csv pdf bank statement transactions', () => { go('budget'); fire('bImport'); }, 'upload');
     act('Write a letter', 'letter reply', () => fire('libLetterNew'), 'edit');
     act('Log a phone call', 'call phoned rang spoke', () => fire('libCallNew'), 'phone');
@@ -4443,6 +4472,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   }
   function quickHtml() {
     const q = [['new', 'box', 'Add item', ''], ['libAdd', 'letter', 'Add document', 'data-kind="document"'], ['libCaseNew', 'clipboard', 'New case', ''], ['projNew', 'flag', 'New project', ''], ['libCallNew', 'phone', 'Log a call', ''], ['bImportGo', 'upload', 'Import statement', ''], ['libAsk', 'users', 'Ask the secretary', '']];
+    if (((state.snap.data.settings || {}).ai || {}).on) q.push(['weekPlan', 'calendar', 'Plan my week', '']);
     const R = recentOpen().slice(0, 6), PN = pinnedList();
     return `${pinbarHtml(PN)}<div class="quickbar" role="group" aria-label="Quick actions">${q.map(([a, ic, l, x]) => `<button type="button" class="btn small quick" data-action="${a}" ${x}>${icon(ic)}${l}</button>`).join('')}</div>
       ${R.length ? `<div class="recentbar"><span class="meta">Recently opened</span>${R.map((r, i) => `<button type="button" class="chipbtn" data-action="openRecent" data-i="${i}" title="${esc(r.label)}">${icon(r.icon)}<span>${esc(r.label.length > 34 ? r.label.slice(0, 33) + '…' : r.label)}</span></button>`).join('')}</div>` : ''}`;
@@ -6055,6 +6085,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'apptNew': apptForm(null, act.dataset.d); break;
         case 'cmpPick': cmpPick(act.dataset.id); break;
         case 'pcFind': closeMenus(); await pcFind(); break;
+        case 'weekPlan': await aiWindow('Your week', 'week', {}); break;
+        case 'envForm': closeMenus(); envForm({ entryId: act.dataset.id }); break;
         case 'pcfPlace': { const p = await keep.scanPickPlace(); if (!p) break; const f = state.pcf; const fm = $('#pcfForm');
           if (fm) { f.places.forEach((x, i) => { x.on = fm.querySelector(`input[name=pl][value="${i}"]`).checked; }); f.types.forEach(t => { t.on = fm.querySelector(`input[name=ty][value="${t.k}"]`).checked; }); }
           if (!f.places.some(x => x.path === p)) f.places.push({ label: p.split(/[\\/]/).filter(Boolean).pop() || p, path: p, on: true, note: '' }); pcFindStart(); break; }

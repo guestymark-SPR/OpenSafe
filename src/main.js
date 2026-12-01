@@ -1219,6 +1219,18 @@ function registerIpc() {
         if (e.caseName) { try { history = caseMaterial(e.caseName).timeline; } catch (_) {} }
         messages = ai.replyPrompt(e, t, String(args.aim || 'Reply to this letter').slice(0, 500), String(args.points || '').slice(0, 2000), history);
       }
+    } else if (kind === 'week') {
+      const t0 = budgetNow().today, t7 = budgetCalc.addDays(t0, 7), gbp = (p) => '£' + (Math.abs(p) / 100).toFixed(2);
+      const KIND = { appt: 'Appointment', letter: 'Date in a letter', reminder: 'Reminder', bill: 'Bill', income: 'Money in' };
+      const dayName = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+      // overdue reminders first (from the last 30 days), then the next seven days
+      const ev = store.calendarEvents(budgetCalc.addDays(t0, -30), t7, t0).filter(x => x.date >= t0 || x.kind === 'reminder');
+      const items = ev.map(x => `- ${x.date < t0 ? 'OVERDUE since ' + dayName(x.date) : dayName(x.date)}${x.time ? ' at ' + x.time : ''}: ${KIND[x.kind]}: ${x.kind === 'bill' || x.kind === 'income' ? `${x.title} ${gbp(x.amount)}` : x.title}${x.sub ? ` (${x.sub.slice(0, 160)})` : ''}`).join('\n');
+      const ib = store.inboxList().slice(0, 12);
+      sources = ib.map((e, i) => ({ n: i + 1, id: e.id, title: e.title, from: e.from || '', date: e.docDate || e.textDate || '' }));
+      const inbox = ib.map((e, i) => { const p = e.prep || {}; return `- [${i + 1}] ${e.title}${e.from ? ' from ' + e.from : ''}${p.whatToDo ? `: ${p.whatToDo}` : p.summary ? `: ${p.summary.slice(0, 200)}` : ''}${p.deadline ? ` (by ${dayName(p.deadline)})` : ''}`; }).join('\n');
+      if (!items && !inbox) throw new Error('Nothing is coming up in the next seven days, and the Inbox is empty.');
+      messages = ai.weekPrompt(items, inbox);
     } else if (kind === 'compare') {
       const all = store._allLibrary(), pick = (id) => { const e = all.find(x => x.id === String(id)); if (!e) throw new Error('Document not found'); const t = letterText(e); if (!t.trim()) throw new Error(`OpenSafe hasn't read any words in "${e.title}" yet.`); return { e, t }; };
       let [x, y] = [pick(args.a), pick(args.b)]; const when = (e) => e.docDate || e.textDate || (e.createdAt || '').slice(0, 10);
@@ -1264,7 +1276,7 @@ function registerIpc() {
   const secWins = new Map(); // webContents id → { w, ac, done, id (letter), reply }
   h('ai:window', (req) => {
     req = req || {};
-    const kinds = ['explain', 'reply', 'caseBrief', 'caseNext', 'ask', 'planReview', 'planNext', 'money', 'compare'];
+    const kinds = ['explain', 'reply', 'caseBrief', 'caseNext', 'ask', 'planReview', 'planNext', 'money', 'compare', 'week'];
     if (!kinds.includes(req.kind)) throw new Error('Unknown request');
     const w = new BrowserWindow({
       width: 820, height: 860, minWidth: 520, minHeight: 420, title: String(req.title || 'Secretary').slice(0, 120) + ' · OpenSafe secretary',
@@ -1902,6 +1914,19 @@ function registerIpc() {
       return { letter: d, caseName: e.caseName || '', addresses: book.addresses, refs: book.refs };
     }
     return { letter: Object.assign(letter.draftReply({}, book.me), { subject: '', body: '' }), caseName: '', addresses: book.addresses, refs: book.refs };
+  });
+  // an envelope or an address label for a letter: opened as a PDF, ready to print
+  h('letter:envelope', async (p) => {
+    p = p || {};
+    let L = null;
+    if (p.entryId) { const e = store._allLibrary().find(x => x.id === String(p.entryId)); if (!e || !e.reply) throw new Error('That isn\'t a letter written in OpenSafe.'); L = letter.normalise(e.reply); }
+    else L = letter.normalise(p.letter || {});
+    const env = require('./envelope'), size = ['DL', 'C5', 'label'].includes(p.size) ? p.size : 'DL';
+    const html = env.html({ size, to: { name: L.toName, address: L.toAddress }, from: { name: L.fromName, address: L.fromAddress }, returnAddress: p.returnAddress !== false, position: p.position });
+    const pdf = await renderHtmlToPdf(html, { preferCSSPageSize: true, margins: { marginType: 'none' } });
+    const file = path.join(app.getPath('temp'), `OpenSafe ${size === 'label' ? 'address label' : size + ' envelope'} ${Date.now()}.pdf`);
+    fs.writeFileSync(file, pdf); const err = await shell.openPath(file); if (err) throw new Error('The PDF was made but couldn\'t be opened: ' + err);
+    return { path: file };
   });
   h('letter:save', async (p) => {
     p = p || {};

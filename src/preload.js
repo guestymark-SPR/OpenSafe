@@ -213,6 +213,7 @@ contextBridge.exposeInMainWorld('keep', {
   contactTimeline: (name) => call('contact:timeline', name),
   pinToggle: (type, id) => call('pin:toggle', type, id),
   searchSave: (x) => call('search:save', x),
+  letterEnvelope: (p) => call('letter:envelope', p),
   searchDelete: (id) => call('search:delete', id),
   proofFind: (name, text) => call('proof:find', name, text),
   apptSuggest: (id) => call('appt:suggest', id),
