@@ -436,3 +436,11 @@ blockquote.pre{white-space:pre-wrap}
 .rbic{color:var(--accent,#1f6f61);display:inline-flex}
 body.anim .rbic{animation:rbpulse 1.4s ease-in-out infinite}
 @keyframes rbpulse{50%{opacity:.45}}
+/* Find documents on this PC */
+.pcgroups{display:flex;flex-direction:column;gap:4px}
+.pcgroup{border:1px solid var(--line2,rgba(127,127,127,.18));border-radius:10px;padding:4px 8px}
+.pcgh{display:flex;align-items:center;gap:8px;padding:4px 0}
+.pcgh input[type=checkbox]{width:16px;height:16px;margin:0;flex:none}
+.linklike{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:4px;text-align:left;flex:1;min-width:0}
+.linklike .ic{width:14px;height:14px;flex:none}
+.pcfile{margin-left:22px;padding:4px 6px}

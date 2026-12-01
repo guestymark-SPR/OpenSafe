@@ -964,6 +964,56 @@ function registerIpc() {
     if (r.canceled || !r.filePaths[0]) return null;
     return addLibraryFolder(kind === 'data' ? 'data' : 'document', r.filePaths[0]);
   });
+  // ---------- find documents on this PC: look through chosen folders, then add the ones you tick ----------
+  const pcscan = require('./pcscan');
+  let scanJob = null, scanFound = new Map(); // path → file from the last search
+  h('scan:places', () => ({ places: pcscan.places(), types: Object.entries(pcscan.TYPES).map(([k, t]) => ({ k, label: t.label, on: k === 'docs' || k === 'email' })) }));
+  h('scan:pickPlace', async () => { const r = await dialog.showOpenDialog(win, { title: 'Choose a folder or drive to look in', properties: ['openDirectory'] }); return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]; });
+  h('scan:stop', () => { if (scanJob) scanJob.abort(); return true; });
+  h('scan:start', async (opts) => {
+    opts = opts || {};
+    const roots = (Array.isArray(opts.paths) ? opts.paths : []).map(String).filter(p => fs.existsSync(p) && fs.statSync(p).isDirectory()).slice(0, 20);
+    if (!roots.length) throw new Error('Choose at least one place to look.');
+    const types = (Array.isArray(opts.types) ? opts.types : []).filter(k => pcscan.TYPES[k]); if (!types.length) throw new Error('Choose at least one kind of file.');
+    if (scanJob) scanJob.abort();
+    const ac = new AbortController(); scanJob = ac;
+    const send = (ch, x) => { if (win && !win.isDestroyed()) win.webContents.send(ch, x); };
+    try {
+      const r = await pcscan.walk(roots, { exts: types.flatMap(k => pcscan.TYPES[k].exts), skip: [store.dir], signal: ac.signal, onProgress: (p) => send('scan:progress', Object.assign({ phase: 'looking' }, p)) });
+      // fingerprints, to mark the ones already in OpenSafe (not OneDrive's: reading an online-only file downloads it)
+      const od = [process.env.OneDriveConsumer, process.env.OneDrive].filter(Boolean).map(p => path.resolve(p).toLowerCase() + path.sep);
+      const inOd = (p) => od.some(o => path.resolve(p).toLowerCase().startsWith(o));
+      let n = 0;
+      for (const f of r.files) {
+        if (ac.signal.aborted) break;
+        if (!inOd(f.path) && f.size <= 100 * 1024 * 1024) { try { f.sha = await pcscan.sha(f.path); } catch (_) {} } else f.cloud = inOd(f.path);
+        if (++n % 20 === 0) send('scan:progress', { phase: 'checking', done: n, of: r.files.length });
+      }
+      const shas = r.files.filter(f => f.sha), found = store.findLibraryShas(shas.map(f => f.sha));
+      shas.forEach((f, i) => { if (found[i]) f.have = { id: found[i].id, title: found[i].title }; });
+      // the same file in two places: the second is marked
+      const seen = new Map(); for (const f of r.files) if (f.sha) { if (seen.has(f.sha)) f.copyOf = seen.get(f.sha); else seen.set(f.sha, f.path); }
+      scanFound = new Map(r.files.map(f => [f.path, f]));
+      return { files: r.files.map(f => ({ path: f.path, name: f.name, ext: f.ext, size: f.size, mtime: f.mtime, root: f.root, rel: f.rel, folder: pcscan.folderFor(f), have: f.have || null, copyOf: f.copyOf || '', cloud: !!f.cloud })), more: r.more, stopped: ac.signal.aborted, folders: r.folders };
+    } finally { if (scanJob === ac) scanJob = null; }
+  });
+  // add the ticked files: only ones the last search found
+  h('scan:add', async (paths) => {
+    const list = (Array.isArray(paths) ? paths : []).map(String).map(p => scanFound.get(p)).filter(Boolean);
+    if (!list.length) throw new Error('Nothing ticked.');
+    const res = { added: 0, ids: [], errors: [] };
+    const send = (x) => { if (win && !win.isDestroyed()) win.webContents.send('scan:progress', x); };
+    for (const kind of ['document', 'data']) {
+      const mine = list.filter(f => (['.xlsx', '.xls', '.csv', '.ods'].includes(f.ext) ? 'data' : 'document') === kind);
+      for (let i = 0; i < mine.length; i += 20) {
+        const batch = [];
+        for (const f of mine.slice(i, i + 20)) { try { batch.push({ name: f.name, buf: await fs.promises.readFile(f.path), fields: { folder: pcscan.folderFor(f), noInbox: true } }) /* old papers: not for the Inbox */; } catch (e) { res.errors.push(`${f.name}: ${e.message}`); } }
+        if (batch.length) { const r = await addLibraryBuffers(kind, batch, '', undefined, { each: true }); res.added += r.added; res.ids.push(...r.ids); res.errors.push(...r.errors); }
+        send({ phase: 'adding', done: Math.min(res.added + res.errors.length, list.length), of: list.length });
+      }
+    }
+    return res;
+  });
   h('lib:addPaths', (kind, paths, entryId) => {
     if (!Array.isArray(paths)) throw new Error('No files');
     return addLibraryPaths(kind === 'data' ? 'data' : 'document', paths.slice(0, 200).map(String), entryId ? String(entryId) : '', undefined, { askDuplicates: true });

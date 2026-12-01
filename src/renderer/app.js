@@ -708,6 +708,7 @@
     const head = `<div class="head"><h1>${L.title}</h1><span class="sub">${all.length} ${all.length === 1 ? L.one : L.many}</span><span class="spacer"></span>
       <button class="btn askbtn" data-action="libAsk" title="Ask anything about your papers, items and projects">${icon('users')}Ask the secretary…</button>
       ${dd('More', [kind === 'document' && { label: 'New case…', action: 'libCaseNew', icon: 'clipboard' }, kind === 'document' && { label: 'Log a phone call…', action: 'libCallNew', icon: 'phone' }, kind === 'document' && '-',
+        { label: 'Find documents on this PC…', action: 'pcFind', icon: 'search' },
         { label: `Add a folder of ${kind === 'data' ? 'files' : 'documents'} from the PC…`, action: 'libAddFolder', data: { kind }, icon: 'folder' },
         { label: 'Import emails from a mailbox file (.mbox)…', action: 'mboxImport', data: { kind }, icon: 'mail' }, binN && '-', binN && { label: `Deleted (${binN})`, action: 'libBin', data: { kind }, icon: 'trash' }])}
       <button class="btn primary" data-action="libAdd" data-kind="${kind}">${icon('plus')}${L.add}</button></div>`;
@@ -2882,6 +2883,57 @@
       passages(q, `<div class="note" style="margin-bottom:10px">The secretary ${why}, so here are the passages in your papers that best match. <button type="button" class="linkbtn" data-action="aiSetup">Set up the secretary…</button></div>`);
     };
   }
+  // ---------- Find documents on this PC ----------
+  const kb = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  async function pcFind() {
+    const P = await keep.scanPlaces(); state.pcf = { places: P.places, types: P.types, res: null };
+    pcFindStart();
+  }
+  function pcFindStart() {
+    const f = state.pcf;
+    openModal(`<form class="dialog" id="pcfForm"><div class="dh"><h2>${icon('search')}Find documents on this PC</h2></div><div class="db">
+      <p class="s3 muted" style="margin:0">OpenSafe looks through the places you tick for document files and lists them for you to choose from. Nothing is added until you say, and nothing leaves this PC. It skips Windows' own folders, programs, and hidden and system folders.</p>
+      <div class="section-title s3">Where to look</div>
+      <div class="rows s3">${f.places.map((p, i) => `<label class="rowi"><input type="checkbox" name="pl" value="${i}" ${p.on ? 'checked' : ''}><span style="flex:1;min-width:0"><b>${esc(p.label)}</b> <span class="meta">${esc(p.path)}</span>${p.note ? `<div class="faint small">${esc(p.note)}</div>` : ''}</span></label>`).join('')}</div>
+      <p class="s3" style="margin:4px 0 0"><button type="button" class="btn small" data-action="pcfPlace">${icon('plus')}Another folder or drive…</button></p>
+      <div class="section-title s3">What to look for</div>
+      <div class="rows s3">${f.types.map(t => `<label class="rowi"><input type="checkbox" name="ty" value="${esc(t.k)}" ${t.on ? 'checked' : ''}><span>${esc(t.label)}</span></label>`).join('')}</div>
+      <div class="err s3" id="pcfErr"></div></div>
+      <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">${icon('search')}Look</button></div></form>`);
+    $('#pcfForm').onsubmit = async (ev) => {
+      ev.preventDefault(); const fm = ev.target;
+      f.places.forEach((p, i) => { p.on = fm.querySelector(`input[name=pl][value="${i}"]`).checked; });
+      f.types.forEach(t => { t.on = fm.querySelector(`input[name=ty][value="${t.k}"]`).checked; });
+      const paths = f.places.filter(p => p.on).map(p => p.path), types = f.types.filter(t => t.on).map(t => t.k);
+      if (!paths.length) { $('#pcfErr').textContent = 'Tick at least one place.'; return; }
+      if (!types.length) { $('#pcfErr').textContent = 'Tick at least one kind of file.'; return; }
+      openModal(`<div class="dialog narrow"><div class="dh"><h2>${icon('search')}Looking…</h2></div><div class="db"><p id="pcfProg" class="shimmer">Starting…</p><p class="faint small" id="pcfAt"></p></div><div class="df"><button class="btn" data-action="pcfStop">Stop</button></div></div>`);
+      let r; try { r = await keep.scanStart({ paths, types }); } catch (err) { closeModal(); toast('⚠ ' + String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); return; }
+      f.res = r; f.hideHave = true; f.open = new Set();
+      f.tick = new Set(r.files.filter(x => !x.have && !x.copyOf).map(x => x.path));
+      pcFindResults();
+    };
+  }
+  keep.onScanProgress((p) => {
+    const el = $('#pcfProg'); if (!el) return;
+    el.textContent = p.phase === 'looking' ? `Looked in ${p.folders.toLocaleString('en-GB')} folders · found ${p.found.toLocaleString('en-GB')} files` : p.phase === 'checking' ? `Checking which are already in OpenSafe: ${p.done} of ${p.of}` : `Adding: ${p.done} of ${p.of}`;
+    const at = $('#pcfAt'); if (at) at.textContent = p.at || '';
+  });
+  function pcFindResults() {
+    const f = state.pcf, r = f.res, files = r.files.filter(x => !(f.hideHave && x.have));
+    const groups = new Map(); for (const x of files) { if (!groups.has(x.folder)) groups.set(x.folder, []); groups.get(x.folder).push(x); }
+    const nHave = r.files.filter(x => x.have).length, nCopy = r.files.filter(x => x.copyOf && !x.have).length, ticked = files.filter(x => f.tick.has(x.path)).length;
+    const row = (x) => `<label class="rowi pcfile"><input type="checkbox" data-action="pcfTick" data-p="${esc(x.path)}" ${f.tick.has(x.path) ? 'checked' : ''}><span style="flex:1;min-width:0"><b>${esc(x.name)}</b> <span class="meta">${esc(ukDate(x.mtime))} · ${kb(x.size)}</span>${x.have ? ` <span class="pill good">In OpenSafe: ${esc(x.have.title)}</span>` : x.copyOf ? ' <span class="pill">A copy of one above</span>' : x.cloud ? ' <span class="pill">OneDrive</span>' : ''}</span></label>`;
+    const grp = ([name, list]) => { const on = list.filter(x => f.tick.has(x.path)).length, open = f.open.has(name);
+      return `<div class="pcgroup"><div class="pcgh"><input type="checkbox" data-action="pcfTickFolder" data-f="${esc(name)}" ${on === list.length ? 'checked' : ''} ${on && on < list.length ? 'data-mixed="1"' : ''}><button type="button" class="linklike" data-action="pcfOpen" data-f="${esc(name)}">${icon(open ? 'down' : 'chevron')}<b>${esc(name)}</b></button><span class="meta">${on} of ${list.length} ticked</span></div>${open ? list.map(row).join('') : ''}</div>`; };
+    openModal(`<div class="dialog wide" id="pcfRes"><div class="dh"><h2>${icon('search')}Found ${r.files.length.toLocaleString('en-GB')} file${r.files.length === 1 ? '' : 's'}</h2></div><div class="db">
+      <p class="s3 muted" style="margin:0">In ${r.folders.toLocaleString('en-GB')} folders${r.stopped ? ' (stopped before the end)' : ''}${r.more ? '; only the first 5,000 are listed, so look in fewer places at a time for the rest' : ''}. ${nHave ? `<b>${nHave}</b> already in OpenSafe. ` : ''}${nCopy ? `<b>${nCopy}</b> are copies of another file found. ` : ''}New ones are ticked; open a folder to see its files. Each goes into a folder in Documents named after where it was found.</p>
+      ${nHave ? `<label class="switch s3"><input type="checkbox" data-action="pcfHide" ${f.hideHave ? 'checked' : ''}> Hide the ${nHave} already in OpenSafe</label>` : ''}
+      <p class="s3" style="margin:0"><button type="button" class="btn small" data-action="pcfAll" data-on="1">Tick all</button> <button type="button" class="btn small" data-action="pcfAll" data-on="">Untick all</button></p>
+      <div class="s3 pcgroups">${[...groups].map(grp).join('') || '<p class="meta">Nothing new found.</p>'}</div></div>
+      <div class="df"><button type="button" class="btn" data-action="pcfBack">Look again</button><span class="spacer"></span><button type="button" class="btn" data-action="close">Cancel</button><button type="button" class="btn primary" data-action="pcfAdd" ${ticked ? '' : 'disabled'}>${icon('plus')}Add ${ticked.toLocaleString('en-GB')} ticked</button></div></div>`);
+    for (const c of $$('#pcfRes [data-mixed]')) c.indeterminate = true;
+  }
   // ---------- Read aloud: a bar at the bottom while it reads ----------
   function readBar(st) {
     let b = $('#readbar');
@@ -3637,6 +3689,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.65.0', 'Find documents on this PC', ['Documents → <b>More → Find documents on this PC…</b>: tick where to look (Documents, Desktop, Downloads, OneDrive, other drives, or any folder) and what kinds of file, and OpenSafe lists what it finds, folder by folder.', 'Ones already in OpenSafe, and copies of the same file, are marked. Untick any you don\'t want; the rest go into folders named after where they were found.', 'Nothing is added until you say, and found papers don\'t fill up the Inbox.']],
     ['2.64.0', 'Read aloud', ['On a letter: <b>More → Read it aloud</b>. A bar at the bottom pauses or stops it, and picks the voice and speed.', 'The secretary\'s window has <b>Read aloud</b> for its answer too.', 'It uses the voices installed in Windows, on this PC, so nothing is sent anywhere. If there are none, it says how to add one.']],
     ['2.63.0', 'Evidence check; everything with one organisation', ['Case → <b>What I need to prove → What am I missing?</b>: the secretary reads your points, the words you linked and the case, says how strong each point looks and what else could help, and suggests points you might also need to show. Tick what to keep.', 'Contacts → <b>Everything with them</b>: every letter, reply, phone call (with what they promised) and appointment with that organisation, newest first, by case if you like.']],
     ['2.62.0', 'Compare two letters; appointments from letters', ['On a letter: <b>More → Compare with another letter…</b> puts the amounts of money and dates from both side by side, with what changed, what\'s only in one, and (if you want) what stayed the same. <b>Explain what changed</b> has the secretary go through it, quoting both letters.', '<b>Inbox:</b> when a new letter sets an appointment, assessment, hearing or call, the secretary picks out the date, time and place, and <b>Add to calendar</b> fills them in for you.']],
@@ -4130,6 +4183,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     act('Add an item', 'new item', () => itemForm());
     act('Add a document from files', 'new document upload', () => { go('docs'); fire('libAdd', { kind: 'document' }); });
     act('Add a folder of documents', 'folder import', () => { go('docs'); fire('libAddFolder', { kind: 'document' }); });
+    act('Find documents on this PC', 'search pc scan drive all documents', () => { go('docs'); fire('pcFind'); });
     act('Import a bank statement', 'csv pdf bank statement transactions', () => { go('budget'); fire('bImport'); }, 'upload');
     act('Write a letter', 'letter reply', () => fire('libLetterNew'), 'edit');
     act('Log a phone call', 'call phoned rang spoke', () => fire('libCallNew'), 'phone');
@@ -5972,6 +6026,24 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'calPrint': { const c = state.cal; await run(() => keep.calendarPdf({ mode: c.mode, day: c.mode === 'week' ? c.day : c.month + '-01', kinds: Object.keys(CAL_KINDS).filter(k => !c.hide.includes(k)) })); break; }
         case 'apptNew': apptForm(null, act.dataset.d); break;
         case 'cmpPick': cmpPick(act.dataset.id); break;
+        case 'pcFind': closeMenus(); await pcFind(); break;
+        case 'pcfPlace': { const p = await keep.scanPickPlace(); if (!p) break; const f = state.pcf; const fm = $('#pcfForm');
+          if (fm) { f.places.forEach((x, i) => { x.on = fm.querySelector(`input[name=pl][value="${i}"]`).checked; }); f.types.forEach(t => { t.on = fm.querySelector(`input[name=ty][value="${t.k}"]`).checked; }); }
+          if (!f.places.some(x => x.path === p)) f.places.push({ label: p.split(/[\\/]/).filter(Boolean).pop() || p, path: p, on: true, note: '' }); pcFindStart(); break; }
+        case 'pcfStop': await keep.scanStop(); break;
+        case 'pcfBack': pcFindStart(); break;
+        case 'pcfHide': state.pcf.hideHave = act.checked; pcFindResults(); break;
+        case 'pcfOpen': { const o = state.pcf.open; if (o.has(act.dataset.f)) o.delete(act.dataset.f); else o.add(act.dataset.f); pcFindResults(); break; }
+        case 'pcfTick': { const t = state.pcf.tick; if (act.checked) t.add(act.dataset.p); else t.delete(act.dataset.p); pcFindResults(); break; }
+        case 'pcfTickFolder': { const f = state.pcf; for (const x of f.res.files.filter(x => x.folder === act.dataset.f && !(f.hideHave && x.have))) { if (act.checked) f.tick.add(x.path); else f.tick.delete(x.path); } pcFindResults(); break; }
+        case 'pcfAll': { const f = state.pcf; for (const x of f.res.files.filter(x => !(f.hideHave && x.have))) { if (act.dataset.on) f.tick.add(x.path); else f.tick.delete(x.path); } pcFindResults(); break; }
+        case 'pcfAdd': { const f = state.pcf, paths = f.res.files.filter(x => f.tick.has(x.path) && !(f.hideHave && x.have)).map(x => x.path); if (!paths.length) break;
+          openModal(`<div class="dialog narrow"><div class="dh"><h2>${icon('plus')}Adding…</h2></div><div class="db"><p id="pcfProg" class="shimmer">Adding ${paths.length} files…</p><p class="faint small">OpenSafe reads the words in each one afterwards, in the background.</p></div></div>`);
+          let r; try { r = await keep.scanAdd(paths); } catch (err) { closeModal(); toast('⚠ ' + String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')); break; }
+          closeModal(); await refresh(); go('folders');
+          toast(`✓ Added ${r.added} file${r.added === 1 ? '' : 's'}${r.errors.length ? `; ${r.errors.length} couldn't be added` : ''}`, 6000);
+          if (r.errors.length) openModal(`<div class="dialog"><div class="dh"><h2>Some files weren't added</h2></div><div class="db"><ul>${r.errors.slice(0, 40).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div><div class="df"><button class="btn primary" data-action="close">OK</button></div></div>`);
+          break; }
         case 'readLetter': { closeMenus(); const r = await run(() => keep.libReadText(act.dataset.id)); if (!r) break;
           if (!r.text.trim()) { toast('OpenSafe hasn\'t read any words in this one yet.'); break; }
           await readAloud(r.title, `${r.title}${r.from ? '. From ' + r.from : ''}.\n${r.text}`); break; }
