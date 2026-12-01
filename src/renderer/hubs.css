@@ -408,3 +408,12 @@ blockquote.pre{white-space:pre-wrap}
 .drop.slim .ic{width:16px;height:16px}
 .lthumb.ph.none{background:transparent;border:0;box-shadow:none;opacity:.55}
 .today-hero .heroacts{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 6px}
+/* Compare two letters */
+.cmpgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+@media (max-width:900px){.cmpgrid{grid-template-columns:1fr}}
+.cmpside{display:flex;gap:10px;align-items:flex-start;margin:0}
+.cmpno{flex:none;width:26px;height:26px;border-radius:999px;background:var(--page);color:#fff;display:grid;place-items:center;font-weight:700}
+.cmptable td{vertical-align:top}
+.cmptable .cmpwords{font-size:12px;max-width:46ch;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cmptable tr.cmp-changed td{background:color-mix(in srgb,var(--c3) 7%,transparent)}
+.cmptable tr.cmp-changed td b{color:color-mix(in srgb,var(--c3) 70%,var(--ink))}

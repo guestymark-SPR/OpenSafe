@@ -1532,11 +1532,13 @@
       return `<div class="card inboxcard"><div class="ibhead"><div style="min-width:0"><a href="#" data-action="libOpen" data-lib="${esc(e.id)}"><b>${esc(e.title)}</b></a><div class="meta">${esc([e.from, ukDate(onDate(e)), e.ref ? 'Ref ' + e.ref : '', e.caseName].filter(Boolean).join(' · '))}</div></div>
           ${p.action ? `<span class="pill ${p.action === 'nothing' || p.action === 'keep for records' ? '' : 'warn'}">${esc(ACT[p.action] || p.action)}</span>` : ''}</div>
         ${p.summary ? `<p class="ibsum">${esc(p.summary)}</p>${p.whatToDo ? `<p class="ibdo"><b>What to do:</b> ${esc(p.whatToDo)}</p>` : ''}
+          ${p.appointment ? `<p class="ibdl">${icon('calendar')} <b>${esc(p.appointment.what || 'Appointment')}: ${ukDate(p.appointment.date)}${p.appointment.time ? ', ' + esc(p.appointment.time) + (p.appointment.endTime ? '–' + esc(p.appointment.endTime) : '') : ''}</b>${p.appointment.where ? ` <span class="meta">${esc(p.appointment.where)}</span>` : ''}</p>` : ''}
           ${p.deadline ? `<p class="ibdl">${icon('calendar')} <b>By ${ukDate(p.deadline)}</b>${p.deadlineWords ? ` <span class="meta">"${esc(p.deadlineWords)}"</span>` : ''}</p>` : ''}`
           : p.error ? `<p class="meta">The secretary couldn't read it: ${esc(p.error)} <a href="#" data-action="ibReread" data-id="${esc(e.id)}">Try again</a></p>`
           : kp.length ? `<ul class="kpts">${kp.map(x => `<li class="kp-${x.kind}"><b>${esc(x.label)}${x.date ? ' ' + ukDate(x.date) : ''}:</b> ${esc(x.text.length > 200 ? x.text.slice(0, 200) + '…' : x.text)}</li>`).join('')}</ul>` : `<p class="meta">${!e.hasText ? 'OpenSafe is still reading its words.' : ai ? 'Waiting for the secretary to read it.' : 'Set up the secretary (Settings) to get a summary of each letter here.'}</p>`}
         <div class="ibacts"><button class="btn small primary" data-action="ibDone" data-id="${esc(e.id)}">${icon('check')}Done</button>
           ${p.deadline && e.actBy !== p.deadline ? `<button class="btn small" data-action="ibRemind" data-id="${esc(e.id)}" data-d="${esc(p.deadline)}">${icon('bell')}Remind me by ${ukDate(p.deadline)}</button>` : e.actBy ? `<span class="pill">${icon('bell')}Reminder ${ukDate(e.actBy)}</span>` : ''}
+          ${p.appointment ? ((state.snap.data.appointments || []).some(a => a.libraryId === e.id) ? `<span class="pill good">${icon('calendar')}In your calendar</span>` : `<button class="btn small" data-action="ibAppt" data-id="${esc(e.id)}">${icon('calendar')}Add to calendar</button>`) : ''}
           ${p.caseName && !e.caseName ? `<button class="btn small" data-action="ibCase" data-id="${esc(e.id)}" data-case="${esc(p.caseName)}">${icon('folder')}Put in ${esc(p.caseName)}</button>` : ''}
           ${p.draft ? `<button class="btn small" data-action="ibDraft" data-id="${esc(e.id)}">${icon('edit')}Use the draft reply</button>` : !e.sent ? `<button class="btn small ghost" data-action="ibReply" data-id="${esc(e.id)}">Write a reply…</button>` : ''}
           <button class="btn small ghost" data-action="libOpen" data-lib="${esc(e.id)}">Open</button>${p.summary ? `<button class="btn small ghost" data-action="ibReread" data-id="${esc(e.id)}" title="Read it again">↻</button>` : ''}</div></div>`; };
@@ -2880,6 +2882,43 @@
       passages(q, `<div class="note" style="margin-bottom:10px">The secretary ${why}, so here are the passages in your papers that best match. <button type="button" class="linkbtn" data-action="aiSetup">Set up the secretary…</button></div>`);
     };
   }
+  // ---------- Compare two letters ----------
+  function cmpPick(id) {
+    const e = libEntry(id); if (!e) return;
+    const same = (x) => (e.caseName && x.caseName === e.caseName ? 2 : 0) + (e.from && x.from && x.from.toLowerCase() === e.from.toLowerCase() ? 1 : 0);
+    const list = (state.snap.data.library || []).filter(x => x.id !== id && x.kind === 'document' && !x.call).sort((a, b) => same(b) - same(a) || onDate(b).localeCompare(onDate(a))).slice(0, 200);
+    openModal(`<div class="dialog"><div class="dh"><h2>Compare "${esc(e.title)}" with…</h2></div><div class="db">
+      <input class="s3" id="cmpQ" placeholder="Type to find a letter" autocomplete="off">
+      <div class="rows s3" id="cmpList" style="max-height:50vh;overflow:auto">${list.map(x => `<button type="button" class="rowi" data-action="cmpOpen" data-a="${esc(id)}" data-b="${esc(x.id)}" data-q="${esc((x.title + ' ' + (x.from || '') + ' ' + (x.caseName || '')).toLowerCase())}"><span style="flex:1;min-width:0;text-align:left"><b>${esc(x.title)}</b> <span class="meta">${esc([x.sent ? 'You sent' : x.from, ukDate(onDate(x)), x.caseName].filter(Boolean).join(' · '))}</span></span>${same(x) ? `<span class="pill">${same(x) >= 2 ? 'Same case' : 'Same sender'}</span>` : ''}</button>`).join('') || '<p class="meta">No other letters yet.</p>'}</div>
+      </div><div class="df"><button type="button" class="btn" data-action="close">Cancel</button></div></div>`);
+    const q = $('#cmpQ'); q.focus(); q.oninput = () => { const v = q.value.trim().toLowerCase(); for (const b of $$('#cmpList [data-q]')) b.classList.toggle('hidden', !!v && !b.dataset.q.includes(v)); };
+  }
+  async function cmpLoad(a, b) {
+    state.cmp = { a, b, data: null, same: false };
+    go('compare');
+    try { state.cmp.data = await keep.libCompare(a, b); } catch (err) { state.cmp.error = String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); }
+    if (state.view === 'compare') render();
+  }
+  function viewCompare() {
+    const c = state.cmp; if (!c) return '<div class="card empty">Choose two letters to compare: open a letter, then More → Compare with another letter.</div>';
+    if (c.error) return `<div class="card empty">${esc(c.error)}</div>`;
+    const d = c.data; if (!d) return '<div class="card empty"><span class="shimmer">Reading both letters…</span></div>';
+    const ai = !!((state.snap.data.settings || {}).ai || {}).on;
+    const head = (x, n) => `<div class="card cmpside"><span class="cmpno">${n}</span><div style="min-width:0"><a href="#" data-action="libOpen" data-lib="${esc(x.id)}"><b>${esc(x.title)}</b></a><div class="meta">${esc([x.from, ukDate(x.date), x.ref ? 'Ref ' + x.ref : '', x.caseName].filter(Boolean).join(' · '))}</div>${x.words ? '' : '<div class="err small">OpenSafe hasn\'t read any words in this one yet.</div>'}</div></div>`;
+    const CH = { changed: ['Changed', 'warn'], 'only-a': ['Only in the older', ''], 'only-b': ['Only in the newer', ''], same: ['Same', 'good'] };
+    const rows = d.rows.filter(r => c.same || r.change !== 'same'), nSame = d.rows.length - d.rows.filter(r => r.change !== 'same').length;
+    const cell = (f) => f ? `<b class="${f.type === 'money' ? 'num' : ''}">${esc(f.shown)}</b><div class="meta cmpwords" title="${esc(f.sentence)}">${esc(f.sentence)}</div>` : '<span class="meta">—</span>';
+    const pts = (x) => x.points.length ? `<ul class="kpts">${x.points.map(p => `<li class="kp-${p.kind}"><b>${esc(p.label)}${p.date ? ' ' + ukDate(p.date) : ''}:</b> ${esc(p.text.length > 220 ? p.text.slice(0, 220) + '…' : p.text)}</li>`).join('')}</ul>` : '<p class="meta">No key points read from this one.</p>';
+    return `<div class="head"><button class="btn ghost" data-action="libOpen" data-lib="${esc(d.b.id)}">${icon('back')}Back to the letter</button><h1>Compare two letters</h1><span class="spacer"></span>
+        <button class="btn" data-action="cmpSwap" title="Pick a different letter to compare with">${icon('columns')}Compare with another…</button>
+        ${ai ? `<button class="btn primary" data-action="cmpAi">${icon('users')}Explain what changed</button>` : `<button class="btn" data-action="aiSetup" title="An AI on this PC that can explain the differences in plain words">${icon('users')}Set up the secretary to explain</button>`}</div>
+      <div class="cmpgrid">${head(d.a, 1)}${head(d.b, 2)}</div>
+      <div class="card"><h2>${icon('search')}Amounts and dates${d.rows.length ? ` <span class="faint small">${d.rows.filter(r => r.change === 'changed').length} changed</span>` : ''}</h2>
+        <p class="muted small" style="margin-top:0">Every amount of money and date in each letter, paired up by the words just before it. This is done by matching words, not by reading for meaning, so check anything important against the letters themselves.</p>
+        ${rows.length ? `<table class="list cmptable"><thead><tr><th style="width:110px"></th><th>1. Older</th><th>2. Newer</th></tr></thead><tbody>${rows.map(r => `<tr class="cmp-${r.change}"><td><span class="pill ${CH[r.change][1]}">${CH[r.change][0]}</span><div class="meta">${r.type === 'money' ? 'Money' : 'Date'}</div></td><td>${cell(r.a)}</td><td>${cell(r.b)}</td></tr>`).join('')}</tbody></table>` : `<p class="meta">${d.rows.length ? 'Nothing changed in the amounts and dates.' : 'No amounts of money or dates found in these letters.'}</p>`}
+        ${nSame ? `<label class="switch" style="margin-top:8px"><input type="checkbox" data-action="cmpSame" ${c.same ? 'checked' : ''}> Show the ${nSame === 1 ? 'one that is' : nSame + ' that are'} the same</label>` : ''}</div>
+      <div class="cmpgrid"><div class="card"><h2>${icon('list')}Key points: 1</h2>${pts(d.a)}</div><div class="card"><h2>${icon('list')}Key points: 2</h2>${pts(d.b)}</div></div>`;
+  }
   // ---------- What I need to prove: the points of a case, and the letters that back each one up ----------
   const proofOf = (name) => JSON.parse(JSON.stringify((caseMetaOf(name) || {}).proof || []));
   async function proofPut(name, list, msg) { const r = await run(() => keep.proofSave(name, list), msg); if (r) await refresh(); return r; }
@@ -3025,6 +3064,7 @@
         ${e.files.some(f => /\.(eml|msg)$/i.test(f.name)) ? `<button data-action="libOrderItems">${icon('box')}Make items from this order…</button>` : ''}
         ${e.reply ? `<button data-action="libLetterEdit">${icon('edit')}Change this letter…</button>` : e.statement ? '' : !e.sent ? `<button data-action="libLetterReply">${icon('edit')}Write a reply…</button>` : ''}
         ${e.kind === 'document' && !e.sent && !e.call ? ((e.points || []).length ? `<button data-action="kpMode" data-lib="${esc(e.id)}" data-v="off">${icon('search')}Don't read key points from this</button>` : `<button data-action="kpMode" data-lib="${esc(e.id)}" data-v="on">${icon('search')}Read key points from this</button>`) : ''}
+        ${e.kind === 'document' && !e.call ? `<button data-action="cmpPick" data-id="${esc(e.id)}">${icon('columns')}Compare with another letter…</button>` : ''}
         <button data-action="libOnPhone" data-ids="${esc(JSON.stringify([e.id]))}" data-on="${e.onPhone ? '' : '1'}">${icon('phone')}${e.onPhone ? 'Take off my phone' : 'Keep a copy on my phone'}</button>
         <button data-action="libBundle" data-ids="${esc(JSON.stringify([e.id]))}">${icon('printer')}Make a PDF with contents page…</button>
         <button data-action="libDel" class="danger">${icon('trash')}Delete</button></div></span>
@@ -3528,6 +3568,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.62.0', 'Compare two letters; appointments from letters', ['On a letter: <b>More → Compare with another letter…</b> puts the amounts of money and dates from both side by side, with what changed, what\'s only in one, and (if you want) what stayed the same. <b>Explain what changed</b> has the secretary go through it, quoting both letters.', '<b>Inbox:</b> when a new letter sets an appointment, assessment, hearing or call, the secretary picks out the date, time and place, and <b>Add to calendar</b> fills them in for you.']],
     ['2.61.1', 'Menus on top again', ['Fixed: More and other drop-down menus opened behind the cards and filters below them, so they couldn\'t be read. Every menu now opens on top.', 'A long menu that doesn\'t fit the window now fits and scrolls inside.']],
     ['2.61.0', 'More colour and movement', ['<b>Colourful</b> look (Settings → Look & layout → Colour): each section and page in its own colour, in the sidebar, across the top of each page and on the cards. <b>Calm</b> keeps the plainer look.', 'More movement: figures count up, the section you open hops, new counts bump, today rings in the Calendar, and a ✓ gives a little burst of colour.', 'Fixed: animations only started after changing the Animations setting; they now follow it from the start (and turn off when Windows asks for less motion).']],
     ['2.60.0', 'Simpler to use', ['The secretary has its own <b>Settings → Secretary</b> tab, and every "Set it up" link goes straight there.', '<b>Getting started</b> now includes starting a case, the secretary and the phone app.', 'Phone calls open with what was said first; letters and calls with no files no longer show empty boxes, blank pictures or "0".', 'Money → Today: when Safe to spend can\'t be worked out, it says why in one line with the buttons to fix it.', 'Settings → how many days ahead you\'re reminded saves as soon as you change it.']],
@@ -4111,6 +4152,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (view === 'item' || view === 'bin') return 'items';
     if (view === 'libitem') return libKindPage((libEntry(state.libId) || {}).kind);
     if (view === 'case') return 'cases';
+    if (view === 'compare') return 'docs';
     if (view === 'project') return 'projects';
     if (view === 'budget') return 'budget:' + btabNow(state.btab);
     return view;
@@ -4215,7 +4257,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const entering = pageKey !== state.lastPageKey;
     if (entering) { state.lastPageKey = pageKey; v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
     else v.classList.remove('enter');
-    const views = { calendar: viewCalendar, inbox: viewInbox, projects: viewProjects, project: viewProject, dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, folders: viewFolders, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, cases: viewCases, budget: viewBudget, contacts: viewContacts };
+    const views = { compare: viewCompare, calendar: viewCalendar, inbox: viewInbox, projects: viewProjects, project: viewProject, dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, folders: viewFolders, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, cases: viewCases, budget: viewBudget, contacts: viewContacts };
     v.innerHTML = (hub ? hubBar(hub, cur) : '') + (views[state.view] || viewDashboard)();
     const h1 = $('.head h1', v);
     if (h1 && PAGE_HELP[state.view]) h1.insertAdjacentHTML('beforeend', `<button type="button" class="helpq" data-action="pageHelp" title="What's this page for?" aria-label="What's this page for?">?</button>`);
@@ -5857,6 +5899,11 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'calIcs': calIcsForm(); break;
         case 'calPrint': { const c = state.cal; await run(() => keep.calendarPdf({ mode: c.mode, day: c.mode === 'week' ? c.day : c.month + '-01', kinds: Object.keys(CAL_KINDS).filter(k => !c.hide.includes(k)) })); break; }
         case 'apptNew': apptForm(null, act.dataset.d); break;
+        case 'cmpPick': cmpPick(act.dataset.id); break;
+        case 'cmpOpen': closeModal(); await cmpLoad(act.dataset.a, act.dataset.b); break;
+        case 'cmpSwap': if (state.cmp && state.cmp.data) cmpPick(state.cmp.data.b.id); break;
+        case 'cmpSame': state.cmp.same = act.checked; render(); break;
+        case 'cmpAi': { const d = state.cmp && state.cmp.data; if (d) await aiWindow(`What changed: ${d.a.title} → ${d.b.title}`, 'compare', { a: d.a.id, b: d.b.id }); break; }
         case 'apptSuggest': {
           // keep what's typed in the form first
           const f = $('#apForm'); if (f) { const el = f.elements; try { await keep.apptSave({ id: act.dataset.id, libraryId: ((state.snap.data.appointments || []).find(x => x.id === act.dataset.id) || {}).libraryId, title: el.title.value, date: el.date.value, time: el.time.value, endTime: el.endTime.value, where: el.where.value, caseName: el.caseName.value, notes: el.notes.value, questions: el.questions.value, bring: el.bring.value, remind: el.remind.checked }); } catch (err) { $('#apErr').textContent = String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); break; } await refresh(); }
@@ -5873,6 +5920,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'awTx': e.preventDefault(); state.bq = act.dataset.q; state.bAll = true; state.bchip = ''; state.bc = ''; state.bacct = ''; openPage('budget:tx'); break;
         case 'ibDone': await run(() => keep.inboxDone([act.dataset.id]), '✓ Done: it stays in Documents'); await refresh(); break;
         case 'ibAllDone': if (confirm(`Mark all ${inboxList().length} letters done? They stay in Documents.`)) { await run(() => keep.inboxDone(inboxList().map(x => x.id)), '✓ Inbox cleared'); await refresh(); } break;
+        case 'ibAppt': { const e = libEntry(act.dataset.id), a = e && e.prep && e.prep.appointment; if (!a) break;
+          apptForm({ title: a.what || e.title, date: a.date, time: a.time, endTime: a.endTime, where: a.where, caseName: e.caseName || e.prep.caseName || '', libraryId: e.id, remind: true }); break; }
         case 'ibRemind': await run(() => keep.libSave({ id: act.dataset.id, actBy: act.dataset.d }), '✓ Reminder set'); await refresh(); break;
         case 'ibCase': await run(() => keep.libSave({ id: act.dataset.id, caseName: act.dataset.case }), `✓ Put in ${act.dataset.case}`); await refresh(); break;
         case 'ibReread': e.preventDefault(); await run(() => keep.inboxReread(act.dataset.id), 'The secretary will read it again'); await refresh(); break;

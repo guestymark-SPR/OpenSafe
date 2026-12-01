@@ -23,7 +23,7 @@ const srv = http.createServer((req, res) => {
     if (req.url === '/api/version') return res.end(JSON.stringify({ version: '0.13.0' }));
     if (req.url === '/api/tags') return res.end(JSON.stringify({ models: [{ name: 'llama3.1:8b', size: 1 }] }));
     if (req.url === '/api/chat') { const body = JSON.parse(b); asked.push({ format: body.format || '', u: body.messages[1].content.slice(-200) });
-      const ans = body.format === 'json' ? JSON.stringify({ summary: 'CMS want evidence of your pension income.', action: 'send something', whatToDo: 'Send your pension statement.', deadline: '2026-12-04', deadlineWords: 'within 14 days of the date of this letter', caseName: 'CMS recalculation', needsReply: true })
+      const ans = body.format === 'json' ? JSON.stringify({ summary: 'CMS want evidence of your pension income.', action: 'send something', whatToDo: 'Send your pension statement.', deadline: '2026-12-04', deadlineWords: 'within 14 days of the date of this letter', caseName: 'CMS recalculation', needsReply: true, appointment: { what: 'Phone call with your caseworker', date: '2026-12-10', time: '14:00', endTime: '13:00', where: 'by phone' } })
         : 'Thank you for your letter of 20 November 2026. I enclose my pension statement.';
       res.write(JSON.stringify({ message: { content: ans }, done: false }) + '\n'); return res.end(JSON.stringify({ message: { content: '' }, done: true }) + '\n'); }
     res.statusCode = 404; res.end('{}');
@@ -52,6 +52,14 @@ app.on('browser-window-created', (_e, win) => {
       await js(`document.querySelector('[data-action=ibRemind]').click()`); await wait(800);
       await js(`document.querySelector('[data-action=ibCase]').click()`); await wait(800);
       R.after = await js(`window.keep.getData().then(d => (e => [e.actBy, e.caseName])(d.data.library.find(x => x.title === 'CMS: evidence needed')))`);
+      // the appointment the secretary read: Add to calendar fills in the form
+      R.apptLine = await js(`[...document.querySelectorAll('.inboxcard .ibdl')].map(p => p.innerText.replace(/\\s+/g, ' '))`);
+      await js(`document.querySelector('[data-action=ibAppt]').click()`); await wait(400);
+      R.apptForm = await js(`(f => [f.elements.title.value, f.elements.date.value, f.elements.time.value, f.elements.endTime.value, f.elements.where.value, f.elements.caseName.value])(document.getElementById('apForm'))`);
+      await js(`document.getElementById('apForm').requestSubmit()`); await wait(1200);
+      R.apptSaved = await js(`window.keep.getData().then(d => d.data.appointments.map(a => [a.title, a.date, a.time, !!a.libraryId]))`);
+      await js(`(b => { b.dataset.nav = 'inbox'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(500);
+      R.inCalendar = await js(`!!document.querySelector('.inboxcard .pill.good') && document.querySelector('.inboxcard .pill.good').innerText`);
       await js(`document.querySelector('[data-action=ibDraft]').click()`); await wait(1200);
       R.letterBody = await js(`(document.getElementById('letterForm') || { elements: { body: { value: 'no form' } } }).elements.body.value.slice(0, 80)`);
       await js(`document.querySelector('#modal [data-action=close]') && document.querySelector('#modal [data-action=close]').click()`); await wait(300);

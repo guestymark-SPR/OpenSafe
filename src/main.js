@@ -1077,7 +1077,7 @@ function registerIpc() {
     } catch (_) { return []; }
   }
   // ---------- the Inbox: the secretary reads new letters in the background, one at a time ----------
-  const PREP_V = 1;
+  const PREP_V = 2; // 2: also reads any appointment the letter sets
   let inboxBusy = false, inboxTimer = null, inboxNow = null;
   const inboxSoon = (ms = 20000) => { clearTimeout(inboxTimer); inboxTimer = setTimeout(() => inboxTick().catch(() => {}), ms); };
   async function inboxTick() {
@@ -1112,6 +1112,13 @@ function registerIpc() {
     if (deadline && (deadline < budgetCalc.addDays(base, -1) || deadline > budgetCalc.addDays(base, 730))) deadline = ''; // not a believable date for this letter
     const caseName = cases.find(c => c.toLowerCase() === str(j.caseName, 120).toLowerCase()) || '';
     const prep = { summary: str(j.summary, 900), action: ACTIONS.includes(str(j.action, 40).toLowerCase()) ? str(j.action, 40).toLowerCase() : '', whatToDo: str(j.whatToDo, 300), deadline, deadlineWords: deadline ? str(j.deadlineWords, 300) : '', caseName, needsReply: j.needsReply === true || String(j.needsReply).toLowerCase() === 'true' };
+    { // an appointment the letter sets: only with a believable date, and a time only if it's a real time
+      const a = j.appointment && typeof j.appointment === 'object' ? j.appointment : null, hm = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || '')) ? String(v) : '';
+      if (a && /^\d{4}-\d{2}-\d{2}$/.test(String(a.date || '')) && !isNaN(Date.parse(a.date)) && a.date >= budgetCalc.addDays(base, -1) && a.date <= budgetCalc.addDays(base, 730)) {
+        const time = hm(a.time), endTime = time && hm(a.endTime) > time ? hm(a.endTime) : '';
+        prep.appointment = { what: str(a.what, 120), date: a.date, time, endTime, where: str(a.where, 200) };
+      }
+    }
     if (!prep.summary) throw new Error('The secretary didn\'t say what the letter is.');
     if (prep.needsReply) {
       let history = ''; const c = e.caseName || caseName; if (c) { try { history = caseMaterial(c).timeline; } catch (_) {} }
@@ -1162,6 +1169,12 @@ function registerIpc() {
         if (e.caseName) { try { history = caseMaterial(e.caseName).timeline; } catch (_) {} }
         messages = ai.replyPrompt(e, t, String(args.aim || 'Reply to this letter').slice(0, 500), String(args.points || '').slice(0, 2000), history);
       }
+    } else if (kind === 'compare') {
+      const all = store._allLibrary(), pick = (id) => { const e = all.find(x => x.id === String(id)); if (!e) throw new Error('Document not found'); const t = letterText(e); if (!t.trim()) throw new Error(`OpenSafe hasn't read any words in "${e.title}" yet.`); return { e, t }; };
+      let [x, y] = [pick(args.a), pick(args.b)]; const when = (e) => e.docDate || e.textDate || (e.createdAt || '').slice(0, 10);
+      if (when(x.e) > when(y.e)) [x, y] = [y, x]; // [1] is the older one
+      sources = [x, y].map((p, i) => ({ n: i + 1, id: p.e.id, title: p.e.title, from: p.e.from || '', date: when(p.e) }));
+      messages = ai.comparePrompt(x.e, x.t, y.e, y.t);
     } else if (kind === 'caseBrief' || kind === 'caseNext') {
       const name = String(args.caseName || ''); const meta = (store.data.caseList || []).find(c => c.name.toLowerCase() === name.toLowerCase()) || {};
       const m = caseMaterial(name); sources = m.used;
@@ -1201,7 +1214,7 @@ function registerIpc() {
   const secWins = new Map(); // webContents id → { w, ac, done, id (letter), reply }
   h('ai:window', (req) => {
     req = req || {};
-    const kinds = ['explain', 'reply', 'caseBrief', 'caseNext', 'ask', 'planReview', 'planNext', 'money'];
+    const kinds = ['explain', 'reply', 'caseBrief', 'caseNext', 'ask', 'planReview', 'planNext', 'money', 'compare'];
     if (!kinds.includes(req.kind)) throw new Error('Unknown request');
     const w = new BrowserWindow({
       width: 820, height: 860, minWidth: 520, minHeight: 420, title: String(req.title || 'Secretary').slice(0, 120) + ' · OpenSafe secretary',
@@ -1880,6 +1893,14 @@ function registerIpc() {
   h('lib:markUpdate', (id, markId, patch) => libNote(store.updateMark(String(id), String(markId), patch || {})));
   h('lib:markRemove', (id, markId) => libNote(store.removeMark(String(id), String(markId))));
   h('lib:renameCase', (from, to) => libNote(store.renameCase(String(from || ''), String(to || ''))));
+  // two letters side by side: the amounts and dates in each, paired by the words before them (no AI)
+  h('lib:compare', (a, b) => {
+    const all = store._allLibrary(), when = (e) => e.docDate || e.textDate || (e.createdAt || '').slice(0, 10);
+    let x = all.find(e => e.id === String(a)), y = all.find(e => e.id === String(b)); if (!x || !y) throw new Error('Document not found');
+    if (when(x) > when(y)) [x, y] = [y, x];
+    const side = (e) => ({ id: e.id, title: e.title, from: e.from || '', date: when(e), ref: e.ref || '', caseName: e.caseName || '', points: (e.points || []).filter(p => !p.hidden).slice(0, 8), words: letterText(e).trim().length });
+    return { a: side(x), b: side(y), rows: require('./compare').diff(letterText(x), letterText(y)) };
+  });
   h('proof:save', (name, list) => { const r = store.saveProof(String(name || ''), list); notifyChanged(); return r; });
   // letters that might back up a point: the best passages in the case, by its words (and by meaning when that's on)
   h('proof:find', async (name, text) => {
