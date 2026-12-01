@@ -2208,11 +2208,12 @@ function registerIpc() {
   });
   h('dupes:find', () => store.findDuplicates());
   h('dupes:lib', () => store.findLibraryDuplicates());
+  h('dupes:cross', () => store.findCrossDuplicates());
   h('dupes:libMerge', (keepId, others) => { const r = store.mergeLibraryEntries(String(keepId), (Array.isArray(others) ? others : []).map(String)); libChanged(); readLibraryText(); return r; });
   h('dupes:names', () => store.findNameDuplicates());
   h('dupes:namesMerge', (kind, into, others) => { const n = store.mergeNames(String(kind), String(into), (Array.isArray(others) ? others : []).map(String)); libChanged(); return n; });
   h('dupes:notDup', (key) => store.notDuplicateKey(String(key)));
-  h('dupes:ignore', (ids) => store.notDuplicates(ids));
+  h('dupes:ignore', (ids) => { store.notDuplicates(ids); return true; });
   h('dupes:merge', (keepId, otherIds) => store.mergeAssets(String(keepId), otherIds));
   h('spending:get', () => store.spendingByYear());
   h('recalls:check', async () => {

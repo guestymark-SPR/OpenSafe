@@ -97,6 +97,7 @@ contextBridge.exposeInMainWorld('keep', {
   deleteMany: (ids) => call('asset:deleteMany', ids),
   findDuplicates: () => call('dupes:find'),
   findLibDuplicates: () => call('dupes:lib'),
+  findCrossDuplicates: () => call('dupes:cross'),
   mergeLibEntries: (keepId, others) => call('dupes:libMerge', keepId, others),
   findNameDuplicates: () => call('dupes:names'),
   mergeNames: (kind, into, others) => call('dupes:namesMerge', kind, into, others),

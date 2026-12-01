@@ -1386,9 +1386,75 @@ class Store {
       if (!same.has(k)) same.set(k, []); same.get(k).push(e.id);
     }
     for (const ids of same.values()) if (!groups.some(g => ids.every(id => g.ids.includes(id)))) add('Same title, date and sender', ids);
+    const covered = (ids) => groups.some(g => ids.every(id => g.ids.includes(id)));
+    // the same email saved twice (as .eml and as .msg, say): same sender, the same minute, the same subject
+    const mails = new Map();
+    for (const e of all) {
+      const m = e.email; if (!m || !m.at) continue;
+      const k = [m.addr || norm(e.from), m.at.slice(0, 16), norm(require('./mailmeta').threadKey(m.subject || e.title)), inV.has(e.id) ? 'v' : ''].join('|');
+      if (!mails.has(k)) mails.set(k, []); mails.get(k).push(e.id);
+    }
+    for (const ids of mails.values()) if (ids.length > 1 && !covered(ids)) add('The same email, saved twice', ids);
+    // different files with the same words inside (the same letter scanned twice, a PDF downloaded twice, an email and its PDF)
+    for (const ids of this._sameWords(all, inV)) if (!covered(ids)) add('The same words inside (different files)', ids);
     if (this._shaChanged) this.save();
     const byId = new Map(all.map(e => [e.id, e]));
     return groups.map(g => Object.assign(g, { entries: g.ids.map(id => { const e = byId.get(id); return { id, title: e.title, kind: e.kind, from: e.from, docDate: e.docDate, folder: e.folder, caseName: e.caseName, files: e.files.map(f => ({ name: f.name, size: f.size })), createdAt: e.createdAt, inVault: inV.has(id) }; }) }));
+  }
+  /** Groups of entries whose read words are (nearly) the same: 5-word runs are compared, at least 85% the same, and only
+   *  for entries with 40 words or more (short notes look alike too easily). The vault and the rest are never mixed. */
+  _sameWords(all, inV) {
+    const MIN_WORDS = 40, K = 64, SAME = 0.85;
+    const hash = (str) => { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); } return h >>> 0; };
+    const sk = new Map(), byId = new Map(all.map(e => [e.id, e]));
+    for (const e of all) {
+      const text = Object.values(e.text || {}).join(' ').slice(0, 60000);
+      const words = text.toLowerCase().replace(/[^a-z0-9£@.\s]/g, ' ').split(/\s+/).filter(w => w && w !== '.');
+      if (words.length < MIN_WORDS) continue;
+      const hs = new Set();
+      for (let i = 0; i + 5 <= words.length; i++) hs.add(hash(words.slice(i, i + 5).join(' ')));
+      sk.set(e.id, [...hs].sort((a, b) => a - b).slice(0, K)); // the smallest K: two sketches show how much the runs overlap
+    }
+    // candidates: entries that share some of their smallest runs (runs found in very many entries are left out)
+    const by = new Map();
+    for (const [id, arr] of sk) for (const h of arr) { if (!by.has(h)) by.set(h, []); by.get(h).push(id); }
+    const pairs = new Set();
+    for (const ids of by.values()) if (ids.length > 1 && ids.length <= 40) for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) pairs.add(ids[i] < ids[j] ? ids[i] + '\u0000' + ids[j] : ids[j] + '\u0000' + ids[i]);
+    const parent = new Map(), find = (x) => { if (!parent.has(x)) parent.set(x, x); while (parent.get(x) !== x) x = parent.get(x); return x; };
+    for (const p of pairs) {
+      const [a, b] = p.split('\u0000');
+      if (inV.has(a) !== inV.has(b)) continue;
+      // two emails sent at different times are different emails, even when a reply quotes the whole of the one before
+      const ea = byId.get(a).email, eb = byId.get(b).email;
+      if (ea && eb && ea.at && eb.at && ea.at.slice(0, 16) !== eb.at.slice(0, 16)) continue;
+      const A = sk.get(a), B = sk.get(b), setA = new Set(A), setB = new Set(B);
+      const union = [...new Set([...A, ...B])].sort((x, y) => x - y).slice(0, K);
+      const both = union.filter(h => setA.has(h) && setB.has(h)).length;
+      if (both / union.length >= SAME) { const ra = find(a), rb = find(b); if (ra !== rb) parent.set(rb, ra); }
+    }
+    const out = new Map();
+    for (const id of parent.keys()) { const r = find(id); if (!out.has(r)) out.set(r, []); out.get(r).push(id); }
+    return [...out.values()].filter(l => l.length > 1);
+  }
+  /** A file kept with an item (photo, receipt, manual) that's also kept in Documents or Emails: the exact same file. */
+  findCrossDuplicates() {
+    this._shaChanged = false;
+    const lib = new Map();
+    for (const e of this._allLibrary()) for (const f of e.files) { const h = this._fileSha(e, f); if (h) { if (!lib.has(h)) lib.set(h, []); lib.get(h).push({ id: e.id, title: e.title, kind: e.kind, name: f.name }); } }
+    const ignored = new Set(this.data.notDuplicates || []);
+    const out = [];
+    for (const a of this.allAssets().filter(x => !GONE.includes(x.status))) {
+      for (const r of [...(a.photos || []), ...(a.documents || [])]) {
+        if (r.vault) continue;
+        const h = this._fileSha(a, r); const hit = h && lib.get(h);
+        if (!hit) continue;
+        const key = 'x|' + a.id + '|' + h;
+        if (ignored.has(key)) continue;
+        out.push({ key, item: { id: a.id, name: a.name, file: r.name || r.file }, lib: hit });
+      }
+    }
+    if (this._shaChanged) this.save();
+    return out;
   }
   /** Keep one entry: files it doesn't already have are copied in, missing details filled in, links, tags and notes joined;
    *  the others go to the bin (restorable). */
@@ -1676,6 +1742,12 @@ class Store {
     for (const l of by(a => norm(a.barcode).length >= 8 && (a.serial ? '' : norm(a.barcode)) )) add('Same barcode, no serial numbers', l);
     for (const l of by(a => norm(a.name) && a.purchasePrice !== null && a.purchasePrice !== undefined ? `${norm(a.name)}|${a.purchasePrice}` : '')) add('Same name and price paid', l);
     for (const l of by(a => norm(a.name) && a.purchaseDate ? `${norm(a.name)}|${a.purchaseDate}` : '')) add('Same name and date bought', l);
+    // the same photo, receipt or manual (exact same file) on two items
+    this._shaChanged = false;
+    const byFile = new Map();
+    for (const a of items) for (const r of [...(a.photos || []), ...(a.documents || [])]) { if (r.vault) continue; const h = this._fileSha(a, r); if (!h) continue; if (!byFile.has(h)) byFile.set(h, new Map()); byFile.get(h).set(a.id, a); }
+    for (const m of byFile.values()) if (m.size > 1) { const l = [...m.values()]; if (!groups.some(g => l.every(a => g.ids.includes(a.id)))) add('The same photo, receipt or manual', l); }
+    if (this._shaChanged) this.save();
     return groups;
   }
   notDuplicates(ids) {

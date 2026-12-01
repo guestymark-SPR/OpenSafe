@@ -3895,6 +3895,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.69.0', 'Find duplicates checks everything, by what\'s inside', ['Every <b>Find duplicates…</b> button now looks through everything at once: items, documents, emails, places, folders and cases.', 'Files are compared by their contents, not their names: the exact same file under any name, different files with the same words inside (a letter scanned twice, a PDF downloaded twice), and the same email saved twice (.eml and .msg).', 'Items with the same photo, receipt or manual are found too, and a file kept with an item and also in Documents or Emails is shown for you to decide.']],
     ['2.68.0', 'Data is now Emails', ['<b>Paperwork → Data</b> is now <b>Emails</b>, made for reading emails: conversations on the left (replies and forwards sit with the email they answer), the one you pick on the right, newest email open, with who it\'s from and to, the date and time, and its attachments.', '<b>Import emails ▾</b>: .eml and .msg files, or a whole .mbox mailbox (Gmail\'s download), plus <b>How do I save emails from Outlook or Gmail?</b> with the steps.', 'An attachment\'s <b>⋯ → Add to Documents</b> keeps it as a letter, dated and from the same as the email. <b>Conversation ▾</b> puts a whole conversation in a case, on your phone or in a Bundle PDF.', 'Filters for From, When, Case and Attachments. Emails you kept before have their details read in the background.', 'Other files that were in Data are under <b>Other files</b>. <b>Find documents on this PC</b> now puts emails in Emails and spreadsheets in Documents.']],
     ['2.67.0', 'Envelopes; the secretary plans your week', ['On a letter you wrote: <b>More → Print an envelope or label…</b> (DL or C5 envelope, or one address label on a sheet of 21, at the position you choose). The letter form has an <b>Envelope…</b> button too.', 'Home → <b>Plan my week</b>: the secretary reads the next seven days (appointments, reminders, dates in letters, bills) and the Inbox, and writes a plan: what to do first, then day by day.']],
     ['2.66.0', 'Pin to Home; saved searches', ['A <b>pin</b> button on papers, cases, items and projects puts them in a <b>Pinned</b> row at the top of Home, one click away. Click it again to unpin.', 'Documents and Data: a new <b>When</b> filter (last 30 days, 3 months, this year, last year, 12 months), and <b>Save this search…</b> keeps a search with its filters. It sits above the list and always shows what matches now.']],
@@ -4000,7 +4001,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     ['addfolder', 2, 'Add a folder', 'Documents → Add a folder… and choose a folder with a few files and a folder inside it. Each file should become its own document, filed under the folder\'s name.'],
     ['sidebar', 1, 'Reorder the sidebar', 'Hold the mouse button down on a sidebar section for a moment, then drag it up or down and let go. Close and reopen OpenSafe: the order should stay. Right-click a section to hide it; Settings → Look & layout → Sections and pages puts it back.'],
     ['undo', 1, 'Undo', 'Delete an item: the message at the bottom should have Undo, and pressing it should bring the item straight back. Change a transaction\'s category and press Ctrl+Z.'],
-    ['dupes2', 1, 'Find duplicates', 'Paperwork → Folders → Find duplicates…, and Things → Places → Find duplicates…. Check anything it shows really is the same before merging; merged documents can be restored from Deleted.'],
+    ['dupes2', 1, 'Find duplicates', 'Paperwork → Folders → More → Find duplicates… (it checks everything: items, documents, emails, places). Check anything it shows really is the same before merging; merged documents can be restored from Deleted.'],
     ['folders', 1, 'Folders, like Outlook', 'Things → Places: click the arrows on the left to open and close places, click a place to go in. Drag an item onto another place in the list: it should move. Paperwork → Folders: make a New folder, drag a document onto it, and Rename it.'],
     ['phone2', 1, 'The new phone app', 'Open Capture on your phone with internet (close it fully and open it again if it looks the same). The bar along the bottom should show Home, Scan, +, Items and Send. Add an item with +: Send should show a red 1.'],
     ['hubs', 1, 'The new layout', 'Click each of the five sections in the sidebar: its pages should be tabs along the top. Go to Things → Places, then Home, then Things again: it should open on Places.'],
@@ -4416,9 +4417,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     act('New project', 'project plan mind map pros cons boat house', () => fire('projNew'), 'flag');
     (state.snap.data.projects || []).filter(p => p.status !== 'Done').forEach(p => list.push({ label: p.name, sub: 'Project', words: 'project plan ' + (p.kind || ''), run: () => go('project', { projId: p.id }), icon: 'flag' }));
     act('Add a savings goal', 'save goal', () => { state.btab = 'goals'; go('budget'); goalForm(null); }, 'pound');
-    act('Find duplicate documents, files and folders', 'duplicates same copies twice', () => dupesDialog('paper'), 'duplicate');
-    act('Find places with the same name', 'duplicates places rooms merge', () => dupesDialog('places'), 'duplicate');
-    act('Find duplicate items', 'duplicates items same twice', () => duplicatesView(), 'duplicate');
+    act('Find duplicates (items, documents, emails, places, folders)', 'duplicates same copies twice items places rooms merge files', () => dupesDialog('all'), 'duplicate');
     act('Ways to save', 'save money cut back', () => { state.btab = 'save'; go('budget'); }, 'pound');
     act('Make text bigger', 'zoom larger font size', () => keep.setZoom(Math.min(1.6, (state.snap.zoom || 1) + 0.15)).then(refresh), 'search');
     act('Make text smaller', 'zoom smaller font size', () => keep.setZoom(Math.max(0.8, (state.snap.zoom || 1) - 0.15)).then(refresh), 'search');
@@ -5049,16 +5048,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   }
   // The item with the most information: ticked by default as the one to keep.
   const richest = (ids) => ids.map(asset).filter(Boolean).map(x => ({ id: x.id, score: x.photos.length * 3 + x.documents.length * 3 + ['brand', 'model', 'serial', 'barcode', 'category', 'location', 'supplier', 'purchaseDate', 'warrantyExpiry', 'notes'].filter(k => x[k]).length + (x.purchasePrice !== null ? 1 : 0) + (x.currentValue !== null ? 1 : 0) + x.name.length / 100 })).sort((p, q) => q.score - p.score)[0]?.id;
-  async function duplicatesView() {
-    const groups = await run(() => keep.findDuplicates());
-    if (!groups.length) { toast('No possible duplicates found'); return; }
-    openModal(`<div class="dialog" id="dupDlg"><div class="dh"><h2>Possible duplicates (${groups.length})</h2></div>
-      <div class="db" style="display:block">${groups.map((g, gi) => `<div class="card" style="margin-bottom:12px" data-group="${gi}"><h3 style="margin:0 0 6px">${esc(g.reason)}</h3>
-        ${g.ids.map((id) => { const x = asset(id); return x ? `<label class="partrow"><input type="radio" name="keep${gi}" value="${id}" ${id === richest(g.ids) ? 'checked' : ''}> <span style="flex:1"><b>${esc(x.name)}</b> <span class="meta">${esc([x.brand, x.model, x.serial && 'S/N ' + x.serial, x.location, x.purchasePrice !== null ? money(x.purchasePrice) : '', x.purchaseDate && ukDate(x.purchaseDate)].filter(Boolean).join(' · '))} · ${x.photos.length} photo${x.photos.length === 1 ? '' : 's'}, ${x.documents.length} document${x.documents.length === 1 ? '' : 's'}</span></span></label>` : ''; }).join('')}
-        <p style="margin:8px 0 0"><button class="btn small primary" data-action="dupMerge" data-gi="${gi}" data-ids="${g.ids.join(',')}">Merge into the ticked one</button> <button class="btn small" data-action="dupIgnore" data-ids="${g.ids.join(',')}">Not duplicates</button></p></div>`).join('')}
-        <p class="muted">Merging moves photos, documents, the service log and value history to the ticked item, fills in any details it's missing, joins the notes, and sends the others to Deleted items (you can restore them for 30 days).</p></div>
-      <div class="df"><button class="btn" data-action="close">Close</button></div></div>`);
-  }
+  async function duplicatesView() { return dupesDialog('all'); }
   // ---------- duplicates: documents and data, and places, folders and cases with the same name ----------
   /** scope 'paper': Documents and Data entries, folders and cases; scope 'places': places. */
   // ---------- sort Documents and Data into folders by what's in them ----------
@@ -5102,12 +5092,16 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       if (n !== undefined) { closeModal(); toast(`✓ ${n} put in folders`, 3500); await refresh(); }
     };
   }
+  // Find duplicates (any of its buttons) looks through everything: items, Documents and Emails, places, folders and cases.
+  // Files are compared by what's in them (the exact bytes, and the words read from them), not by their names.
   async function dupesDialog(scope) {
-    const [lib, names] = await Promise.all([scope === 'paper' ? run(() => keep.findLibDuplicates()) : Promise.resolve([]), run(() => keep.findNameDuplicates())]);
-    if (lib === undefined || names === undefined) return;
-    const ng = names.filter(g => scope === 'places' ? g.kind === 'place' : g.kind !== 'place');
-    state.dupes = { scope, lib, names: ng };
-    if (!lib.length && !ng.length) { closeModal(); toast(scope === 'places' ? '✓ No places with the same name' : '✓ No duplicate documents, files, folders or cases found', 3500); return; }
+    scope = 'all';
+    if (!$('#dupDlg2')) openModal(`<div class="dialog narrow" id="dupBusy"><div class="dh"><h2>${icon('duplicate')}Finding duplicates</h2></div><div class="db"><p style="margin:0">Looking through all your items, documents, emails, places, folders and cases, and comparing what's inside every file. The first time can take a minute with a lot of files.</p></div></div>`);
+    const [lib, names, items, cross] = await Promise.all([run(() => keep.findLibDuplicates()), run(() => keep.findNameDuplicates()), run(() => keep.findDuplicates()), run(() => keep.findCrossDuplicates())]);
+    if (lib === undefined || names === undefined || items === undefined || cross === undefined) { closeModal(); return; }
+    const ng = names;
+    state.dupes = { scope, lib, names: ng, items, cross };
+    if (!lib.length && !ng.length && !items.length && !cross.length) { closeModal(); toast('✓ No duplicates found in items, documents, emails, places, folders or cases', 4000); return; }
     const best = (g) => g.entries.slice().sort((a, b) => (b.files.length - a.files.length) || ((b.folder || b.caseName ? 1 : 0) - (a.folder || a.caseName ? 1 : 0)) || a.createdAt.localeCompare(b.createdAt))[0].id;
     // written differently: the neatest spelling ("Living room" over "living-room"); otherwise the one with more in it
     const neat = (p) => { const l = p.split(' / ').pop(); return (/^[A-Z0-9]/.test(l) ? 2 : 0) + (/[-_]/.test(l) ? 0 : 1); };
@@ -5122,10 +5116,21 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const nameHtml = ng.map((g, gi) => `<div class="card dupg" data-g="n${gi}"><h3>${icon(g.kind === 'place' ? 'pin' : g.kind === 'case' ? 'letter' : 'folder')}${esc(g.label)}: ${esc(g.reason.toLowerCase())}</h3>
         ${g.paths.map(p => `<label class="duprow"><input type="radio" name="dk-n${gi}" value="${esc(p.path)}" ${p.path === bestName(g) ? 'checked' : ''}><span style="flex:1"><b>${esc(p.path)}</b></span><span class="meta">${p.count} ${g.kind === 'place' ? 'item' : 'entr'}${p.count === 1 ? (g.kind === 'place' ? '' : 'y') : (g.kind === 'place' ? 's' : 'ies')}</span></label>`).join('')}
         <div class="acts"><button class="btn small primary" data-action="dupNameMerge" data-g="${gi}">Put everything into the ticked one</button><button class="btn small" data-action="dupNot" data-key="${esc(g.key)}">Not the same</button></div></div>`).join('');
-    openModal(`<div class="dialog wide" id="dupDlg2"><div class="dh"><h2>${scope === 'places' ? 'Places with the same name' : 'Duplicates in Paperwork'} (${lib.length + ng.length})</h2></div>
+    const itemHtml = items.map((g, gi) => `<div class="card dupg" data-group="${gi}"><h3>${icon('box')}${esc(g.reason)}</h3>
+        ${g.ids.map((id) => { const x = asset(id); return x ? `<label class="duprow"><input type="radio" name="keep${gi}" value="${id}" ${id === richest(g.ids) ? 'checked' : ''}> <span style="flex:1;min-width:0"><b>${esc(x.name)}</b> <span class="meta" style="display:block">${esc([x.brand, x.model, x.serial && 'S/N ' + x.serial, x.location, x.purchasePrice !== null ? money(x.purchasePrice) : '', x.purchaseDate && ukDate(x.purchaseDate), `${x.photos.length} photo${x.photos.length === 1 ? '' : 's'}, ${x.documents.length} file${x.documents.length === 1 ? '' : 's'}`].filter(Boolean).join(' · '))}</span></span><button type="button" class="btn small" data-action="dupItemOpen" data-id="${esc(id)}">Open</button></label>` : ''; }).join('')}
+        <div class="acts"><button class="btn small primary" data-action="dupMerge" data-gi="${gi}" data-ids="${g.ids.join(',')}">Merge into the ticked one</button><button class="btn small" data-action="dupIgnore" data-ids="${g.ids.join(',')}">Not duplicates</button></div></div>`).join('');
+    const crossHtml = cross.map(c => `<div class="card dupg"><h3>${icon('copy')}The same file with an item and in ${c.lib.some(x => x.kind === 'document') ? 'Documents' : 'Emails'}</h3>
+        <div class="duprow"><span style="flex:1;min-width:0"><b>${esc(c.item.name)}</b> <span class="pill">Item</span><span class="meta" style="display:block">${esc(c.item.file)}</span></span><button type="button" class="btn small" data-action="dupItemOpen" data-id="${esc(c.item.id)}">Open</button></div>
+        ${c.lib.map(x => `<div class="duprow"><span style="flex:1;min-width:0"><b>${esc(x.title)}</b> <span class="pill">${x.kind === 'document' ? 'Documents' : 'Emails'}</span><span class="meta" style="display:block">${esc(x.name)}</span></span><button type="button" class="btn small" data-action="dupOpen" data-lib="${esc(x.id)}">Open</button></div>`).join('')}
+        <div class="acts"><button class="btn small" data-action="dupNot" data-key="${esc(c.key)}">That's fine, don't show again</button></div></div>`).join('');
+    const total = lib.length + ng.length + items.length + cross.length;
+    openModal(`<div class="dialog wide" id="dupDlg2"><div class="dh"><h2>Possible duplicates (${total})</h2></div>
       <div class="db" style="display:block">
-        ${lib.length ? `<div class="fsec">Documents and files kept more than once</div><p class="muted small" style="margin-top:0">Merging keeps the ticked one, copies in any file it doesn't have, fills in missing details (sender, date, folder, case), keeps links to items and tags, and sends the others to Deleted (you can restore them for 30 days).</p>${libHtml}` : ''}
-        ${ng.length ? `<div class="fsec">${scope === 'places' ? 'Places' : 'Folders and cases'} with the same name</div><p class="muted small" style="margin-top:0">${scope === 'places' ? 'Putting them together moves the items, the places inside, and the photos and videos into the ticked place.' : 'Putting them together moves everything into the ticked folder or case.'} "Same name in different places" can be right (a garage at home and one at your mum's): use <b>Not the same</b> for those.</p>${nameHtml}` : ''}
+        <p class="muted small" style="margin-top:0">Everything was checked: items, documents, emails, places, folders and cases. Files are compared by what's in them, not their names: the exact same file, or different files with the same words inside (a letter scanned twice, an email saved as .eml and .msg). Photos are only matched when they're the exact same file. Check each one really is the same before merging.</p>
+        ${items.length ? `<div class="fsec">Items entered more than once</div><p class="muted small" style="margin-top:0">Merging moves photos, documents, the service log and value history to the ticked item, fills in any details it's missing, joins the notes, and sends the others to Deleted items (you can restore them for 30 days).</p>${itemHtml}` : ''}
+        ${lib.length ? `<div class="fsec">Documents and emails kept more than once</div><p class="muted small" style="margin-top:0">Merging keeps the ticked one, copies in any file it doesn't have, fills in missing details (sender, date, folder, case), keeps links to items and tags, and sends the others to Deleted (you can restore them for 30 days).</p>${libHtml}` : ''}
+        ${ng.length ? `<div class="fsec">Places, folders and cases with the same name</div><p class="muted small" style="margin-top:0">Putting places together moves the items, the places inside, and the photos and videos into the ticked place; folders and cases move everything into the ticked one. "Same name in different places" can be right (a garage at home and one at your mum's): use <b>Not the same</b> for those.</p>${nameHtml}` : ''}
+        ${cross.length ? `<div class="fsec">Kept with an item and in Paperwork</div><p class="muted small" style="margin-top:0">The same file is attached to an item and kept in Documents or Emails. That can be on purpose; open them to decide. To keep just one, delete the copy you don't need there.</p>${crossHtml}` : ''}
       </div><div class="df"><button class="btn" data-action="close">Close</button></div></div>`);
   }
   async function spendingCard() {
@@ -6512,8 +6517,9 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
           if (n !== undefined) { if (g.kind === 'place') state.place = into; await refresh(); toast(`✓ Put together in ${into}`, 3500); dupesDialog(state.dupes.scope); }
         } break;
         case 'dupNot': { const ok = await run(() => keep.notDuplicate(act.dataset.key)); if (ok) { toast('Won\'t be shown again', 2500); dupesDialog(state.dupes.scope); } } break;
-        case 'dupIgnore': { await run(() => keep.ignoreDuplicates(act.dataset.ids.split(','))); act.closest('[data-group]').remove(); if (!document.querySelector('#dupDlg [data-group]')) closeModal(); break; }
-        case 'dupMerge': { const gi = act.dataset.gi; const keepId = (document.querySelector(`#dupDlg input[name=keep${gi}]:checked`) || {}).value; const others = act.dataset.ids.split(',').filter(id => id !== keepId); if (!keepId || !confirm(`Merge ${others.length} item${others.length === 1 ? '' : 's'} into "${asset(keepId).name}"?`)) break; await run(() => keep.mergeItems(keepId, others), 'Merged'); act.closest('[data-group]').remove(); await refresh(); if (!document.querySelector('#dupDlg [data-group]')) closeModal(); break; }
+        case 'dupIgnore': { const ok = await run(() => keep.ignoreDuplicates(act.dataset.ids.split(','))); if (ok !== undefined) { toast('Won\'t be shown again', 2500); dupesDialog('all'); } break; }
+        case 'dupMerge': { const gi = act.dataset.gi; const keepId = (document.querySelector(`#dupDlg2 input[name=keep${gi}]:checked`) || {}).value; const others = act.dataset.ids.split(',').filter(id => id !== keepId); if (!keepId || !confirm(`Merge ${others.length} item${others.length === 1 ? '' : 's'} into "${asset(keepId).name}"?`)) break; const ok = await run(() => keep.mergeItems(keepId, others), 'Merged'); if (ok !== undefined) { await refresh(); dupesDialog('all'); } break; }
+        case 'dupItemOpen': closeModal(); go('item', { itemId: act.dataset.id }); break;
         case 'checkRecalls': { state.recallBusy = '…'; render(); try { const r = await keep.checkRecalls(); toast(r.matches.length ? `⚠ ${r.matches.length} possible recall match${r.matches.length === 1 ? '' : 'es'}` : `✓ No recalls found for ${r.checked} item${r.checked === 1 ? '' : 's'}`, 5000); } catch (ex) { toast('⚠ ' + ex.message, 6000); } state.recallBusy = null; await refresh(); break; }
         case 'openRecall': await run(() => keep.openRecall(act.dataset.link)); break;
         case 'dismissRecall': await run(() => keep.dismissRecall(act.dataset.aid, act.dataset.link)); await refresh(); break;
