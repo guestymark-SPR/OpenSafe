@@ -2078,6 +2078,72 @@ function registerIpc() {
   h('lib:markRemove', (id, markId) => libNote(store.removeMark(String(id), String(markId))));
   h('lib:renameCase', (from, to) => libNote(store.renameCase(String(from || ''), String(to || ''))));
   // the secretary checks a case's evidence list
+  // ---------- the secretary builds cases: finds what belongs together, and writes each case's story with links ----------
+  /** One numbered line (or a few) for an item: when, what kind, who, its title, and what it says (shortened). */
+  function caseItem(n, e, max) {
+    const when = e.docDate || e.textDate || (e.email && e.email.at ? e.email.at.slice(0, 10) : '') || (e.createdAt || '').slice(0, 10);
+    const mail = e.kind === 'data' && !!e.email;
+    const kind = e.call ? `Phone call ${e.call.direction === 'in' ? 'from' : 'to'} ${e.from || 'them'}` : mail ? (e.sent || /^me$/i.test(e.from || '') ? 'Email sent' : `Email from ${e.from || (e.email.addr || 'someone')}`) : e.sent ? `Letter sent to ${e.from || 'them'}` : `Letter from ${e.from || 'someone'}`;
+    let what = e.prep && e.prep.summary ? e.prep.summary : e.call ? [e.notes, e.call.promise && 'They promised: ' + e.call.promise].filter(Boolean).join(' ') : letterText(e);
+    what = String(what || '').replace(/\s+/g, ' ').trim();
+    if (what.length > max) what = what.slice(0, max) + '…';
+    return `[${n}] ${longDateMain(when)} · ${kind} · "${e.title}"${e.ref ? ` (ref ${e.ref})` : ''}${e.actBy && !e.actDone ? ` · reply by ${e.actBy}` : ''}\n${what || '(no words read)'}`;
+  }
+  const longDateMain = (d) => d ? new Date(String(d).slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'date not known';
+  const isoOk = (d, lo, hi) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && !isNaN(Date.parse(d)) && (!lo || d >= lo) && (!hi || d <= hi) ? d : '';
+  h('case:story', async (name) => {
+    name = String(name || ''); const st = aiSettings(); if (!st.on) throw new Error('Turn the secretary on first (Settings → Secretary).');
+    ai.setName((store.data.settings.letterFrom || {}).name);
+    const k = name.toLowerCase(), when = (e) => e.docDate || e.textDate || (e.email && e.email.at ? e.email.at.slice(0, 10) : '') || (e.createdAt || '').slice(0, 10);
+    const list = store._allLibrary().filter(e => (e.caseName || '').toLowerCase() === k).sort((a, b) => (when(a) + a.createdAt).localeCompare(when(b) + b.createdAt));
+    if (!list.length) throw new Error('There is nothing in this case yet.');
+    const meta = (store.data.caseList || []).find(c => c.name.toLowerCase() === k) || {};
+    // everything, oldest first; the newest have the most room (about 28,000 characters in all)
+    const shown = list.slice(-80), lines = shown.map((e, i) => caseItem(i + 1, e, i >= shown.length - 8 ? 2500 : i >= shown.length - 25 ? 700 : 260));
+    const ac = new AbortController(), job = 'story-' + Date.now(); aiJobs.set(job, ac);
+    let raw; try { raw = await ai.chat({ model: st.model, messages: ai.storyPrompt(meta.name || name, meta.aim || '', lines.join('\n\n').slice(-28000)), format: 'json', signal: ac.signal }); } finally { aiJobs.delete(job); }
+    let j; try { j = JSON.parse(raw); } catch (_) { throw new Error('The secretary\'s answer couldn\'t be read. Try again.'); }
+    const str = (v, n) => String(v == null ? '' : v).replace(/[ \t]+/g, ' ').trim().slice(0, n);
+    const okRef = (n) => Number.isInteger(n) && n >= 1 && n <= shown.length;
+    const refs = (a) => [...new Set((Array.isArray(a) ? a : []).map(Number).filter(okRef))].slice(0, 12);
+    const first = when(shown[0]), today = new Date().toISOString().slice(0, 10), far = new Date(Date.now() + 730 * 864e5).toISOString().slice(0, 10);
+    const story = {
+      at: new Date().toISOString(), model: st.model, count: list.length, lastId: list[list.length - 1].id,
+      story: str(j.story, 6000), where: str(j.where, 1200),
+      todo: (Array.isArray(j.todo) ? j.todo : []).map(x => x || {}).map(x => ({ what: str(x.what, 300), by: isoOk(x.by, first, far), who: x.who === 'them' ? 'them' : 'me', refs: refs(x.refs) })).filter(x => x.what).slice(0, 8),
+      waiting: (Array.isArray(j.waiting) ? j.waiting : []).map(x => x || {}).map(x => ({ what: str(x.what, 300), since: isoOk(x.since, first, today), refs: refs(x.refs) })).filter(x => x.what).slice(0, 6),
+      items: shown.map((e, i) => ({ n: i + 1, id: e.id }))
+    };
+    if (!story.story && !story.where) throw new Error('The secretary didn\'t write anything. Try again.');
+    // numbers in the words that aren't real items are taken out, so every [n] links to something
+    const clean = (t) => t.replace(/\[(\d+)\]/g, (m, d) => okRef(Number(d)) ? m : '');
+    story.story = clean(story.story); story.where = clean(story.where);
+    store.setCaseStory(meta.name || name, story); notifyChanged();
+    return story;
+  });
+  h('case:storyTodo', (name, i, done) => { const r = store.setStoryTodo(String(name), Number(i), !!done); notifyChanged(); return r; });
+  h('cases:find', async () => {
+    const st = aiSettings(); if (!st.on) throw new Error('Turn the secretary on first (Settings → Secretary).');
+    ai.setName((store.data.settings.letterFrom || {}).name);
+    const when = (e) => e.docDate || e.textDate || (e.email && e.email.at ? e.email.at.slice(0, 10) : '') || (e.createdAt || '').slice(0, 10);
+    const loose = store._allLibrary().filter(e => !e.caseName && !e.statement && e.docType !== 'Bank statement' && (e.kind === 'document' || e.email) && (letterText(e).trim().length > 40 || e.call || (e.prep && e.prep.summary)))
+      .sort((a, b) => when(b).localeCompare(when(a))).slice(0, 120);
+    if (!loose.length) throw new Error('Everything is already in a case, or there\'s nothing with words read yet.');
+    const cases = store.libraryCases().map(c => { const m = (store.data.caseList || []).find(x => x.name.toLowerCase() === c.name.toLowerCase()) || {}; return `- "${c.name}"${m.aim ? `: ${m.aim}` : ''} (${(c.ids || []).length} items)`; }).join('\n');
+    const lines = loose.map((e, i) => caseItem(i + 1, e, 220)).join('\n');
+    const ac = new AbortController(), job = 'cases-' + Date.now(); aiJobs.set(job, ac);
+    let raw; try { raw = await ai.chat({ model: st.model, messages: ai.findCasesPrompt(cases, lines.slice(0, 30000)), format: 'json', signal: ac.signal }); } finally { aiJobs.delete(job); }
+    let j; try { j = JSON.parse(raw); } catch (_) { throw new Error('The secretary\'s answer couldn\'t be read. Try again.'); }
+    const str = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+    const taken = new Set(), names = store.libraryCases().map(c => c.name).concat((store.data.caseList || []).map(c => c.name));
+    const pick = (a) => [...new Set((Array.isArray(a) ? a : []).map(Number))].filter(n => Number.isInteger(n) && n >= 1 && n <= loose.length && !taken.has(n)).map(n => { taken.add(n); return n; });
+    const item = (n) => { const e = loose[n - 1]; return { id: e.id, title: e.title, from: e.from || '', date: when(e), kind: e.call ? 'call' : e.email ? 'email' : e.sent ? 'sent' : 'letter' }; };
+    const addTo = (Array.isArray(j.addTo) ? j.addTo : []).map(x => x || {}).map(x => { const caseName = names.find(c => c.toLowerCase() === str(x.caseName, 120).toLowerCase()) || ''; return { caseName, why: str(x.why, 300), items: caseName ? pick(x.items).map(item) : [] }; })
+      .filter(x => x.caseName && x.items.length);
+    const newCases = (Array.isArray(j.newCases) ? j.newCases : []).map(x => x || {}).map(x => ({ name: str(x.name, 80).replace(/["\[\]]/g, ''), why: str(x.why, 300), items: pick(x.items).map(item) }))
+      .filter(x => x.name && x.items.length >= 2 && !names.some(c => c.toLowerCase() === x.name.toLowerCase()));
+    return { addTo, newCases, looked: loose.length, model: st.model };
+  });
   h('proof:check', async (name) => {
     name = String(name || ''); const st = aiSettings(); if (!st.on) throw new Error('Turn the secretary on first (Settings → Secretary).');
     const pts = store.proofView(name); if (!pts.length) throw new Error('Add the points you need to show first.');

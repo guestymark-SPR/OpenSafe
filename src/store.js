@@ -3071,6 +3071,21 @@ class Store {
     this.save();
     return m;
   }
+  /** The story the secretary wrote for a case (see main.js case:story): kept with the case's details. */
+  setCaseStory(caseName, story) {
+    const name = cleanString(caseName, 120); if (!name) throw new Error('Choose a case.');
+    const list = this.data.caseList = this.data.caseList || [];
+    let m = list.find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (!m) { m = { name, createdAt: nowIso() }; list.push(m); }
+    if (story) m.story = story; else delete m.story;
+    this.save(); return m;
+  }
+  /** Tick done (or not) one of the story's "what needs doing". */
+  setStoryTodo(caseName, i, done) {
+    const m = (this.data.caseList || []).find(x => x.name.toLowerCase() === String(caseName || '').toLowerCase());
+    if (!m || !m.story || !m.story.todo[i]) return false;
+    m.story.todo[i].done = !!done; this.save(); return true;
+  }
   /**
    * What I need to prove in a case: each point, and the letters that back it up (with the words that show it).
    * [{ id, text, notes, links: [{ id: libraryId, quote }] }]. Saved whole; links to letters that are gone are dropped.

@@ -172,4 +172,25 @@ function inboxPrompt(e, text, cases, noun = 'letter') {
   return [{ role: 'system', content: rules() + L(`\n- Answer with JSON only, with exactly these keys: "summary" (2 or 3 plain sentences), "action" (one of: "nothing", "reply", "send something", "pay", "phone them", "go to an appointment", "keep for records"), "whatToDo" (one short sentence, or ""), "deadline" (the date to act by as YYYY-MM-DD, only if the letter gives one or a period from its date; otherwise ""), "deadlineWords" (the letter's exact words for that deadline, or ""), "caseName" (exactly one name from the list of cases if it clearly belongs to it, otherwise ""), "needsReply" (true or false)., and "appointment" (only if the letter sets or invites ${WHO} to a specific appointment, assessment, hearing, meeting or phone call at a set date: an object {"what": a few words, e.g. "PIP assessment", "date": YYYY-MM-DD, "time": HH:MM or "", "endTime": HH:MM or "", "where": the address or "by phone" or "video call", or ""}; otherwise null). Never guess a date or time that the letter doesn't give.`) },
     { role: 'user', content: L(`Today is ${today()}.\n\nThe letter:\n${paper(1, e, text, 16000)}\n\n${WHO}'s cases: ${cases.length ? cases.map(c => `"${c}"`).join(', ') : '(none)'}\n\nRead the letter and fill in the JSON.`) }];
 }
-module.exports = { weekPrompt, proofPrompt, comparePrompt, apptPrompt, inboxPrompt, moneyPrompt, planPrompt, PLAN_KINDS: Object.keys(PLAN_ASK), setName, BASE, MODELS, isCloud, status, pull, chat, explainPrompt, replyPrompt, casePrompt, askPrompt, cut, paper, embed };
+/** The story of a case so far, from everything in it (letters, emails, calls, replies), with numbered references. */
+function storyPrompt(name, aim, items) {
+  return [{ role: 'system', content: rules() + `
+- Answer with JSON only, with exactly these keys:
+  "story": the story of the case from the start to today, as 2 to 6 short paragraphs in plain words, in date order, saying who did what and when. After every fact put the number of the item it comes from in square brackets, like [3] or [3][7]. Only use numbers from the list.
+  "where": where things stand today, in 2 or 3 sentences, with item numbers.
+  "todo": what still needs doing, most urgent first: a list of {"what": one short sentence, "by": the date to do it by as YYYY-MM-DD only if an item gives one or a period from its date, otherwise "", "who": "me" if ${WHO} has to do it or "them" if the other side does, "refs": [item numbers]}. At most 8.
+  "waiting": what ${WHO} is waiting for from the other side: a list of {"what": one short sentence, "since": YYYY-MM-DD or "", "refs": [item numbers]}. At most 6.
+- Never guess a date, amount or name that the items don't give. If something isn't clear, say so in the story.` },
+  { role: 'user', content: `Today is ${today()}.\nCase: "${name}"${aim ? `\n${WHO}'s aim: ${aim}` : ''}\n\nEverything in the case, oldest first:\n${items}\n\nWrite the JSON.` }];
+}
+/** Group papers, emails and calls that aren't in a case yet into cases (new ones, or ones that already exist). */
+function findCasesPrompt(cases, items) {
+  return [{ role: 'system', content: rules() + `
+- ${WHO} keeps "cases": each case is one matter with one organisation or about one subject (a claim, a complaint, a dispute, an appeal, an application, a repair), with all its letters, emails and phone calls.
+- Answer with JSON only, with exactly these keys:
+  "addTo": items that clearly belong to one of the existing cases: a list of {"caseName": exactly one of the existing case names, "items": [item numbers], "why": one short sentence}.
+  "newCases": new cases for items that clearly belong together and to none of the existing cases: a list of {"name": a short plain name, 2 to 5 words, like "PIP claim" or "Boiler repair", "items": [item numbers, at least 2], "why": one short sentence}.
+- Leave out anything that isn't clearly part of a matter (adverts, newsletters, one-off receipts, things kept for records). Every item number at most once. If nothing fits, give empty lists.` },
+  { role: 'user', content: `Existing cases:\n${cases || '(none yet)'}\n\nPapers, emails and calls not in a case (newest first):\n${items}\n\nWrite the JSON.` }];
+}
+module.exports = { storyPrompt, findCasesPrompt, weekPrompt, proofPrompt, comparePrompt, apptPrompt, inboxPrompt, moneyPrompt, planPrompt, PLAN_KINDS: Object.keys(PLAN_ASK), setName, BASE, MODELS, isCloud, status, pull, chat, explainPrompt, replyPrompt, casePrompt, askPrompt, cut, paper, embed };

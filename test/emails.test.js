@@ -138,3 +138,20 @@ test('2.72: the secretary reads new emails and any you ask it to', () => {
   assert.strictEqual(s.saveLibraryEntry({ id: o.id, title: 'Old!' }).prepWant, true);
   assert.ok(!s.inboxList().length, 'emails never go into the Inbox');
 });
+
+test('2.75: a case keeps the story the secretary wrote; ticking its steps; the prompts ask for numbered links', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'osstory-'));
+  const s = new Store(dir); s.load();
+  s.setCaseStory('CMS recalculation', { at: '2026-12-01T10:00:00Z', story: 'x [1]', where: 'y', todo: [{ what: 'Send it', by: '', who: 'me', refs: [1] }], waiting: [], items: [{ n: 1, id: 'a' }], count: 1 });
+  assert.strictEqual(s.data.caseList.find(c => c.name === 'CMS recalculation').story.story, 'x [1]');
+  assert.ok(s.setStoryTodo('cms recalculation', 0, true));
+  assert.strictEqual(s.data.caseList[0].story.todo[0].done, true);
+  assert.strictEqual(s.setStoryTodo('cms recalculation', 5, true), false);
+  s.saveCase({ name: 'CMS recalculation', was: 'CMS recalculation', aim: 'Use my pension' });
+  assert.ok(s.data.caseList[0].story, 'editing the case keeps its story');
+  const ai = require('../src/ai');
+  const st = ai.storyPrompt('CMS', 'aim', '[1] a');
+  assert.match(st[0].content, /"todo"[\s\S]*"waiting"/); assert.match(st[1].content, /Case: "CMS"/);
+  const fc = ai.findCasesPrompt('- "PIP claim"', '[1] a');
+  assert.match(fc[0].content, /"newCases"[\s\S]*at least 2/);
+});

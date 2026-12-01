@@ -645,3 +645,34 @@ body.resizing iframe{pointer-events:none}
 .scpg img{width:100%;height:190px;object-fit:contain;background:#fff;border-radius:4px;display:block}
 .scpg figcaption{display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-top:4px}
 @media (max-width:900px){.scgrid{grid-template-columns:1fr 1fr}}
+/* the case's story (2.75) */
+.cstory{margin:10px 0;border-left:3px solid var(--accent-2)}
+.cstory.empty-story{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.cstory.empty-story > .ic{width:22px;height:22px;color:var(--accent-2)}
+.cstory.empty-story > div{flex:1;min-width:240px}
+.csh{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.csh .ic{width:18px;height:18px;color:var(--accent-2)}
+.cswhere{font-size:15px;line-height:1.55;margin:8px 0}
+.csl{margin:10px 0}
+.cstodo,.cswait{list-style:none;padding:0;margin:6px 0 0;display:flex;flex-direction:column;gap:6px}
+.cstodo li,.cswait li{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;justify-content:space-between;padding:6px 8px;border:1px solid var(--line2,var(--line));border-radius:8px}
+.cstodo li.done span{text-decoration:line-through;color:var(--muted)}
+.cstodo label{display:flex;gap:8px;align-items:flex-start;flex:1;min-width:220px}
+.csmeta{display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap}
+.sref{display:inline-flex;align-items:center;gap:2px;font-size:11px;font-weight:700;padding:0 5px;border-radius:6px;background:var(--accent-soft);color:var(--accent-text);text-decoration:none;vertical-align:1px;margin:0 1px}
+.sref .ic{width:11px;height:11px}
+.sref:hover{background:var(--accent-2);color:#fff}
+.csstory{margin-top:8px}
+.csstory summary{cursor:pointer}
+.csstory p{line-height:1.6;margin:8px 0}
+.cfcase{margin-bottom:10px}
+.cfh{display:flex;align-items:center;gap:8px}
+.cfh input[type=text],.cfh input:not([type]){flex:1;font-weight:600}
+.cfitems{display:flex;flex-direction:column;gap:2px;max-height:220px;overflow:auto}
+.cfi{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:6px;min-width:0}
+.cfi:hover{background:var(--hover)}
+.cfi .ic{width:15px;height:15px;color:var(--muted);flex:none}
+.cfi .ell{min-width:0}
+.cstodo label{justify-content:flex-start;text-align:left;font-weight:400;margin:0}
+.cstodo label input[type=checkbox]{width:16px;height:16px;flex:none;margin:3px 0 0;padding:0}
+.cstodo label span{flex:1;min-width:0}
