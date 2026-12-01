@@ -21,6 +21,11 @@ const { Store } = require('../src/store');
   s.saveLibraryEntry({ kind: 'document', docType: 'Phone call', title: 'Call to CMS', from: 'CMS', docDate: '2026-11-25', notes: 'They said a decision will come in 4 weeks.', call: { direction: 'out', time: '10:00', person: 'Sam', promise: 'Decision in 4 weeks' } });
   doc({ title: 'PIP review form', from: 'DWP', docDate: '2026-10-01' }, 'Your Personal Independence Payment award is being reviewed. Fill in the form.');
   doc({ title: 'Tesco advert', from: 'Tesco', docDate: '2026-10-02' }, 'Clubcard prices this week on everything you love, come and see the offers in store today.');
+  // already in a case: a pension letter with a reference; a loose email quoting that reference, and one from the same sender
+  doc({ title: 'Pension award', from: 'Veterans UK', docDate: '2026-06-01', ref: 'D131728', caseName: 'Pension' }, 'Your Armed Forces pension award.');
+  const pe = s.saveLibraryEntry({ kind: 'data', title: 'Illustrations', from: 'Pension Enquiries', email: { subject: 'RE: D131728 Mark Guest - Medical Discharge Illustrations', addr: 'pensionenquiries@forpen.co.uk', at: '2026-09-19T12:05:00Z' }, seen: true });
+  const pf = s.addLibraryFile(pe.id, 'p.eml', Buffer.from('x')); s.setLibraryText(pe.id, pf.id, 'Your case D131728: illustrations prepared.');
+  doc({ title: 'Veterans UK update', from: 'Veterans UK', docDate: '2026-11-02' }, 'An update on your claim, which we are still looking at for you this month.');
   s.data.settings.ai = { on: true, model: 'llama3.1:8b' }; s.data.settings.letterFrom = { name: 'Mark Guest' };
   s.save();
 }
@@ -54,7 +59,7 @@ app.on('browser-window-created', (_e, win) => {
       await nav('cases'); await wait(500);
       await js(`document.querySelector('[data-action=casesFind]').click()`);
       for (let i = 0; i < 30; i++) { if (await js(`!!document.querySelector('#cfDlg .cfcase, #cfDlg .card.empty')`)) break; await wait(400); }
-      R.proposals = await js(`[...document.querySelectorAll('#cfDlg .cfcase')].map(c => (c.querySelector('input[name^=name_]') || {}).value + ' | ' + c.querySelector('.cfh').innerText.trim() + ' | ' + [...c.querySelectorAll('.cfi b')].map(b => b.innerText).join(', '))`);
+      R.proposals = await js(`[...document.querySelectorAll('#cfDlg .cfcase')].map(c => (c.querySelector('input[name^=name_]') || {}).value + ' | ' + c.querySelector('.cfh').innerText.trim() + ' | ' + [...c.querySelectorAll('.cfi .cft')].map(b => b.innerText.replace(/\\s+/g, ' ')).join(' / '))`);
       await shot('find.png');
       await js(`document.getElementById('cfDlg').requestSubmit()`);
       for (let i = 0; i < 40; i++) { await wait(500); if (await js(`document.querySelector('#view h1') && document.querySelector('#view h1').innerText.startsWith('Cases') && !document.querySelector('#cfDlg')`)) break; }

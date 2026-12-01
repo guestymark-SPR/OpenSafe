@@ -2123,26 +2123,76 @@ function registerIpc() {
   });
   h('case:storyTodo', (name, i, done) => { const r = store.setStoryTodo(String(name), Number(i), !!done); notifyChanged(); return r; });
   h('cases:find', async () => {
-    const st = aiSettings(); if (!st.on) throw new Error('Turn the secretary on first (Settings → Secretary).');
+    const st = aiSettings();
     ai.setName((store.data.settings.letterFrom || {}).name);
     const when = (e) => e.docDate || e.textDate || (e.email && e.email.at ? e.email.at.slice(0, 10) : '') || (e.createdAt || '').slice(0, 10);
-    const loose = store._allLibrary().filter(e => !e.caseName && !e.statement && e.docType !== 'Bank statement' && (e.kind === 'document' || e.email) && (letterText(e).trim().length > 40 || e.call || (e.prep && e.prep.summary)))
-      .sort((a, b) => when(b).localeCompare(when(a))).slice(0, 120);
+    const all = store._allLibrary().filter(e => !e.statement && e.docType !== 'Bank statement' && (e.kind === 'document' || e.email));
+    const loose = all.filter(e => !e.caseName && (letterText(e).trim().length > 40 || e.call || (e.prep && e.prep.summary))).sort((a, b) => when(b).localeCompare(when(a))).slice(0, 200);
     if (!loose.length) throw new Error('Everything is already in a case, or there\'s nothing with words read yet.');
-    const cases = store.libraryCases().map(c => { const m = (store.data.caseList || []).find(x => x.name.toLowerCase() === c.name.toLowerCase()) || {}; return `- "${c.name}"${m.aim ? `: ${m.aim}` : ''} (${(c.ids || []).length} items)`; }).join('\n');
-    const lines = loose.map((e, i) => caseItem(i + 1, e, 220)).join('\n');
-    const ac = new AbortController(), job = 'cases-' + Date.now(); aiJobs.set(job, ac);
-    let raw; try { raw = await ai.chat({ model: st.model, messages: ai.findCasesPrompt(cases, lines.slice(0, 30000)), format: 'json', signal: ac.signal }); } finally { aiJobs.delete(job); }
-    let j; try { j = JSON.parse(raw); } catch (_) { throw new Error('The secretary\'s answer couldn\'t be read. Try again.'); }
-    const str = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
-    const taken = new Set(), names = store.libraryCases().map(c => c.name).concat((store.data.caseList || []).map(c => c.name));
-    const pick = (a) => [...new Set((Array.isArray(a) ? a : []).map(Number))].filter(n => Number.isInteger(n) && n >= 1 && n <= loose.length && !taken.has(n)).map(n => { taken.add(n); return n; });
-    const item = (n) => { const e = loose[n - 1]; return { id: e.id, title: e.title, from: e.from || '', date: when(e), kind: e.call ? 'call' : e.email ? 'email' : e.sent ? 'sent' : 'letter' }; };
-    const addTo = (Array.isArray(j.addTo) ? j.addTo : []).map(x => x || {}).map(x => { const caseName = names.find(c => c.toLowerCase() === str(x.caseName, 120).toLowerCase()) || ''; return { caseName, why: str(x.why, 300), items: caseName ? pick(x.items).map(item) : [] }; })
-      .filter(x => x.caseName && x.items.length);
-    const newCases = (Array.isArray(j.newCases) ? j.newCases : []).map(x => x || {}).map(x => ({ name: str(x.name, 80).replace(/["\[\]]/g, ''), why: str(x.why, 300), items: pick(x.items).map(item) }))
-      .filter(x => x.name && x.items.length >= 2 && !names.some(c => c.toLowerCase() === x.name.toLowerCase()));
-    return { addTo, newCases, looked: loose.length, model: st.model };
+    // ---- first, without the AI: what clearly goes with a case already (the same conversation, its reference, the same sender)
+    const OPEN_MAIL = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|aol|btinternet|sky|virginmedia|talktalk|protonmail|proton)\./i;
+    const norm = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const senderKey = (e) => { if (e.sent || /^me$/i.test(e.from || '')) return ''; const d = e.email && e.email.addr && e.email.addr.split('@')[1]; if (d && !OPEN_MAIL.test(d)) return 'd:' + d.toLowerCase(); const n = norm(e.from); return n.length >= 3 && !/unknown/.test(n) ? 'n:' + n : ''; };
+    const threadOf = (e) => e.email ? mailmeta.threadKey(e.email.subject || e.title) : '';
+    const cases = new Map(); // lower-case name → { name, senders: Map(key → count), refs: Set, threads: Set }
+    for (const e of all.filter(x => x.caseName)) {
+      const k = e.caseName.toLowerCase(); if (!cases.has(k)) cases.set(k, { name: e.caseName, senders: new Map(), refs: new Set(), threads: new Set() });
+      const c = cases.get(k), s = senderKey(e);
+      if (s) c.senders.set(s, (c.senders.get(s) || 0) + 1);
+      if (e.ref && norm(e.ref).length >= 5) c.refs.add(e.ref.trim());
+      const t = threadOf(e); if (t && t.length > 3) c.threads.add(t);
+    }
+    for (const m of store.data.caseList || []) if (!cases.has(m.name.toLowerCase())) cases.set(m.name.toLowerCase(), { name: m.name, senders: new Map(), refs: new Set(), threads: new Set() });
+    const sure = new Map(); // item id → { caseName, why }
+    for (const e of loose) {
+      const t = threadOf(e), s = senderKey(e), text = (e.title + ' ' + (e.ref || '') + ' ' + letterText(e)).toLowerCase();
+      let best = null;
+      for (const c of cases.values()) {
+        let why = '', score = 0;
+        if (t && c.threads.has(t)) { why = 'Part of an email conversation already in this case'; score = 4; }
+        else { const r = [...c.refs].find(r => text.includes(r.toLowerCase())); if (r) { why = `Mentions the case's reference ${r}`; score = 3; } }
+        if (!score && s && c.senders.get(s)) { why = `From the same sender as ${c.senders.get(s)} item${c.senders.get(s) === 1 ? '' : 's'} already in this case`; score = 2 + Math.min(0.9, c.senders.get(s) / 100); }
+        if (!score && c.name.trim().split(/\s+/).length >= 2 && c.name.length >= 8 && new RegExp('\\b' + c.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(text)) { why = `Mentions "${c.name}"`; score = 1; }
+        if (score && (!best || score > best.score)) best = { caseName: c.name, why, score };
+        else if (score && best && score === best.score && score === 2) best.tie = true; // the same sender in two cases: not sure
+      }
+      if (best && !best.tie) sure.set(e.id, best);
+    }
+    const item = (e, why) => ({ id: e.id, title: e.title, from: e.from || (e.email && e.email.addr) || '', date: when(e), kind: e.call ? 'call' : e.email ? 'email' : e.sent ? 'sent' : 'letter', why: why || '' });
+    const addMap = new Map();
+    for (const e of loose) { const s = sure.get(e.id); if (!s) continue; if (!addMap.has(s.caseName)) addMap.set(s.caseName, { caseName: s.caseName, why: '', items: [], sure: true }); addMap.get(s.caseName).items.push(item(e, s.why)); }
+    // ---- then the secretary, for the rest: grouped by who they're from, which small models find easier
+    const rest = loose.filter(e => !sure.has(e.id)).slice(0, 120);
+    let newCases = [], aiNote = '';
+    if (rest.length && st.on) {
+      const groups = new Map();
+      for (const e of rest) { const k = senderKey(e) || 'other'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(e); }
+      const order = [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
+      const numbered = []; let lines = '';
+      for (const [k, list] of order) {
+        lines += `\n${k === 'other' ? 'Others' : `From ${list[0].from || k.slice(2)}`} (${list.length}):\n`;
+        for (const e of list) { numbered.push(e); lines += caseItem(numbered.length, e, 200) + '\n'; }
+      }
+      const caseLines = [...cases.values()].map(c => { const m = (store.data.caseList || []).find(x => x.name.toLowerCase() === c.name.toLowerCase()) || {}; return `- "${c.name}"${m.aim ? `: ${m.aim}` : ''}`; }).join('\n');
+      const ac = new AbortController(), job = 'cases-' + Date.now(); aiJobs.set(job, ac);
+      try {
+        const raw = await ai.chat({ model: st.model, messages: ai.findCasesPrompt(caseLines, lines.slice(0, 30000)), format: 'json', signal: ac.signal });
+        const j = JSON.parse(raw);
+        const str = (v, n) => { const x = String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n); return /papers don.t say|not (clear|known)|^n\/?a$/i.test(x) ? '' : x; };
+        const taken = new Set(), names = [...cases.values()].map(c => c.name);
+        const pick = (a) => [...new Set((Array.isArray(a) ? a : []).map(Number))].filter(n => Number.isInteger(n) && n >= 1 && n <= numbered.length && !taken.has(n)).map(n => { taken.add(n); return numbered[n - 1]; });
+        for (const x of (Array.isArray(j.addTo) ? j.addTo : []).map(x => x || {})) {
+          const caseName = names.find(c => c.toLowerCase() === str(x.caseName, 120).toLowerCase()); if (!caseName) continue;
+          const its = pick(x.items); if (!its.length) continue;
+          if (!addMap.has(caseName)) addMap.set(caseName, { caseName, why: '', items: [] });
+          for (const e of its) addMap.get(caseName).items.push(item(e, str(x.why, 200) || 'Suggested by the secretary'));
+        }
+        newCases = (Array.isArray(j.newCases) ? j.newCases : []).map(x => x || {}).map(x => ({ name: str(x.name, 80).replace(/["[\]]/g, ''), why: str(x.why, 300), items: pick(x.items).map(e => item(e)) }))
+          .filter(x => x.name && x.items.length >= 2 && !names.some(c => c.toLowerCase() === x.name.toLowerCase()));
+      } catch (err) { aiNote = err && /abort/i.test(err.message) ? '' : 'The secretary couldn\'t look at the rest: ' + (friendly(err).message || 'no answer'); }
+      finally { aiJobs.delete(job); }
+    } else if (rest.length) aiNote = 'Turn the secretary on (Settings → Secretary) for it to suggest new cases from the rest.';
+    return { addTo: [...addMap.values()].sort((a, b) => b.items.length - a.items.length), newCases, looked: loose.length, matched: sure.size, aiNote, model: st.model };
   });
   h('proof:check', async (name) => {
     name = String(name || ''); const st = aiSettings(); if (!st.on) throw new Error('Turn the secretary on first (Settings → Secretary).');
