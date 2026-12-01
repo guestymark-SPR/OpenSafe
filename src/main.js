@@ -1893,6 +1893,27 @@ function registerIpc() {
   h('lib:markUpdate', (id, markId, patch) => libNote(store.updateMark(String(id), String(markId), patch || {})));
   h('lib:markRemove', (id, markId) => libNote(store.removeMark(String(id), String(markId))));
   h('lib:renameCase', (from, to) => libNote(store.renameCase(String(from || ''), String(to || ''))));
+  // the secretary checks a case's evidence list
+  h('proof:check', async (name) => {
+    name = String(name || ''); const st = aiSettings(); if (!st.on) throw new Error('Turn the secretary on first (Settings → Secretary).');
+    const pts = store.proofView(name); if (!pts.length) throw new Error('Add the points you need to show first.');
+    ai.setName((store.data.settings.letterFrom || {}).name);
+    const meta = (store.data.caseList || []).find(c => c.name.toLowerCase() === name.toLowerCase()) || {};
+    const used = [], parts = []; let timeline = '';
+    const add = (e, max) => { if (used.some(u => u.id === e.id)) return; const t = letterText(e); if (!t.trim()) return; const n = used.length + 1; parts.push(ai.paper(n, e, t, max)); used.push({ n, id: e.id, title: e.title, from: e.from || '', date: e.docDate || e.textDate || '' }); };
+    const all = new Map(store._allLibrary().map(e => [e.id, e]));
+    for (const p of pts) for (const l of p.links.slice(0, 3)) if (all.has(l.id) && used.length < 8) add(all.get(l.id), 4000);
+    try { const m = caseMaterial(name); timeline = m.timeline; for (const e of m.list.filter(e => !e.sent).slice(-3)) if (used.length < 10) add(e, 3000); } catch (_) {}
+    const ptext = pts.map((p, i) => `${i + 1}. ${p.text}${p.notes ? ` (notes: ${p.notes})` : ''}\n${p.links.length ? p.links.map(l => { const u = used.find(x => x.id === l.id); return `   - ${u ? `[${u.n}] ` : ''}${l.title}${l.quote ? `: "${l.quote}"` : ''}`; }).join('\n') : '   - (no evidence linked)'}`).join('\n');
+    const ac = new AbortController(), job = 'proof-' + Date.now(); aiJobs.set(job, ac);
+    let raw; try { raw = await ai.chat({ model: st.model, messages: ai.proofPrompt(name, meta.aim || '', ptext, timeline, parts.join('\n')), format: 'json', signal: ac.signal }); } finally { aiJobs.delete(job); }
+    let j; try { j = JSON.parse(raw); } catch (_) { throw new Error('The secretary\'s answer couldn\'t be read. Try again.'); }
+    const str = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+    const points = (Array.isArray(j.points) ? j.points : []).map(x => x || {}).map(x => ({ n: Number(x.n), strength: ['strong', 'some', 'weak'].includes(String(x.strength).toLowerCase()) ? String(x.strength).toLowerCase() : '', why: str(x.why, 300), more: str(x.more, 300) }))
+      .filter(x => x.n >= 1 && x.n <= pts.length && (x.why || x.more)).map(x => Object.assign(x, { id: pts[x.n - 1].id }));
+    const missing = (Array.isArray(j.missing) ? j.missing : []).map(x => typeof x === 'string' ? { text: x } : x || {}).map(x => ({ text: str(x.text, 300), why: str(x.why, 300) })).filter(x => x.text && !pts.some(p => p.text.toLowerCase() === x.text.toLowerCase())).slice(0, 5);
+    return { points, missing, sources: used, model: st.model };
+  });
   // two letters side by side: the amounts and dates in each, paired by the words before them (no AI)
   h('lib:compare', (a, b) => {
     const all = store._allLibrary(), when = (e) => e.docDate || e.textDate || (e.createdAt || '').slice(0, 10);
@@ -1901,6 +1922,7 @@ function registerIpc() {
     const side = (e) => ({ id: e.id, title: e.title, from: e.from || '', date: when(e), ref: e.ref || '', caseName: e.caseName || '', points: (e.points || []).filter(p => !p.hidden).slice(0, 8), words: letterText(e).trim().length });
     return { a: side(x), b: side(y), rows: require('./compare').diff(letterText(x), letterText(y)) };
   });
+  h('contact:timeline', (name) => store.contactTimeline(String(name || '')));
   h('proof:save', (name, list) => { const r = store.saveProof(String(name || ''), list); notifyChanged(); return r; });
   // letters that might back up a point: the best passages in the case, by its words (and by meaning when that's on)
   h('proof:find', async (name, text) => {

@@ -2922,6 +2922,29 @@
   // ---------- What I need to prove: the points of a case, and the letters that back each one up ----------
   const proofOf = (name) => JSON.parse(JSON.stringify((caseMetaOf(name) || {}).proof || []));
   async function proofPut(name, list, msg) { const r = await run(() => keep.proofSave(name, list), msg); if (r) await refresh(); return r; }
+  /** The secretary's check of the evidence list: tick what to keep; notes go on the points, missing points are added. */
+  async function proofCheckForm(name) {
+    openModal(`<div class="dialog"><div class="dh"><h2>Checking: ${esc(name)}</h2></div><div class="db"><p class="s3 muted shimmer">${icon('users')} The secretary is reading your points and the letters… this can take a minute or two.</p></div><div class="df"><button type="button" class="btn" data-action="close">Cancel</button></div></div>`);
+    let r; try { r = await keep.proofCheck(name); } catch (err) { if ($('.dialog .db')) $('.dialog .db').innerHTML = `<p class="err s3">${esc(String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))}</p>`; return; }
+    if (!$('#modal') || $('#modal').classList.contains('hidden')) return;
+    const list = proofOf(name), S = { strong: ['Looks strong', 'good'], some: ['Some evidence', ''], weak: ['Looks weak', 'warn'] };
+    const pts = r.points.map((x, i) => { const p = list.find(q => q.id === x.id); if (!p) return ''; const note = [x.why, x.more && 'Could help: ' + x.more].filter(Boolean).join(' ');
+      return `<label class="rowi" style="align-items:flex-start"><input type="checkbox" name="pt" value="${i}" ${x.more ? 'checked' : ''}><span style="flex:1;min-width:0"><b>${esc(p.text)}</b> ${x.strength ? `<span class="pill ${S[x.strength][1]}">${S[x.strength][0]}</span>` : ''}<div class="meta">${esc(x.why)}</div>${x.more ? `<div class="small"><b>Could help:</b> ${esc(x.more)}</div>` : ''}</span></label>`; }).join('');
+    const miss = r.missing.map((x, i) => `<label class="rowi" style="align-items:flex-start"><input type="checkbox" name="mi" value="${i}"><span style="flex:1;min-width:0"><b>${esc(x.text)}</b>${x.why ? `<div class="meta">${esc(x.why)}</div>` : ''}</span></label>`).join('');
+    openModal(`<form class="dialog" id="pcForm"><div class="dh"><h2>The secretary's check: ${esc(name)}</h2></div><div class="db">
+      <p class="s3 muted" style="margin:0">From your points, the words you linked and ${r.sources.length} letter${r.sources.length === 1 ? '' : 's'} in the case. It's a second pair of eyes, not a verdict: it can get things wrong, and it can't say whether a claim will succeed.</p>
+      <div class="section-title s3">Your points</div><div class="rows s3">${pts || '<p class="meta">Nothing to say about these.</p>'}</div>
+      <p class="s3 faint small" style="margin:0">Ticked ones have the secretary's note added to the point's notes.</p>
+      <div class="section-title s3">Points you might also need to show</div><div class="rows s3">${miss || '<p class="meta">None suggested.</p>'}</div>
+      </div><div class="df"><button type="button" class="btn" data-action="close">Close</button><button class="btn primary" type="submit">Keep the ticked ones</button></div></form>`);
+    $('#pcForm').onsubmit = async (ev) => {
+      ev.preventDefault(); const f = ev.target, cur = proofOf(name), stamp = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      for (const i of [...f.querySelectorAll('input[name=pt]:checked')].map(x => +x.value)) { const x = r.points[i], p = cur.find(q => q.id === x.id); if (!p) continue;
+        const note = `Secretary (${stamp}): ${[x.why, x.more && 'Could help: ' + x.more].filter(Boolean).join(' ')}`; p.notes = [p.notes, note].filter(Boolean).join('\n').slice(0, 2000); }
+      for (const i of [...f.querySelectorAll('input[name=mi]:checked')].map(x => +x.value)) cur.push({ text: r.missing[i].text, notes: r.missing[i].why ? `Secretary: ${r.missing[i].why}` : '', links: [] });
+      closeModal(); await proofPut(name, cur, '✓ Kept');
+    };
+  }
   function proofWire() {
     const f = $('#pfAdd'); if (!f || f.dataset.wired) return; f.dataset.wired = '1';
     f.onsubmit = async (ev) => { ev.preventDefault(); const name = state.caseName, t = f.elements.text.value.trim(); if (!t) return;
@@ -2942,6 +2965,7 @@
     };
     return `<div class="proof">
       <p class="muted" style="margin:0 0 8px">The points you need to show, for a tribunal, a review, a complaint or your MP, and the letters that back each one up, with the words that show it. ${list.length ? `<b>${backed} of ${list.length}</b> backed up${list.length - backed ? `; <b>${list.length - backed}</b> still need${list.length - backed === 1 ? 's' : ''} evidence` : ''}. It can go at the front of the case's bundle (Print or PDF → Bundle PDF).` : ''}</p>
+      ${list.length ? `<p style="margin:-2px 0 10px">${((state.snap.data.settings || {}).ai || {}).on ? `<button class="btn" data-action="proofCheck" data-case="${esc(name)}">${icon('users')}What am I missing?</button> <span class="faint small">The secretary reads your points, the linked letters and the case, and says which points look weak and what else could help.</span>` : `<a href="#" data-action="aiSetup">Set up the secretary</a> <span class="faint small">to have it check this list for weak points and anything missing.</span>`}</p>` : ''}
       ${list.map(card).join('')}
       <form class="card pfadd" id="pfAdd"><input name="text" maxlength="500" placeholder="A point to prove, e.g. My income is my pension, not my Army salary" required><button class="btn primary" type="submit">${icon('plus')}Add</button></form></div>`;
   }
@@ -3108,7 +3132,7 @@
         ${c.notes ? `<div class="meta" style="white-space:pre-wrap">${esc(c.notes)}</div>` : ''}
         <div class="meta">${counts(c.stats) || 'Nothing on file from them yet'}${c.stats.cases.length ? ' · ' + c.stats.cases.map(n => `<a href="#" data-action="libCaseOpen" data-case="${esc(n)}">${esc(n)}</a>`).join(', ') : ''}</div>
         ${c.fill ? `<div class="sugbar small">${icon('search')}<span>Found in their letters: ${esc([c.fill.phone, c.fill.email, c.fill.website, c.fill.address && c.fill.address.split('\n').join(', ')].filter(Boolean).join(' · '))}</span><span class="spacer"></span><button class="btn small primary" data-action="ctFill" data-i="${i}">Add these</button></div>` : ''}
-        <div class="acts"><button class="btn small" data-action="ctEdit" data-i="${i}">${icon('edit')}Edit</button><button class="btn small" data-action="ctLetter" data-name="${esc(c.name)}">${icon('edit')}Write a letter</button><button class="btn small" data-action="libCallNew" data-from="${esc(c.name)}">${icon('phone')}Log a call</button></div></div>`;
+        <div class="acts">${c.stats.letters + c.stats.sent + c.stats.calls ? `<button class="btn small primary" data-action="ctTimeline" data-name="${esc(c.name)}">${icon('list')}Everything with them</button>` : ''}<button class="btn small" data-action="ctEdit" data-i="${i}">${icon('edit')}Edit</button><button class="btn small" data-action="ctLetter" data-name="${esc(c.name)}">${icon('edit')}Write a letter</button><button class="btn small" data-action="libCallNew" data-from="${esc(c.name)}">${icon('phone')}Log a call</button></div></div>`;
     const list = cv.contacts.filter(match), sug = cv.suggested.filter(c => !q || c.name.toLowerCase().includes(q));
     return `<div class="head"><h1>Contacts</h1><span class="sub">${cv.contacts.length} contact${cv.contacts.length === 1 ? '' : 's'}</span><span class="spacer"></span>
         <input type="search" id="ctQ" placeholder="Search contacts" value="${esc(state.cq || '')}" style="width:220px">
@@ -3119,6 +3143,24 @@
         <div class="card" style="padding:0"><table class="list"><tbody>${sug.map((c, i) => `<tr><td><b>${esc(c.name)}</b><div class="meta">${counts(c.stats)}${c.stats.cases.length ? ' · ' + esc(c.stats.cases.join(', ')) : ''}</div></td>
           <td class="meta">${esc([c.phone, c.email, c.address && c.address.split('\n').slice(-1)[0]].filter(Boolean).join(' · ')) || '<span class="faint">no details found</span>'}</td>
           <td class="r"><button class="btn small primary" data-action="ctAdd" data-i="${i}">${icon('plus')}Add as a contact</button></td></tr>`).join('')}</tbody></table></div>` : ''}`;
+  }
+  /** One organisation: every letter, call and appointment with them, newest first. */
+  function viewContact() {
+    const n = state.ctName, t = state.ctTl;
+    if (!t || t.name !== n) { state.ctTl = { name: n, rows: null }; keep.contactTimeline(n).then(rows => { if (state.ctTl && state.ctTl.name === n) { state.ctTl.rows = rows; if (state.view === 'contact') render(); } }).catch(() => {}); }
+    const rows = state.ctTl.rows, c = ((state.cv || {}).contacts || []).find(x => x.name === n) || {}, k = state.ctCase || '';
+    const KIND = { received: ['Letter from them', 'letter', 'k2'], sent: ['You sent', 'upload', 'k5'], call: ['Phone call', 'phone', 'k6'], appt: ['Appointment', 'calendar', 'k7'] };
+    const cases = rows ? [...new Set(rows.map(r => r.caseName).filter(Boolean))] : [];
+    const list = (rows || []).filter(r => !k || r.caseName === k);
+    const promises = list.filter(r => r.promise);
+    const row = (r) => `<div class="tlrow ${KIND[r.kind][2]}" ${r.kind === 'appt' ? `data-action="apptEdit" data-id="${esc(r.appointmentId)}"` : `data-action="libOpen" data-lib="${esc(r.id)}"`}><span class="tldate">${ukDate(r.date)}</span><span class="tldot">${icon(KIND[r.kind][1])}</span>
+      <div class="tlbody"><b>${esc(r.title)}</b> <span class="meta">${esc([KIND[r.kind][0], r.ref ? 'Ref ' + r.ref : '', !k && r.caseName].filter(Boolean).join(' · '))}</span>${r.sub ? `<div class="meta">${esc(r.sub)}</div>` : ''}${r.promise ? `<div class="tlpromise">${icon('check')}<b>They promised:</b> ${esc(r.promise)}</div>` : ''}</div></div>`;
+    return `<div class="head"><button class="btn ghost" data-nav="contacts">${icon('back')}Contacts</button><h1>${esc(n)}</h1><span class="sub">${rows ? `${rows.length} thing${rows.length === 1 ? '' : 's'} on file` : ''}</span><span class="spacer"></span>
+        <button class="btn" data-action="libCallNew" data-from="${esc(n)}">${icon('phone')}Log a call…</button><button class="btn primary" data-action="ctLetter" data-name="${esc(n)}">${icon('edit')}Write a letter…</button></div>
+      ${c.phone || c.myRef ? `<p class="muted" style="margin-top:0">${[c.phone && `${icon('phone')} ${esc(c.phone)}`, c.myRef && `Your reference: <b>${esc(c.myRef)}</b>`].filter(Boolean).join(' · ')}</p>` : ''}
+      ${cases.length > 1 ? `<div class="chips" style="margin-bottom:10px"><button class="chip${k ? '' : ' on'}" data-action="ctCase" data-case="">All</button>${cases.map(x => `<button class="chip${k === x ? ' on' : ''}" data-action="ctCase" data-case="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}
+      ${promises.length ? `<div class="card"><h2>${icon('check')}What they promised on calls</h2>${promises.map(r => `<div class="rowi" data-action="libOpen" data-lib="${esc(r.id)}"><span class="meta" style="min-width:90px">${ukDate(r.date)}</span><span>${esc(r.promise)}</span></div>`).join('')}</div>` : ''}
+      ${!rows ? '<div class="card empty"><span class="shimmer">Loading…</span></div>' : list.length ? `<div class="card tl">${list.map(row).join('')}</div>` : '<div class="card empty">Nothing on file with them yet.</div>'}`;
   }
   function contactForm(c) {
     const refs = (c.stats && c.stats.refs) || [];
@@ -3568,6 +3610,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.63.0', 'Evidence check; everything with one organisation', ['Case → <b>What I need to prove → What am I missing?</b>: the secretary reads your points, the words you linked and the case, says how strong each point looks and what else could help, and suggests points you might also need to show. Tick what to keep.', 'Contacts → <b>Everything with them</b>: every letter, reply, phone call (with what they promised) and appointment with that organisation, newest first, by case if you like.']],
     ['2.62.0', 'Compare two letters; appointments from letters', ['On a letter: <b>More → Compare with another letter…</b> puts the amounts of money and dates from both side by side, with what changed, what\'s only in one, and (if you want) what stayed the same. <b>Explain what changed</b> has the secretary go through it, quoting both letters.', '<b>Inbox:</b> when a new letter sets an appointment, assessment, hearing or call, the secretary picks out the date, time and place, and <b>Add to calendar</b> fills them in for you.']],
     ['2.61.1', 'Menus on top again', ['Fixed: More and other drop-down menus opened behind the cards and filters below them, so they couldn\'t be read. Every menu now opens on top.', 'A long menu that doesn\'t fit the window now fits and scrolls inside.']],
     ['2.61.0', 'More colour and movement', ['<b>Colourful</b> look (Settings → Look & layout → Colour): each section and page in its own colour, in the sidebar, across the top of each page and on the cards. <b>Calm</b> keeps the plainer look.', 'More movement: figures count up, the section you open hops, new counts bump, today rings in the Calendar, and a ✓ gives a little burst of colour.', 'Fixed: animations only started after changing the Animations setting; they now follow it from the start (and turn off when Windows asks for less motion).']],
@@ -4153,6 +4196,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (view === 'libitem') return libKindPage((libEntry(state.libId) || {}).kind);
     if (view === 'case') return 'cases';
     if (view === 'compare') return 'docs';
+    if (view === 'contact') return 'contacts';
     if (view === 'project') return 'projects';
     if (view === 'budget') return 'budget:' + btabNow(state.btab);
     return view;
@@ -4257,7 +4301,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const entering = pageKey !== state.lastPageKey;
     if (entering) { state.lastPageKey = pageKey; v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
     else v.classList.remove('enter');
-    const views = { compare: viewCompare, calendar: viewCalendar, inbox: viewInbox, projects: viewProjects, project: viewProject, dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, folders: viewFolders, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, cases: viewCases, budget: viewBudget, contacts: viewContacts };
+    const views = { contact: viewContact, compare: viewCompare, calendar: viewCalendar, inbox: viewInbox, projects: viewProjects, project: viewProject, dashboard: viewDashboard, items: viewItems, item: viewItem, reminders: viewReminders, phone: viewPhone, reports: viewReports, settings: viewSettings, vault: viewVault, policies: viewPolicies, bin: viewBin, trips: viewTrips, places: viewPlaces, folders: viewFolders, data: viewData, docs: () => viewLibrary('docs'), files: () => viewLibrary('files'), libitem: viewLibItem, search: viewSearch, help: viewHelp, case: viewCase, cases: viewCases, budget: viewBudget, contacts: viewContacts };
     v.innerHTML = (hub ? hubBar(hub, cur) : '') + (views[state.view] || viewDashboard)();
     const h1 = $('.head h1', v);
     if (h1 && PAGE_HELP[state.view]) h1.insertAdjacentHTML('beforeend', `<button type="button" class="helpq" data-action="pageHelp" title="What's this page for?" aria-label="What's this page for?">?</button>`);
@@ -5900,6 +5944,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'calPrint': { const c = state.cal; await run(() => keep.calendarPdf({ mode: c.mode, day: c.mode === 'week' ? c.day : c.month + '-01', kinds: Object.keys(CAL_KINDS).filter(k => !c.hide.includes(k)) })); break; }
         case 'apptNew': apptForm(null, act.dataset.d); break;
         case 'cmpPick': cmpPick(act.dataset.id); break;
+        case 'ctTimeline': state.ctCase = ''; state.ctTl = null; go('contact', { ctName: act.dataset.name }); break;
+        case 'ctCase': state.ctCase = act.dataset.case; render(); break;
         case 'cmpOpen': closeModal(); await cmpLoad(act.dataset.a, act.dataset.b); break;
         case 'cmpSwap': if (state.cmp && state.cmp.data) cmpPick(state.cmp.data.b.id); break;
         case 'cmpSame': state.cmp.same = act.checked; render(); break;
@@ -6062,6 +6108,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
           state.proofFinds = state.proofFinds || {}; state.proofFinds[p.id] = { loading: true, hits: [] }; render(); proofWire();
           let hits = []; try { hits = await keep.proofFind(name, p.text + (p.notes ? ' ' + p.notes : '')); } catch (_) {}
           state.proofFinds[p.id] = { hits }; render(); proofWire(); break; }
+        case 'proofCheck': proofCheckForm(act.dataset.case); break;
         case 'proofFindClose': if (state.proofFinds) delete state.proofFinds[act.dataset.id]; render(); break;
         case 'proofLink': { const name = act.dataset.case, list = proofOf(name), p = list.find(x => x.id === act.dataset.id); if (!p) break;
           const docs = (state.snap.data.library || []).filter(e => (e.caseName || '').toLowerCase() === name.toLowerCase()).sort((a, b) => onDate(b).localeCompare(onDate(a)));

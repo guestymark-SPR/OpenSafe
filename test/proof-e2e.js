@@ -2,7 +2,7 @@
 // 2.59 through the window: a case's "What I need to prove" tab: add points, find letters by their words, link with
 // the words that show it, link by hand, and the table at the front of the case's bundle.
 // Run: xvfb-run -a npx electron --no-sandbox test/proof-e2e.js <outDir>
-const fs = require('fs'), os = require('os'), path = require('path');
+const fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
 const { app, dialog, shell } = require('electron');
 const OUT = process.argv.slice(2).find(a => a.startsWith('/')) || '/tmp/okshots/proof';
 fs.mkdirSync(OUT, { recursive: true });
@@ -17,8 +17,16 @@ const B = 'Child Maintenance Service\n\nWe have used your Army salary of £3,100
     const e = s.saveLibraryEntry({ kind: 'document', title: t, from: f, docDate: '2026-05-20', caseName: 'CMS recalculation' });
     s.addLibraryFile(e.id, 'l.txt', Buffer.from(w)); s.setLibraryText(e.id, s.getLibraryEntry(e.id).files[0].id, w);
   }
-  s.save();
+  s.data.settings.ai = { on: true, model: 'llama3.1:8b' }; s.save();
 }
+const asked = [];
+const srv = http.createServer((req, res) => { let b = ''; req.on('data', d => { b += d; }); req.on('end', () => {
+  if (req.url === '/api/tags') return res.end(JSON.stringify({ models: [{ name: 'llama3.1:8b', size: 1 }] }));
+  if (req.url === '/api/chat') { const j = JSON.parse(b); asked.push(j.messages[1].content);
+    const ans = JSON.stringify({ points: [{ n: 1, strength: 'some', why: 'The pension award shows the pension but not that the salary stopped.', more: 'Your final payslip from May 2026.' }, { n: 2, strength: 'strong', why: 'The CMS letter says it used your Army salary.', more: '' }, { n: 9, why: 'no such point' }], missing: [{ text: 'I told CMS about the change on time', why: 'Shows you reported it.' }] });
+    res.write(JSON.stringify({ message: { content: ans }, done: false }) + '\n'); return res.end(JSON.stringify({ message: { content: '' }, done: true }) + '\n'); }
+  res.statusCode = 404; res.end('{}'); }); });
+srv.listen(11434, '127.0.0.1');
 require('../src/main.js');
 const bundleOut = path.join(dir, 'bundle.pdf');
 dialog.showSaveDialog = async () => ({ canceled: false, filePath: bundleOut });
@@ -49,6 +57,13 @@ app.on('browser-window-created', (_e, win) => {
       await js(`(f => { [...f.querySelectorAll('input[name=d]')].find(i => i.closest('label').innerText.includes('CMS calculation')).checked = true; f.elements.quote.value = 'We have used your Army salary of £3,100 a month'; f.requestSubmit(); })(document.getElementById('pfLk'))`); await wait(1000);
       R.after = await js(`[...document.querySelectorAll('.proofpt')].map(c => c.querySelector('.pfhead .pill').innerText.trim() + ' | ' + [...c.querySelectorAll('.pflink b')].map(b => b.innerText).join(', '))`);
       R.tabLabel = await js(`document.querySelector('.casetabs [data-v=proof]').innerText.trim()`);
+      // the secretary checks the list
+      await js(`document.querySelector('[data-action=proofCheck]').click()`); await wait(2000);
+      R.check = await js(`[...document.querySelectorAll('#pcForm label.rowi')].map(l => l.innerText.replace(/\\s+/g, ' ') + (l.querySelector('input').checked ? ' [x]' : ' [ ]'))`);
+      fs.writeFileSync(path.join(OUT, 'check.png'), (await win.webContents.capturePage()).toPNG());
+      R.askedHasQuote = /Your Armed Forces pension of £1,200.00|instalment|pension/.test(asked[0] || '') && /\(no evidence linked\)|CMS calculation/.test(asked[0] || '');
+      await js(`document.querySelector('#pcForm input[name=mi]').click(); document.getElementById('pcForm').requestSubmit()`); await wait(1200);
+      R.afterCheck = await js(`[...document.querySelectorAll('.proofpt')].map(c => c.querySelector('.pfhead b').innerText + ' / ' + ((c.querySelector('.pfhead .meta') || {}).innerText || ''))`);
       fs.writeFileSync(path.join(OUT, 'proof.png'), (await win.webContents.capturePage()).toPNG());
       // the bundle, with the table at the front
       const ids = await js(`window.keep.getData().then(d => d.data.library.map(e => e.id))`);
@@ -60,6 +75,6 @@ app.on('browser-window-created', (_e, win) => {
       R.errors = await js(`window.__errs || []`);
     } catch (e) { R.fatal = e.stack; }
     fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(R, null, 2));
-    app.exit(0);
+    srv.close(); app.exit(0);
   });
 });

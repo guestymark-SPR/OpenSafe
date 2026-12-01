@@ -209,6 +209,8 @@ contextBridge.exposeInMainWorld('keep', {
   calendarPdf: (opts) => call('calendar:pdf', opts),
   proofSave: (name, list) => call('proof:save', name, list),
   libCompare: (a, b) => call('lib:compare', a, b),
+  proofCheck: (name) => call('proof:check', name),
+  contactTimeline: (name) => call('contact:timeline', name),
   proofFind: (name, text) => call('proof:find', name, text),
   apptSuggest: (id) => call('appt:suggest', id),
   inboxDone: (ids) => call('inbox:done', ids),

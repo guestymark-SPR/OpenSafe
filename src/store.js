@@ -1088,6 +1088,29 @@ class Store {
     const k = String(name || '').toLowerCase().trim();
     return k ? (this.data.contacts || []).find(c => c.name.toLowerCase() === k || (c.aliases || []).some(a => a.toLowerCase() === k)) || null : null;
   }
+  /**
+   * Everything with one organisation, newest first: letters from them, letters you sent them, calls (with what they
+   * promised), and appointments set by their letters or naming them. name: a contact's name (its other names count too)
+   * or a sender's name. [{ date, kind: 'received'|'sent'|'call'|'appt', title, sub, caseName, id, appointmentId, promise }]
+   */
+  contactTimeline(name) {
+    const c = this._contactFor(name), names = new Set((c ? [c.name, ...(c.aliases || [])] : [String(name || '')]).map(n => n.toLowerCase().trim()).filter(Boolean));
+    if (!names.size) return [];
+    const out = [], mine = new Set();
+    for (const e of this._allLibrary()) {
+      if (!e.from || !names.has(e.from.toLowerCase().trim())) continue;
+      mine.add(e.id);
+      const pt = (e.points || []).find(p => !p.hidden);
+      out.push({ date: e.docDate || e.textDate || (e.createdAt || '').slice(0, 10), kind: e.call ? 'call' : e.sent ? 'sent' : 'received', title: e.title, id: e.id, caseName: e.caseName || '',
+        sub: e.call ? String(e.notes || '').replace(/\s+/g, ' ').slice(0, 240) : pt ? `${pt.label}: ${pt.text}`.slice(0, 240) : '', promise: e.call && e.call.promise ? e.call.promise : '', ref: e.ref || '' });
+    }
+    const re = new RegExp('\\b(' + [...names].map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'i');
+    for (const a of this.data.appointments || []) {
+      if (!(a.libraryId && mine.has(a.libraryId)) && !re.test([a.title, a.where, a.notes].join(' '))) continue;
+      out.push({ date: a.date, kind: 'appt', title: a.title + (a.time ? ' at ' + a.time : ''), sub: a.where || '', caseName: a.caseName || '', appointmentId: a.id });
+    }
+    return out.sort((x, y) => y.date.localeCompare(x.date));
+  }
   /** Your contacts with what's on file for each (letters, calls, cases, references used), and details found in letters for you to add. */
   contactsView() {
     const ci = require('./contactinfo');
