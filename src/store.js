@@ -277,6 +277,8 @@ class Store {
     out.libFolderList = Array.isArray(out.libFolderList) ? out.libFolderList.filter(f => f && LIBRARY_KINDS.includes(f.kind)).map(f => ({ kind: f.kind, path: libFolderPath(f.path) })).filter(f => f.path) : [];
     out.caseList = Array.isArray(out.caseList) ? out.caseList.filter(c => c && c.name) : [];
     for (const c of out.caseList) if (c.plan) c.plan = require('./plan').normPlan(c.plan, c.name);
+    out.savedSearches = Array.isArray(out.savedSearches) ? out.savedSearches.filter(x => x && x.id && x.name) : [];
+    out.pins = Array.isArray(out.pins) ? out.pins.filter(x => x && x.type && x.id) : [];
     out.appointments = Array.isArray(out.appointments) ? out.appointments.filter(a => a && a.id && a.date) : [];
     out.awards = Array.isArray(out.awards) ? out.awards.filter(a => a && a.id && a.name) : [];
     out.projects = Array.isArray(out.projects) ? out.projects.filter(p => p && p.id && p.name).map(p => this._normaliseProject(p, p)) : [];
@@ -2692,6 +2694,32 @@ class Store {
     b.phoneSpends = b.phoneSpends.slice(-5000);
     this.save();
     return res;
+  }
+  // ---------- saved searches (Documents and Data) ----------
+  /** Save a search with its filters: { name, kind: 'document'|'data', q, f: { type, folder, from, tag, caseName, sent, when, sort } }. */
+  saveSearch(input) {
+    const list = this.data.savedSearches = Array.isArray(this.data.savedSearches) ? this.data.savedSearches : [];
+    const name = cleanString(input && input.name, 80); if (!name) throw new Error('Give it a name.');
+    const kind = input.kind === 'data' ? 'data' : 'document', f = {};
+    for (const k of ['type', 'folder', 'from', 'tag', 'caseName', 'sent', 'when', 'sort']) { const v = cleanString(input.f && input.f[k], 200); if (v) f[k] = v; }
+    const q = cleanString(input.q, 200);
+    if (!q && !Object.keys(f).filter(k => k !== 'sort').length) throw new Error('Search for something or choose a filter first.');
+    const old = list.find(x => x.kind === kind && x.name.toLowerCase() === name.toLowerCase());
+    const x = { id: old ? old.id : uid(), name, kind, q, f, createdAt: old ? old.createdAt : nowIso() };
+    if (old) Object.assign(old, x); else list.push(x);
+    if (list.length > 40) throw new Error('Up to 40 saved searches: delete one first.');
+    this.save(); return x;
+  }
+  deleteSearch(id) { const n = (this.data.savedSearches || []).length; this.data.savedSearches = (this.data.savedSearches || []).filter(x => x.id !== id); if (this.data.savedSearches.length === n) throw new Error('Not found'); this.save(); return true; }
+  // ---------- pinned to Home ----------
+  /** Pin or unpin a paper ('lib'), case ('case'), item ('item') or project ('project'). Returns the pins, newest first. */
+  togglePin(type, id) {
+    if (!['lib', 'case', 'item', 'project'].includes(type)) throw new Error('That can\'t be pinned.');
+    id = cleanString(id, 200); if (!id) throw new Error('Nothing to pin.');
+    const pins = this.data.pins = Array.isArray(this.data.pins) ? this.data.pins : [];
+    const i = pins.findIndex(x => x.type === type && x.id.toLowerCase() === id.toLowerCase());
+    if (i >= 0) pins.splice(i, 1); else { if (pins.length >= 24) throw new Error('Up to 24 can be pinned: unpin one first.'); pins.unshift({ type, id, at: nowIso() }); }
+    this.save(); return pins;
   }
   // ---------- the calendar: your appointments, and everything else with a date ----------
   saveAppointment(input) {

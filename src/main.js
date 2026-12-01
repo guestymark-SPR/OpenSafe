@@ -1974,6 +1974,9 @@ function registerIpc() {
     const side = (e) => ({ id: e.id, title: e.title, from: e.from || '', date: when(e), ref: e.ref || '', caseName: e.caseName || '', points: (e.points || []).filter(p => !p.hidden).slice(0, 8), words: letterText(e).trim().length });
     return { a: side(x), b: side(y), rows: require('./compare').diff(letterText(x), letterText(y)) };
   });
+  h('search:save', (x) => { const r = store.saveSearch(x || {}); notifyChanged(); return r; });
+  h('search:delete', (id) => { const r = store.deleteSearch(String(id)); notifyChanged(); return r; });
+  h('pin:toggle', (type, id) => { const r = store.togglePin(String(type), String(id)); notifyChanged(); return r; });
   h('contact:timeline', (name) => store.contactTimeline(String(name || '')));
   h('proof:save', (name, list) => { const r = store.saveProof(String(name || ''), list); notifyChanged(); return r; });
   // letters that might back up a point: the best passages in the case, by its words (and by meaning when that's on)

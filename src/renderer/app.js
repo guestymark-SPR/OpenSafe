@@ -692,6 +692,10 @@
     if (f.from) list = list.filter(e => (e.from || '').toLowerCase() === f.from.toLowerCase());
     if (f.tag) list = list.filter(e => (e.tags || []).some(t => t.toLowerCase() === f.tag.toLowerCase()));
     if (f.caseName) list = list.filter(e => f.caseName === '(none)' ? !e.caseName : (e.caseName || '').toLowerCase() === f.caseName.toLowerCase());
+    if (f.when) { const t = new Date(), y = t.getFullYear(), d = (n) => new Date(t.getTime() - n * 864e5).toISOString().slice(0, 10);
+      const since = f.when === '30d' ? d(30) : f.when === '90d' ? d(90) : f.when === '12m' ? d(365) : f.when === 'year' ? y + '-01-01' : f.when === 'lastyear' ? (y - 1) + '-01-01' : '';
+      const until = f.when === 'lastyear' ? (y - 1) + '-12-31' : '9999';
+      list = list.filter(e => { const w = onDate(e); return w >= since && w <= until; }); }
     if (f.sent === 'sent') list = list.filter(e => e.sent); else if (f.sent === 'waiting') { const rs = state.snap.data.libReplies || {}; list = list.filter(e => e.sent && rs[e.id] && !rs[e.id].replied); }
     const by = f.sort || 'added';
     const key = (e) => by === 'title' ? e.title.toLowerCase() : by === 'date' ? onDate(e) : e.createdAt;
@@ -722,7 +726,7 @@
     const types = state.snap.lists.libraryTypes || [];
     const folders = [...new Set(all.map(e => e.folder).filter(Boolean))].sort();
     const reading = all.reduce((n, e) => n + (e.textPending || 0), 0);
-    return head + `<div class="libbar">
+    return head + `<div id="savedBar">${savedBarHtml(kind)}</div>` + `<div class="libbar">
         <div class="sidesearch libsearch">${icon('search')}<input id="libQ" type="search" placeholder="Search titles, senders, references and the words inside" value="${esc(f.q || '')}" autocomplete="off"></div>
         <div class="chips">${kind === 'document'
           ? chip('Type', 'type', f.type || '', [['', 'All types'], ...types.filter(t => all.some(e => e.docType === t)).map(t => [t, t])], '', false, 'setLF')
@@ -742,6 +746,7 @@
     if (froms.length > 1 || f.from) out += chip('From / to', 'from', f.from || '', [['', 'Anyone'], ...froms.map(x => [x, x])], '', false, 'setLF');
     if (tags.length || f.tag) out += chip('Tag', 'tag', f.tag || '', [['', 'Any tag'], ...tags.map(x => [x, x])], '', false, 'setLF');
     if (cases.length || f.caseName) out += chip('Case', 'caseName', f.caseName || '', [['', 'Any case'], ...cases.map(x => [x, x]), ['(none)', 'Not in a case']], '', false, 'setLF');
+    out += chip('When', 'when', f.when || '', [['', 'Any time'], ['30d', 'Last 30 days'], ['90d', 'Last 3 months'], ['year', 'This year'], ['lastyear', 'Last year'], ['12m', 'Last 12 months']], '', false, 'setLF');
     if (all.some(e => e.sent) || f.sent) out += chip('Sent', 'sent', f.sent || '', [['', 'Sent and received'], ['sent', 'Sent by me'], ['waiting', 'Waiting for a reply']], '', false, 'setLF');
     return out;
   }
@@ -847,7 +852,7 @@
     const items = (p.assetIds || []).map(id => state.snap.data.assets.find(a => a.id === id)).filter(Boolean);
     const docs = (p.docIds || []).map(id => libEntry(id)).filter(Boolean);
     return `<div class="backline"><button class="btn ghost" data-nav="projects">${icon('back')}Projects</button></div>
-      <div class="head"><h1>${esc(p.name)}</h1><span class="sub">${esc([p.kind, p.status !== 'Active' ? p.status : ''].filter(Boolean).join(' · '))}</span><span class="spacer"></span>
+      <div class="head"><h1>${esc(p.name)}</h1><span class="sub">${esc([p.kind, p.status !== 'Active' ? p.status : ''].filter(Boolean).join(' · '))}</span><span class="spacer"></span>${pinBtn('project', p.id)}
         ${dd('Secretary', [{ label: 'What am I missing?', action: 'planAiWin', data: { kind: 'planReview' }, icon: 'alert' }, { label: 'What should I do next?', action: 'planAiWin', data: { kind: 'planNext' }, icon: 'check' }], { iconName: 'users', title: 'Secretary: an AI on this PC' })}
         ${dd('More', [{ label: 'Edit project…', action: 'projEdit', icon: 'edit' }, { label: 'Link items…', action: 'projLinkItems', icon: 'box' }, { label: 'Link documents…', action: 'projLinkDocs', icon: 'letter' }, '-',
           p.status !== 'Done' ? { label: 'Mark as done', action: 'projStatus', data: { v: 'Done' }, icon: 'check' } : { label: 'Open it again', action: 'projStatus', data: { v: 'Active' }, icon: 'flag' },
@@ -3054,7 +3059,7 @@
     const c = (state.snap.data.libCases || []).find(x => x.name.toLowerCase() === name.toLowerCase());
     const ids = JSON.stringify(list.map(e => e.id));
     let lastYear = '';
-    return `<div class="backline"><button class="btn ghost" data-nav="cases">${icon('back')}Cases</button></div><div class="head"><h1>${esc(name)}</h1><span class="sub">${(n => `${n} letter${n === 1 ? '' : 's'}`)(list.filter(x => !x.call).length)}${list.some(x => x.call) ? ` · ${list.filter(x => x.call).length} call${list.filter(x => x.call).length === 1 ? '' : 's'}` : ''}${c && c.refs.length ? ' · Ref ' + esc(c.refs.join(', ')) : ''}</span><span class="spacer"></span>
+    return `<div class="backline"><button class="btn ghost" data-nav="cases">${icon('back')}Cases</button></div><div class="head"><h1>${esc(name)}</h1><span class="sub">${(n => `${n} letter${n === 1 ? '' : 's'}`)(list.filter(x => !x.call).length)}${list.some(x => x.call) ? ` · ${list.filter(x => x.call).length} call${list.filter(x => x.call).length === 1 ? '' : 's'}` : ''}${c && c.refs.length ? ' · Ref ' + esc(c.refs.join(', ')) : ''}</span><span class="spacer"></span>${pinBtn('case', name)}
         ${dd('Secretary', [{ label: 'Ask about this case…', action: 'libAsk', data: { case: name }, icon: 'search' }, { label: 'Brief me on this case', action: 'aiCase', data: { case: name, mode: 'caseBrief' }, icon: 'clipboard' }, { label: 'What should I do next?', action: 'aiCase', data: { case: name, mode: 'caseNext' }, icon: 'check' }], { iconName: 'users', title: 'Secretary: an AI on this PC that reads your papers' })}
         ${dd('Print or PDF', [{ label: 'Bundle PDF of the case…', action: 'libBundle', data: { ids }, icon: 'printer' }, { label: 'Summary & chronology PDF…', action: 'libCasePdf', icon: 'file' }], { iconName: 'printer', title: 'Print or PDF' })}
         ${dd('More', [{ label: 'Edit case: name, aim and notes…', action: 'libCaseEdit', icon: 'edit' }, '-', { label: 'Start a complaint…', action: 'libComplaintNew', icon: 'alert' }, { label: 'Subject access request…', action: 'libSarNew', icon: 'mail' }, { label: 'Draft a statement…', action: 'libStatementNew', icon: 'file' }, { label: 'Write a letter in this case…', action: 'libLetterNew', icon: 'edit' }, { label: 'Log a phone call…', action: 'libCallNew', icon: 'phone' }, { label: 'Add documents to this case…', action: 'libCaseAdd', icon: 'plus' }, '-', { label: 'Rename case…', action: 'libCaseEdit', icon: 'edit' }, { label: 'Delete case…', action: 'libCaseDelete', icon: 'trash', danger: true }])}</div>
@@ -3099,7 +3104,13 @@
           <td class="r meta nowrap">${e.files.length || ''}${e.textPending ? ` <span class="faint" title="Reading the words">…</span>` : ''}${e.files.length ? ` <span class="dragout" draggable="true" data-dragout="${esc(e.id)}" title="Drag ${e.files.length === 1 ? 'the file' : 'its ' + e.files.length + ' files'} to your desktop, a folder or an email to copy ${e.files.length === 1 ? 'it' : 'them'} there">${icon('download')}</span>` : ''}</td></tr>`;
       }).join('')}</tbody></table></div>`;
   }
-  function refreshLibList() { const kind = LIB[state.view] && LIB[state.view].kind; if (kind && $('#libList')) { $('#libList').innerHTML = libListHtml(kind); loadLibThumbs(); } }
+  function savedBarHtml(kind) {
+    const f = state.lf || {};
+    const saved = (state.snap.data.savedSearches || []).filter(x => x.kind === kind), active = !!(f.q || Object.keys(f).some(k => k !== 'sort' && k !== 'q' && f[k]));
+    return saved.length || active ? `<div class="savedbar">${saved.length ? `<span class="meta">${icon('search')}Saved:</span>${saved.map(x => `<span class="savedchip${state.lfSaved === x.id ? ' on' : ''}"><button type="button" data-action="ssOpen" data-id="${esc(x.id)}" title="${esc([x.q && `"${x.q}"`, ...Object.entries(x.f).filter(([k]) => k !== 'sort').map(([k, v]) => `${k}: ${v}`)].filter(Boolean).join(', '))}">${esc(x.name)}</button><button type="button" class="x" data-action="ssDel" data-id="${esc(x.id)}" title="Delete this saved search" aria-label="Delete ${esc(x.name)}">×</button></span>`).join('')}` : ''}
+        ${active ? `${state.lfSaved ? '' : `<button type="button" class="btn small" data-action="ssSave">${icon('plus')}Save this search…</button>`}<button type="button" class="btn small ghost" data-action="ssClear">Clear</button>` : ''}</div>` : '';
+  }
+  function refreshLibList() { const kind = LIB[state.view] && LIB[state.view].kind; if (kind && $('#libList')) { $('#libList').innerHTML = libListHtml(kind); loadLibThumbs(); } if (kind && $('#savedBar')) $('#savedBar').innerHTML = savedBarHtml(kind); }
   let libSearchTimer = null;
   function wireLibrary() {
     const kind = LIB[state.view].kind;
@@ -3107,7 +3118,7 @@
     if (q) q.oninput = () => {
       clearTimeout(libSearchTimer);
       libSearchTimer = setTimeout(async () => {
-        state.lf.q = q.value.trim();
+        state.lf.q = q.value.trim(); state.lfSaved = '';
         if (!state.lf.q) state.libHits = null;
         else { const r = await keep.libSearch(kind, state.lf.q).catch(() => []); state.libHits = new Map(r.map(x => [x.id, x.snippet])); }
         refreshLibList();
@@ -3158,7 +3169,7 @@
             <button data-action="libFileText" data-file="${esc(x.id)}">${icon('search')}Show the words found</button>
             <button data-action="libFileRemove" data-file="${esc(x.id)}" class="danger">${icon('trash')}Remove this file</button></div></span></div>`; }).join('')}</div>` : '<p class="muted">No files.</p>'}
         <div class="drop" id="libDrop2">Drag more files anywhere on this page, or <a href="#" data-action="libAddMore">choose files…</a>${e.kind === 'document' ? ' (for example the other pages of the letter)' : ''}</div></div>`;
-    return `<div class="head"><button class="btn ghost" data-nav="${libKindPage(e.kind)}">${icon('back')}${L.title}</button><span class="spacer"></span>
+    return `<div class="head"><button class="btn ghost" data-nav="${libKindPage(e.kind)}">${icon('back')}${L.title}</button><span class="spacer"></span>${pinBtn('lib', e.id)}
       ${dd('Secretary', [{ label: e.kind === 'document' ? 'Explain this letter' : 'Explain this', action: 'aiExplain', data: { id: e.id }, icon: 'search' }, e.kind === 'document' && !e.sent && !e.call && { label: 'Draft a reply…', action: 'aiReply', data: { id: e.id }, icon: 'edit' }, e.caseName && '-', e.caseName && { label: `Brief me on "${e.caseName}"`, action: 'aiCase', data: { case: e.caseName, mode: 'caseBrief' }, icon: 'clipboard' }], { iconName: 'users', title: 'Secretary: an AI on this PC that reads your papers' })}
       <span class="menuwrap"><button class="btn" data-action="moreMenu">${icon('more')}More</button><div class="menu hidden">
         ${state.snap.security.vault.unlocked ? `<button data-action="libVault" data-to="${e.inVault ? '' : '1'}">${icon(e.inVault ? 'unlock' : 'lock')}${e.inVault ? 'Move out of the vault' : 'Move into the vault'}</button>` : state.snap.security.vault.exists ? '' : ''}
@@ -3689,6 +3700,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.66.0', 'Pin to Home; saved searches', ['A <b>pin</b> button on papers, cases, items and projects puts them in a <b>Pinned</b> row at the top of Home, one click away. Click it again to unpin.', 'Documents and Data: a new <b>When</b> filter (last 30 days, 3 months, this year, last year, 12 months), and <b>Save this search…</b> keeps a search with its filters. It sits above the list and always shows what matches now.']],
     ['2.65.0', 'Find documents on this PC', ['Documents → <b>More → Find documents on this PC…</b>: tick where to look (Documents, Desktop, Downloads, OneDrive, other drives, or any folder) and what kinds of file, and OpenSafe lists what it finds, folder by folder.', 'Ones already in OpenSafe, and copies of the same file, are marked. Untick any you don\'t want; the rest go into folders named after where they were found.', 'Nothing is added until you say, and found papers don\'t fill up the Inbox.']],
     ['2.64.0', 'Read aloud', ['On a letter: <b>More → Read it aloud</b>. A bar at the bottom pauses or stops it, and picks the voice and speed.', 'The secretary\'s window has <b>Read aloud</b> for its answer too.', 'It uses the voices installed in Windows, on this PC, so nothing is sent anywhere. If there are none, it says how to add one.']],
     ['2.63.0', 'Evidence check; everything with one organisation', ['Case → <b>What I need to prove → What am I missing?</b>: the secretary reads your points, the words you linked and the case, says how strong each point looks and what else could help, and suggests points you might also need to show. Tick what to keep.', 'Contacts → <b>Everything with them</b>: every letter, reply, phone call (with what they promised) and appointment with that organisation, newest first, by case if you like.']],
@@ -4339,6 +4351,17 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (h.view === 'case') return (state.snap.data.libCases || []).some(c => c.name.toLowerCase() === (h.caseName || '').toLowerCase());
     return true;
   }
+  /** Pinned to Home: the ones still there, with their names and icons. */
+  const isPinned = (type, id) => (state.snap.data.pins || []).some(x => x.type === type && x.id.toLowerCase() === String(id).toLowerCase());
+  const pinBtn = (type, id) => `<button class="btn ghost iconbtn${isPinned(type, id) ? ' pinned' : ''}" data-action="pinToggle" data-type="${type}" data-id="${esc(id)}" title="${isPinned(type, id) ? 'Unpin from Home' : 'Pin to Home'}" aria-pressed="${isPinned(type, id)}">${icon('pin')}</button>`;
+  function pinnedList() {
+    return (state.snap.data.pins || []).map(p => {
+      if (p.type === 'lib') { const e = libEntry(p.id); return e && { p, label: e.title, sub: [e.sent ? 'You sent' : e.from, ukDate(onDate(e))].filter(Boolean).join(' · '), icon: e.call ? 'phone' : e.kind === 'data' ? 'database' : 'letter', open: () => go('libitem', { libId: e.id }) }; }
+      if (p.type === 'item') { const a = asset(p.id); return a && { p, label: a.name, sub: a.category || '', icon: 'box', open: () => go('item', { itemId: a.id }) }; }
+      if (p.type === 'project') { const j = projOf(p.id); return j && { p, label: j.name, sub: j.kind || 'Project', icon: 'flag', open: () => go('project', { projId: j.id }) }; }
+      const c = (state.snap.data.libCases || []).find(x => x.name.toLowerCase() === p.id.toLowerCase()); return c && { p, label: c.name, sub: 'Case', icon: 'clipboard', open: () => go('case', { caseName: c.name }) };
+    }).filter(Boolean);
+  }
   /** Recently opened, still there. */
   function recentOpen() {
     return (lsGet('recentOpen', []) || []).filter(r => r && (r.view === 'item' ? !!asset(r.id) : r.view === 'libitem' ? !!libEntry(r.id) : r.view === 'case' ? (state.snap.data.libCases || []).some(c => c.name.toLowerCase() === String(r.id).toLowerCase()) : r.view === 'project' ? !!projOf(r.id) : false))
@@ -4415,17 +4438,20 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   }
 
   /** Home: the things you do most, one click each, and what you had open lately. */
+  function pinbarHtml(PN = pinnedList()) {
+    return PN.length ? `<div class="pinbar">${PN.map((x, i) => `<button type="button" class="card pincard" data-action="openPinned" data-i="${i}" title="${esc(x.label)}"><span class="pinic">${icon(x.icon)}</span><span class="pintx"><b>${esc(x.label)}</b><span class="meta">${esc(x.sub)}</span></span></button>`).join('')}</div>` : '';
+  }
   function quickHtml() {
     const q = [['new', 'box', 'Add item', ''], ['libAdd', 'letter', 'Add document', 'data-kind="document"'], ['libCaseNew', 'clipboard', 'New case', ''], ['projNew', 'flag', 'New project', ''], ['libCallNew', 'phone', 'Log a call', ''], ['bImportGo', 'upload', 'Import statement', ''], ['libAsk', 'users', 'Ask the secretary', '']];
-    const R = recentOpen().slice(0, 6);
-    return `<div class="quickbar" role="group" aria-label="Quick actions">${q.map(([a, ic, l, x]) => `<button type="button" class="btn small quick" data-action="${a}" ${x}>${icon(ic)}${l}</button>`).join('')}</div>
+    const R = recentOpen().slice(0, 6), PN = pinnedList();
+    return `${pinbarHtml(PN)}<div class="quickbar" role="group" aria-label="Quick actions">${q.map(([a, ic, l, x]) => `<button type="button" class="btn small quick" data-action="${a}" ${x}>${icon(ic)}${l}</button>`).join('')}</div>
       ${R.length ? `<div class="recentbar"><span class="meta">Recently opened</span>${R.map((r, i) => `<button type="button" class="chipbtn" data-action="openRecent" data-i="${i}" title="${esc(r.label)}">${icon(r.icon)}<span>${esc(r.label.length > 34 ? r.label.slice(0, 33) + '…' : r.label)}</span></button>`).join('')}</div>` : ''}`;
   }
   function viewDashboard() {
     const s = state.snap.summary;
     const assets = state.snap.data.assets;
     if (!assets.length) {
-      return `<div class="head"><h1>Welcome to OpenSafe</h1></div>
+      return `<div class="head"><h1>Welcome to OpenSafe</h1></div>${pinbarHtml()}
       <div class="card" style="max-width:640px;margin-bottom:16px">
         <h2>Start your inventory</h2>
         <p class="muted">Record what you own, with photos, receipts, serial numbers, warranties and service history. It all stays on this PC.</p>
@@ -4763,7 +4789,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
       </tbody></table>` : '<div class="empty">No service history. Log MOTs, services, repairs, battery changes and inspections here. Set a "next due" date to get a reminder.</div>'}`;
     }
     const vaultItem = state.snap.security.vault.exists ? (a.inVault ? `<button data-action="vaultOut">${icon('unlock')}Move out of the vault</button>` : `<button data-action="vaultIn">${icon('lock')}Move to the vault</button>`) : '';
-    return `<div class="head"><button class="btn ghost" data-action="back">${icon('back')}Items</button><span class="spacer"></span>
+    return `<div class="head"><button class="btn ghost" data-action="back">${icon('back')}Items</button><span class="spacer"></span>${pinBtn('item', a.id)}
       <button class="btn" data-action="newService" data-tab-go="service" title="Add a service or repair entry">${icon('wrench')}Log service</button>
       <span class="menuwrap"><button class="btn" data-action="moreMenu">${icon('more')}More</button>
         <div class="menu hidden">
@@ -5849,6 +5875,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'mboxImport': await mboxDialog(act.dataset.kind || 'data'); break;
         case 'storageOpen': { const o = JSON.parse(act.dataset.o || '{}'); closeModal(); if (o.item) go('item', { itemId: o.item }); else if (o.lib) go('libitem', { libId: o.lib }); else if (o.place !== undefined) { state.place = o.place; go('places'); } break; }
         case 'navBack': navBack(); break;
+        case 'openPinned': { const x = pinnedList()[Number(act.dataset.i)]; if (x) x.open(); break; }
+        case 'pinToggle': { const on = isPinned(act.dataset.type, act.dataset.id); const r = await run(() => keep.pinToggle(act.dataset.type, act.dataset.id), on ? 'Unpinned from Home' : '✓ Pinned to Home'); if (r) await refresh(); break; }
         case 'openRecent': { const r = recentOpen().slice(0, 6)[Number(act.dataset.i)]; if (r) openRecent(r); break; }
         case 'navFwd': navFwd(); break;
         case 'gsHide': lsSet('gsHidden', true); render(); toast('Getting started hidden. Ctrl+K can still take you anywhere.', 3500); break;
@@ -6142,7 +6170,19 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'lsCopyText': await run(() => keep.copyPlain($('#lsText').value), 'Description copied'); break;
         case 'lsPhotos': { const n = await run(() => keep.listingPhotos(a.id)); if (n) toast(`✓ ${n} photo${n === 1 ? '' : 's'} saved`); break; }
         case 'tripNew': tripForm(null); break;
-        case 'setLF': { e.stopPropagation(); closeMenus(); state.lf[act.dataset.f] = act.dataset.v; render(); break; }
+        case 'setLF': { e.stopPropagation(); closeMenus(); state.lf[act.dataset.f] = act.dataset.v; state.lfSaved = ''; render(); break; }
+        case 'ssOpen': { const x = (state.snap.data.savedSearches || []).find(y => y.id === act.dataset.id); if (!x) break;
+          state.lf = Object.assign({ sort: 'added' }, x.f, { q: x.q || '' }); state.lfSaved = x.id; state.libHits = null;
+          if (x.q) { const r = await keep.libSearch(x.kind, x.q).catch(() => []); state.libHits = new Map(r.map(h => [h.id, h.snippet])); }
+          render(); break; }
+        case 'ssClear': state.lf = { sort: state.lf.sort || 'added' }; state.lfSaved = ''; state.libHits = null; render(); break;
+        case 'ssDel': { const x = (state.snap.data.savedSearches || []).find(y => y.id === act.dataset.id); if (!x || !confirm(`Delete the saved search "${x.name}"? Nothing else is deleted.`)) break;
+          await run(() => keep.searchDelete(x.id), 'Saved search deleted'); if (state.lfSaved === x.id) state.lfSaved = ''; await refresh(); break; }
+        case 'ssSave': { const kind = (LIB[state.view] || {}).kind || 'document', f = state.lf;
+          const guess = [f.q && `"${f.q}"`, f.from, f.caseName === '(none)' ? 'not in a case' : f.caseName, f.type, f.tag, { '30d': 'last 30 days', '90d': 'last 3 months', year: 'this year', lastyear: 'last year', '12m': 'last 12 months' }[f.when], f.sent === 'waiting' ? 'waiting for a reply' : f.sent === 'sent' ? 'sent' : ''].filter(Boolean).join(', ');
+          openModal(`<form class="dialog narrow" id="ssForm"><div class="dh"><h2>Save this search</h2></div><div class="db"><label class="f s3">Name<input name="name" maxlength="80" required value="${esc(guess.slice(0, 80))}"></label><p class="s3 faint small" style="margin:0">It's run again each time you open it, so it always shows what matches now.</p><div class="err s3" id="ssErr"></div></div><div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">Save</button></div></form>`);
+          $('#ssForm').onsubmit = async (ev) => { ev.preventDefault(); try { const x = await keep.searchSave({ name: ev.target.elements.name.value, kind, q: f.q || '', f: Object.assign({}, f, { q: undefined }) }); closeModal(); state.lfSaved = x.id; toast('✓ Saved: ' + x.name); await refresh(); } catch (err) { $('#ssErr').textContent = String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''); } };
+          break; }
         case 'setF': { e.stopPropagation(); closeMenus(); state.f[act.dataset.f] = act.dataset.v; render(); break; }
         case 'goBin': go('bin'); break;
         case 'srchItems': state.f.q = state.gq; state.f.status = 'all'; go('items'); break;
