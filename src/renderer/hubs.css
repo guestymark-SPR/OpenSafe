@@ -684,3 +684,7 @@ body.resizing iframe{pointer-events:none}
 #cfDlg .cft{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 #cfDlg .cfwhy{font-size:12px;color:var(--accent-text)}
 #cfDlg .cfitems{max-height:280px}
+/* progress bars (2.76) */
+.sprog{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:8px 0 2px}
+.sprog .pbar{flex-basis:100%;height:10px;border-radius:6px;background:var(--line);overflow:hidden}
+.sprog .pfill{height:100%;border-radius:6px;background:linear-gradient(90deg,var(--accent-2),var(--accent));transition:width .35s ease}

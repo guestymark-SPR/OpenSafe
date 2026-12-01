@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Find my cases · OpenSafe secretary</title>
+<link rel="stylesheet" href="secretary.css">
+<link rel="stylesheet" href="casesfind.css">
+</head>
+<body>
+<header><img src="icon.png" alt=""><h1>Find my cases</h1></header>
+<main>
+  <div id="prog" class="prog">
+    <div class="pbar" role="progressbar" aria-label="How far it has got" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="pfill" class="pfill"></div></div>
+    <div class="prow"><span id="ptext">Starting…</span><b id="ppct">0%</b></div>
+    <p class="note" id="pnote">You can carry on using OpenSafe while this works: this window's taskbar button flashes when it's ready.</p>
+  </div>
+  <div id="out"></div>
+</main>
+<footer>
+  <button id="stop" class="btn ghost">Stop</button>
+  <span class="grow"></span>
+  <label class="story hidden" id="storyWrap"><input type="checkbox" id="story" checked> Then write the story of each case</label>
+  <button id="make" class="btn primary hidden">Make the cases</button>
+  <button id="close" class="btn">Close</button>
+</footer>
+<script src="casesfind.js"></script>
+</body>
+</html>

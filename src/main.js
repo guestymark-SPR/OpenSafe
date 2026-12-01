@@ -2091,7 +2091,7 @@ function registerIpc() {
   }
   const longDateMain = (d) => d ? new Date(String(d).slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'date not known';
   const isoOk = (d, lo, hi) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && !isNaN(Date.parse(d)) && (!lo || d >= lo) && (!hi || d <= hi) ? d : '';
-  h('case:story', async (name) => {
+  async function writeStory(name, progress = () => {}, signal) {
     name = String(name || ''); const st = aiSettings(); if (!st.on) throw new Error('Turn the secretary on first (Settings → Secretary).');
     ai.setName((store.data.settings.letterFrom || {}).name);
     const k = name.toLowerCase(), when = (e) => e.docDate || e.textDate || (e.email && e.email.at ? e.email.at.slice(0, 10) : '') || (e.createdAt || '').slice(0, 10);
@@ -2101,7 +2101,9 @@ function registerIpc() {
     // everything, oldest first; the newest have the most room (about 28,000 characters in all)
     const shown = list.slice(-80), lines = shown.map((e, i) => caseItem(i + 1, e, i >= shown.length - 8 ? 2500 : i >= shown.length - 25 ? 700 : 260));
     const ac = new AbortController(), job = 'story-' + Date.now(); aiJobs.set(job, ac);
-    let raw; try { raw = await ai.chat({ model: st.model, messages: ai.storyPrompt(meta.name || name, meta.aim || '', lines.join('\n\n').slice(-28000)), format: 'json', signal: ac.signal }); } finally { aiJobs.delete(job); }
+    if (signal) signal.addEventListener('abort', () => ac.abort());
+    let got = 0; progress(0.05, `Reading the ${shown.length} item${shown.length === 1 ? '' : 's'} in ${meta.name || name}…`);
+    let raw; try { raw = await ai.chat({ model: st.model, messages: ai.storyPrompt(meta.name || name, meta.aim || '', lines.join('\n\n').slice(-28000)), format: 'json', signal: ac.signal, onToken: (t) => { got += t.length; progress(0.1 + 0.85 * Math.min(1, got / 2400), `Writing the story of ${meta.name || name}…`); } }); } finally { aiJobs.delete(job); }
     let j; try { j = JSON.parse(raw); } catch (_) { throw new Error('The secretary\'s answer couldn\'t be read. Try again.'); }
     const str = (v, n) => String(v == null ? '' : v).replace(/[ \t]+/g, ' ').trim().slice(0, n);
     const okRef = (n) => Number.isInteger(n) && n >= 1 && n <= shown.length;
@@ -2120,13 +2122,15 @@ function registerIpc() {
     story.story = clean(story.story); story.where = clean(story.where);
     store.setCaseStory(meta.name || name, story); notifyChanged();
     return story;
-  });
+  }
+  h('case:story', async (name) => writeStory(String(name || ''), (pct, text) => { if (win && !win.isDestroyed()) win.webContents.send('case:storyProgress', { name: String(name || ''), pct, text }); }));
   h('case:storyTodo', (name, i, done) => { const r = store.setStoryTodo(String(name), Number(i), !!done); notifyChanged(); return r; });
-  h('cases:find', async () => {
+  async function findCases(progress = () => {}, signal) {
     const st = aiSettings();
     ai.setName((store.data.settings.letterFrom || {}).name);
     const when = (e) => e.docDate || e.textDate || (e.email && e.email.at ? e.email.at.slice(0, 10) : '') || (e.createdAt || '').slice(0, 10);
     const all = store._allLibrary().filter(e => !e.statement && e.docType !== 'Bank statement' && (e.kind === 'document' || e.email));
+    progress(0.02, 'Looking for letters, emails and calls that aren\'t in a case…');
     const loose = all.filter(e => !e.caseName && (letterText(e).trim().length > 40 || e.call || (e.prep && e.prep.summary))).sort((a, b) => when(b).localeCompare(when(a))).slice(0, 200);
     if (!loose.length) throw new Error('Everything is already in a case, or there\'s nothing with words read yet.');
     // ---- first, without the AI: what clearly goes with a case already (the same conversation, its reference, the same sender)
@@ -2164,36 +2168,111 @@ function registerIpc() {
     // ---- then the secretary, for the rest: grouped by who they're from, which small models find easier
     const rest = loose.filter(e => !sure.has(e.id)).slice(0, 120);
     let newCases = [], aiNote = '';
+    progress(0.08, sure.size ? `${sure.size} clearly go with a case you have. Now the secretary reads the rest…` : 'Now the secretary reads them…');
     if (rest.length && st.on) {
+      // grouped by who they're from, in batches of about 25, which small models on a laptop handle much better than all at once
       const groups = new Map();
       for (const e of rest) { const k = senderKey(e) || 'other'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(e); }
       const order = [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
-      const numbered = []; let lines = '';
-      for (const [k, list] of order) {
-        lines += `\n${k === 'other' ? 'Others' : `From ${list[0].from || k.slice(2)}`} (${list.length}):\n`;
-        for (const e of list) { numbered.push(e); lines += caseItem(numbered.length, e, 200) + '\n'; }
-      }
-      const caseLines = [...cases.values()].map(c => { const m = (store.data.caseList || []).find(x => x.name.toLowerCase() === c.name.toLowerCase()) || {}; return `- "${c.name}"${m.aim ? `: ${m.aim}` : ''}`; }).join('\n');
-      const ac = new AbortController(), job = 'cases-' + Date.now(); aiJobs.set(job, ac);
-      try {
-        const raw = await ai.chat({ model: st.model, messages: ai.findCasesPrompt(caseLines, lines.slice(0, 30000)), format: 'json', signal: ac.signal });
-        const j = JSON.parse(raw);
-        const str = (v, n) => { const x = String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n); return /papers don.t say|not (clear|known)|^n\/?a$/i.test(x) ? '' : x; };
-        const taken = new Set(), names = [...cases.values()].map(c => c.name);
-        const pick = (a) => [...new Set((Array.isArray(a) ? a : []).map(Number))].filter(n => Number.isInteger(n) && n >= 1 && n <= numbered.length && !taken.has(n)).map(n => { taken.add(n); return numbered[n - 1]; });
-        for (const x of (Array.isArray(j.addTo) ? j.addTo : []).map(x => x || {})) {
-          const caseName = names.find(c => c.toLowerCase() === str(x.caseName, 120).toLowerCase()); if (!caseName) continue;
-          const its = pick(x.items); if (!its.length) continue;
-          if (!addMap.has(caseName)) addMap.set(caseName, { caseName, why: '', items: [] });
-          for (const e of its) addMap.get(caseName).items.push(item(e, str(x.why, 200) || 'Suggested by the secretary'));
+      const batches = []; let cur = [];
+      for (const g of order) { if (cur.length && cur.length + g[1].length > 25) { batches.push(cur); cur = []; } cur.push(g); }
+      if (cur.length) batches.push(cur);
+      const names = [...cases.values()].map(c => c.name), str = (v, n) => { const x = String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n); return /papers don.t say|not (clear|known)|^n\/?a$/i.test(x) ? '' : x; };
+      const newMap = new Map(); // lower-case name → { name, why, items: [] }
+      for (let b = 0; b < batches.length; b++) {
+        if (signal && signal.aborted) break;
+        const base = 0.1 + 0.85 * b / batches.length, span = 0.85 / batches.length;
+        const numbered = []; let lines = '';
+        for (const [k, list] of batches[b]) {
+          lines += `\n${k === 'other' ? 'Others' : `From ${list[0].from || k.slice(2)}`} (${list.length}):\n`;
+          for (const e of list) { numbered.push(e); lines += caseItem(numbered.length, e, 220) + '\n'; }
         }
-        newCases = (Array.isArray(j.newCases) ? j.newCases : []).map(x => x || {}).map(x => ({ name: str(x.name, 80).replace(/["[\]]/g, ''), why: str(x.why, 300), items: pick(x.items).map(e => item(e)) }))
-          .filter(x => x.name && x.items.length >= 2 && !names.some(c => c.toLowerCase() === x.name.toLowerCase()));
-      } catch (err) { aiNote = err && /abort/i.test(err.message) ? '' : 'The secretary couldn\'t look at the rest: ' + (friendly(err).message || 'no answer'); }
-      finally { aiJobs.delete(job); }
+        const caseLines = [...names.map(n => { const m = (store.data.caseList || []).find(x => x.name.toLowerCase() === n.toLowerCase()) || {}; return `- "${n}"${m.aim ? `: ${m.aim}` : ''}`; }), ...[...newMap.values()].map(c => `- "${c.name}" (suggested just now: ${c.why || 'new'})`)].join('\n');
+        progress(base, `The secretary is reading ${numbered.length} item${numbered.length === 1 ? '' : 's'} (part ${b + 1} of ${batches.length})…`);
+        const ac = new AbortController(), job = 'cases-' + Date.now(); aiJobs.set(job, ac);
+        if (signal) signal.addEventListener('abort', () => ac.abort());
+        let got = 0;
+        try {
+          const raw = await ai.chat({ model: st.model, messages: ai.findCasesPrompt(caseLines, lines.slice(0, 30000)), format: 'json', signal: ac.signal, onToken: (t) => { got += t.length; progress(base + span * Math.min(0.95, got / 900), `The secretary is reading ${numbered.length} item${numbered.length === 1 ? '' : 's'} (part ${b + 1} of ${batches.length})…`); } });
+          const j = JSON.parse(raw);
+          const taken = new Set();
+          const pick = (a) => [...new Set((Array.isArray(a) ? a : []).map(Number))].filter(n => Number.isInteger(n) && n >= 1 && n <= numbered.length && !taken.has(n)).map(n => { taken.add(n); return numbered[n - 1]; });
+          for (const x of (Array.isArray(j.addTo) ? j.addTo : []).map(x => x || {})) {
+            const want = str(x.caseName, 120).toLowerCase(), caseName = names.find(c => c.toLowerCase() === want);
+            if (!caseName && !newMap.has(want)) continue; // a case that doesn't exist: its items stay free for the new cases
+            const its = pick(x.items); if (!its.length) continue;
+            if (caseName) { if (!addMap.has(caseName)) addMap.set(caseName, { caseName, why: '', items: [] }); for (const e of its) addMap.get(caseName).items.push(item(e, str(x.why, 200) || 'Suggested by the secretary')); }
+            else if (newMap.has(want)) for (const e of its) newMap.get(want).items.push(item(e));
+          }
+          for (const x of (Array.isArray(j.newCases) ? j.newCases : []).map(x => x || {})) {
+            const name = str(x.name, 80).replace(/["[\]]/g, ''), k = name.toLowerCase(); if (!name || names.some(c => c.toLowerCase() === k)) continue;
+            const its = pick(x.items); if (!its.length) continue;
+            if (!newMap.has(k)) newMap.set(k, { name, why: str(x.why, 300), items: [] });
+            for (const e of its) newMap.get(k).items.push(item(e));
+          }
+        } catch (err) { if (!(signal && signal.aborted)) aiNote = 'The secretary couldn\'t read some of them: ' + (friendly(err).message || 'no answer'); }
+        finally { aiJobs.delete(job); }
+      }
+      newCases = [...newMap.values()].filter(x => x.items.length >= 2);
     } else if (rest.length) aiNote = 'Turn the secretary on (Settings → Secretary) for it to suggest new cases from the rest.';
+    progress(1, 'Done.');
     return { addTo: [...addMap.values()].sort((a, b) => b.items.length - a.items.length), newCases, looked: loose.length, matched: sure.size, aiNote, model: st.model };
+  }
+  h('cases:find', async () => findCases());
+  // Find my cases in its own window, so OpenSafe can be used while the secretary works; a bar shows how far it's got
+  const cfWins = new Map(); // webContents id → { w, ac }
+  h('cases:findWindow', () => {
+    for (const j of cfWins.values()) if (!j.w.isDestroyed()) { if (j.w.isMinimized()) j.w.restore(); j.w.focus(); return true; }
+    const w = new BrowserWindow({
+      width: 900, height: 860, minWidth: 560, minHeight: 460, title: 'Find my cases · OpenSafe secretary', backgroundColor: '#f6f5f2', icon: path.join(__dirname, 'renderer', 'icon.png'), show: false, autoHideMenuBar: true,
+      webPreferences: { preload: path.join(__dirname, 'cases-preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true }
+    });
+    w.setMenuBarVisibility(false);
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    w.webContents.on('will-navigate', (e) => e.preventDefault());
+    const job = { w, ac: new AbortController() }, wcId = w.webContents.id;
+    cfWins.set(wcId, job);
+    w.on('closed', () => { job.ac.abort(); cfWins.delete(wcId); });
+    w.once('ready-to-show', () => w.show());
+    w.loadFile(path.join(__dirname, 'renderer', 'casesfind.html'));
+    return true;
   });
+  const cfJob = (e) => cfWins.get(e.sender.id);
+  const cfSend = (e, ch, d) => { if (!e.sender.isDestroyed()) e.sender.send(ch, d); };
+  const cfFlash = (e) => { const j = cfJob(e); if (j && !j.w.isDestroyed() && !j.w.isFocused()) j.w.flashFrame(true); };
+  ipcMain.handle('cf:start', async (e) => {
+    const j = cfJob(e); if (!j) return null;
+    j.ac = new AbortController();
+    try { const r = await findCases((pct, text) => cfSend(e, 'cf:progress', { pct, text }), j.ac.signal); cfFlash(e); return r; }
+    catch (err) { return { error: friendly(err).message }; }
+  });
+  ipcMain.handle('cf:stop', (e) => { const j = cfJob(e); if (j) j.ac.abort(); return true; });
+  ipcMain.handle('cf:make', async (e, plan, story) => {
+    const j = cfJob(e); if (!j) return null;
+    j.ac = new AbortController();
+    const done = [], errors = [];
+    for (const c of (Array.isArray(plan) ? plan : []).slice(0, 50)) {
+      const name = String(c.name || '').trim().slice(0, 120); const ids = (Array.isArray(c.ids) ? c.ids : []).map(String);
+      if (!name || !ids.length) continue;
+      try { if (c.isNew && !store.libraryCases().some(x => x.name.toLowerCase() === name.toLowerCase()) && !(store.data.caseList || []).some(x => x.name.toLowerCase() === name.toLowerCase())) store.saveCase({ name }); } catch (_) { /* already there */ }
+      let n = 0; for (const id of ids) { try { const en = store.getLibraryEntry(id); store.saveLibraryEntry(Object.assign({}, en, { caseName: name })); n++; } catch (err) { errors.push(err.message); } }
+      done.push({ name, n });
+    }
+    libChanged(); notifyChanged();
+    if (story && aiSettings().on) {
+      for (let i = 0; i < done.length; i++) {
+        if (j.ac.signal.aborted) break;
+        const base = i / done.length, span = 1 / done.length;
+        try { await writeStory(done[i].name, (pct, text) => cfSend(e, 'cf:progress', { pct: base + span * pct, text: `${i + 1} of ${done.length}: ${text}` }), j.ac.signal); done[i].story = true; }
+        catch (err) { if (!j.ac.signal.aborted) errors.push(`${done[i].name}: ${friendly(err).message}`); }
+      }
+      notifyChanged();
+    }
+    cfSend(e, 'cf:progress', { pct: 1, text: 'Done.' }); cfFlash(e);
+    return { done, errors };
+  });
+  ipcMain.handle('cf:open', (e, id) => { if (!cfJob(e) || !win || win.isDestroyed()) return false; if (win.isMinimized()) win.restore(); win.focus(); win.webContents.send('nav:libOpen', String(id)); return true; });
+  ipcMain.handle('cf:openCase', (e, name) => { if (!cfJob(e) || !win || win.isDestroyed()) return false; if (win.isMinimized()) win.restore(); win.focus(); win.webContents.send('nav:case', String(name)); return true; });
   h('proof:check', async (name) => {
     name = String(name || ''); const st = aiSettings(); if (!st.on) throw new Error('Turn the secretary on first (Settings → Secretary).');
     const pts = store.proofView(name); if (!pts.length) throw new Error('Add the points you need to show first.');

@@ -4,7 +4,7 @@
 // (Add as a step, tick done), waiting for, and the story with links that open each letter, email and call.
 // Run: xvfb-run -a npx electron --no-sandbox test/casestory-e2e.js <outDir>
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
-const { app } = require('electron');
+const { app, BrowserWindow } = require('electron');
 const OUT = process.argv.slice(2).find(a => a.startsWith('/')) || '/tmp/okshots/casestory';
 fs.mkdirSync(OUT, { recursive: true });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oscst-'));
@@ -39,7 +39,9 @@ const srv = http.createServer((req, res) => {
       if (/keeps "cases"/.test(sys)) { asked.push('find'); ans = { newCases: [{ name: 'CMS recalculation', why: 'All about the child maintenance calculation.', items: num(u, /CMS|Child Maintenance/) }, { name: 'Tesco', items: num(u, /Tesco/) }], addTo: [{ caseName: 'pip claim', items: num(u, /PIP/), why: 'The PIP review.' }, { caseName: 'No such case', items: [1] }] }; }
       else if (/"story"/.test(sys)) { asked.push('story'); const ns = num(u, /./); ans = { story: `CMS worked out the payments from the Army salary [${ns[0]}]. Mark asked them to use the pension and EDP instead [${ns[1]}]. They asked for evidence [${ns[2]}] and promised a decision in four weeks [${ns[3]}][99].`, where: `Waiting for CMS to decide on the recalculation [${ns[3]}].`, todo: [{ what: 'Send evidence of the pension income', by: '2026-12-04', who: 'me', refs: [ns[2]] }, { what: 'CMS to decide', by: '2026-12-23', who: 'them', refs: [ns[3], 99] }, { what: 'Bad date', by: '1999-01-01', who: 'me', refs: [] }], waiting: [{ what: 'A decision on the recalculation', since: '2026-11-25', refs: [ns[3]] }] }; }
       else ans = { summary: 'x' };
-      res.write(JSON.stringify({ message: { content: JSON.stringify(ans) }, done: false }) + '\n'); return res.end(JSON.stringify({ message: { content: '' }, done: true }) + '\n'); }
+      const txt = JSON.stringify(ans), parts = 6; let k = 0;
+      const tick = () => { if (k < parts) { res.write(JSON.stringify({ message: { content: txt.slice(Math.floor(k * txt.length / parts), Math.floor((k + 1) * txt.length / parts)) }, done: false }) + '\n'); k++; setTimeout(tick, 250); } else res.end(JSON.stringify({ message: { content: '' }, done: true }) + '\n'); };
+      return tick(); }
     res.statusCode = 404; res.end('{}');
   });
 });
@@ -57,16 +59,29 @@ app.on('browser-window-created', (_e, win) => {
     try {
       win.setSize(1360, 950); await wait(1500);
       await nav('cases'); await wait(500);
-      await js(`document.querySelector('[data-action=casesFind]').click()`);
-      for (let i = 0; i < 30; i++) { if (await js(`!!document.querySelector('#cfDlg .cfcase, #cfDlg .card.empty')`)) break; await wait(400); }
-      R.proposals = await js(`[...document.querySelectorAll('#cfDlg .cfcase')].map(c => (c.querySelector('input[name^=name_]') || {}).value + ' | ' + c.querySelector('.cfh').innerText.trim() + ' | ' + [...c.querySelectorAll('.cfi .cft')].map(b => b.innerText.replace(/\\s+/g, ' ')).join(' / '))`);
-      await shot('find.png');
-      await js(`document.getElementById('cfDlg').requestSubmit()`);
-      for (let i = 0; i < 40; i++) { await wait(500); if (await js(`document.querySelector('#view h1') && document.querySelector('#view h1').innerText.startsWith('Cases') && !document.querySelector('#cfDlg')`)) break; }
-      await wait(1500);
+      await js(`document.querySelector('[data-action=casesFind]').click()`); await wait(800);
+      const cw = BrowserWindow.getAllWindows().find(w => /Find my cases/.test(w.getTitle()));
+      R.window = cw ? cw.getTitle() : null;
+      const cjs = (code) => cw.webContents.executeJavaScript(code);
+      R.mainUsable = await js(`!document.querySelector('#modal:not(.hidden)')`); // the main window isn't blocked
+      const seen = new Set();
+      for (let i = 0; i < 60; i++) { const p = await cjs(`document.getElementById('ppct').textContent`); seen.add(p); if (await cjs(`!!document.querySelector('.case, .empty')`)) break; await wait(150); }
+      R.barSeen = [...seen];
+      R.barEnd = await cjs(`[document.getElementById('ppct').textContent, document.getElementById('pfill').style.width, document.getElementById('ptext').textContent]`);
+      R.proposals = await cjs(`[...document.querySelectorAll('.case')].map(c => ((c.querySelector('input[type=text]') || {}).value || c.querySelector('.ch b').innerText) + ' | ' + [...c.querySelectorAll('.it .t')].map(b => b.innerText.replace(/\\s+/g, ' ')).join(' / '))`);
+      fs.writeFileSync(path.join(OUT, 'find.png'), (await cw.webContents.capturePage()).toPNG());
+      await cjs(`document.getElementById('make').click()`);
+      const seen2 = new Set();
+      for (let i = 0; i < 120; i++) { seen2.add(await cjs(`document.getElementById('ppct').textContent`)); if (await cjs(`!!document.querySelector('.donecase')`)) break; await wait(150); }
+      R.storyBarSeen = [...seen2];
+      R.made = await cjs(`[...document.querySelectorAll('.donecase')].map(d => d.innerText.replace(/\\s+/g, ' '))`);
+      fs.writeFileSync(path.join(OUT, 'made.png'), (await cw.webContents.capturePage()).toPNG());
+      await wait(800);
       R.cases = await js(`window.keep.getData().then(d => d.data.library.filter(e => e.caseName).map(e => e.caseName + ': ' + e.title).sort())`);
       R.asked = asked.slice();
-      await js(`(b => { b.dataset.action = 'libCaseOpen'; b.dataset.case = 'CMS recalculation'; document.body.append(b); b.click(); b.remove(); })(document.createElement('button'))`); await wait(800);
+      await cjs(`document.querySelector('.donecase [data-case="CMS recalculation"]').click()`); await wait(800);
+      R.openedCase = await js(`document.querySelector('#view h1').innerText`);
+      cw.close(); await wait(300);
       R.story = await js(`(document.querySelector('.cstory') || {}).innerText`);
       R.refs = await js(`[...document.querySelectorAll('.cstory .sref')].map(a => a.innerText + ' ' + a.title)`);
       R.badRefGone = !/\[99\]|99/.test(await js(`document.querySelector('.cstory').innerText`));

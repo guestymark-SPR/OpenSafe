@@ -1,0 +1,29 @@
+.prog{background:#fff;border:1px solid #e3e1dc;border-radius:12px;padding:14px 16px;margin-bottom:14px}
+.prog.hidden{display:none}
+.pbar{height:14px;border-radius:8px;background:#e8ecea;overflow:hidden}
+.pfill{height:100%;width:0;border-radius:8px;background:linear-gradient(90deg,#2a7c70,#1d4d4f);transition:width .35s ease}
+.prog.done .pfill{background:#2a7c50}
+.prow{display:flex;justify-content:space-between;gap:12px;margin-top:8px;font-size:14px;color:#3c4647}
+.prow b{color:#1d4d4f;font-variant-numeric:tabular-nums}
+.lead{margin:0 0 12px;color:#3c4647}
+.case{background:#fff;border:1px solid #e3e1dc;border-radius:12px;padding:12px 14px;margin-bottom:12px}
+.ch{display:flex;align-items:center;gap:10px}
+.ch input[type=text]{flex:1;font:inherit;font-weight:650;padding:6px 10px;border:1px solid #d5d3ce;border-radius:8px}
+.pill{font-size:12px;font-weight:650;padding:2px 9px;border-radius:10px;background:#eef1f0;color:#3c4647;white-space:nowrap}
+.pill.new{background:#e1f2e8;color:#1f6b3f}
+.why{color:#77807f;font-size:13px;margin:4px 0 6px}
+.items{display:flex;flex-direction:column;gap:2px;margin-top:6px}
+.it{display:flex;gap:10px;align-items:flex-start;padding:5px 6px;border-radius:7px;cursor:pointer}
+.it:hover{background:#f3f5f4}
+.it input{margin-top:4px;flex:none}
+.it .t{flex:1;min-width:0}
+.it .t a{color:#1c2526;font-weight:600;text-decoration:none}
+.it .t a:hover{text-decoration:underline}
+.it .m{color:#77807f;font-size:13px}
+.it .r{display:block;color:#1d6b62;font-size:12.5px}
+.k{font-size:11px;color:#77807f;border:1px solid #d5d3ce;border-radius:5px;padding:0 5px;margin-right:4px;vertical-align:1px}
+.story{display:flex;align-items:center;gap:6px;font-size:14px;color:#3c4647}
+.story.hidden,.btn.hidden{display:none}
+.donecase{display:flex;justify-content:space-between;align-items:center;background:#fff;border:1px solid #e3e1dc;border-radius:10px;padding:10px 14px;margin-bottom:8px}
+.empty{background:#fff;border:1px dashed #d5d3ce;border-radius:12px;padding:18px;color:#5d6668}
+.warn{background:#fff6e5;border:1px solid #f0d9a8;border-radius:10px;padding:10px 12px;color:#6b4d0e;margin-bottom:12px}

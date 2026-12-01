@@ -1275,44 +1275,7 @@
       } else if (b.id === 'scCancel' && pages.length && confirm(`Throw away the ${pages.length} scanned page${pages.length === 1 ? '' : 's'}?`)) { await keep.scannerClear(); }
     });
   }
-  // ---------- the secretary finds your cases: what belongs together, new cases or existing ones ----------
-  async function casesFindDialog() {
-    openModal(`<div class="dialog wide" id="cfDlg"><div class="dh"><h2>${icon('users')}Find my cases</h2></div><div class="db"><p style="margin:0">Looking at your letters, emails and calls that aren't in a case yet: first for ones that clearly go with a case you have (the same conversation, the case's reference, the same sender), then the secretary reads the rest to see which belong together… this can take a few minutes on a laptop.</p></div></div>`);
-    let r; try { r = await keep.casesFind(); } catch (ex) { if ($('#cfDlg')) $('#cfDlg .db').innerHTML = `<p class="err">${esc(ex.message)}</p>`; return; }
-    if (!$('#cfDlg')) return;
-    const all = [...r.newCases.map((c, i) => Object.assign({ key: 'n' + i, isNew: true }, c)), ...r.addTo.map((c, i) => Object.assign({ key: 'a' + i, isNew: false, name: c.caseName }, c))];
-    const kindIcon = { call: 'phone', email: 'mail', sent: 'upload', letter: 'letter' };
-    $('#cfDlg').outerHTML = `<form class="dialog wide" id="cfDlg"><div class="dh"><h2>${icon('users')}Find my cases</h2></div><div class="db" style="display:block">
-      <p class="muted" style="margin-top:0">Looked at ${r.looked} letters, emails and calls not in a case${r.matched ? `: ${r.matched} clearly go with a case you have` : ''}. Each one says why it's suggested. Untick anything that doesn't belong, change a name if you like, then make the cases. Nothing moves until you do.</p>
-      ${r.aiNote ? `<p class="note">${esc(r.aiNote)}</p>` : ''}
-      ${all.length ? all.map(c => `<div class="card cfcase"><div class="cfh"><label class="switch"><input type="checkbox" name="on_${c.key}" checked></label>
-          ${c.isNew ? `<span class="pill good">New case</span><input name="name_${c.key}" value="${esc(c.name)}" maxlength="80" aria-label="Case name">` : `<span class="pill">Add to</span><b>${esc(c.name)}</b>`}</div>
-          ${c.why && !/papers don.t say/i.test(c.why) ? `<p class="faint small" style="margin:4px 0 6px">${esc(c.why)}</p>` : ''}
-          <div class="cfitems">${c.items.map(x => `<label class="cfi"><input type="checkbox" name="it_${c.key}" value="${esc(x.id)}" checked>${icon(kindIcon[x.kind] || 'letter')}<span class="cft"><b>${esc(x.title)}</b> <span class="faint">${esc([x.from, x.date && ukDate(x.date)].filter(Boolean).join(' · '))}</span>${x.why ? `<span class="cfwhy">${esc(x.why)}</span>` : ''}</span></label>`).join('')}</div></div>`).join('')
-        : '<div class="card empty">The secretary didn\'t find anything that clearly belongs together. Try again after adding more letters and emails, or put them in cases yourself.</div>'}
-      ${all.length ? `<label class="switch" style="margin-top:8px"><input type="checkbox" name="story" checked> Then write the story of each case (where we are, what needs doing, with links)</label>` : ''}</div>
-      <div class="df"><button type="button" class="btn" data-action="close">${all.length ? 'Cancel' : 'Close'}</button>${all.length ? `<button class="btn primary" type="submit">${icon('check')}Make the cases</button>` : ''}</div></form>`;
-    const f = $('#cfDlg'); if (!all.length) return;
-    f.onsubmit = async (ev) => {
-      ev.preventDefault();
-      const done = [];
-      for (const c of all) {
-        if (!f.elements['on_' + c.key].checked) continue;
-        const name = c.isNew ? f.elements['name_' + c.key].value.trim() : c.name; if (!name) continue;
-        const ids = [...f.querySelectorAll(`input[name="it_${c.key}"]:checked`)].map(x => x.value); if (!ids.length) continue;
-        if (c.isNew) { try { await keep.caseSave({ name }); } catch (_) { /* it exists already: just add to it */ } }
-        await run(() => Promise.all(ids.map(id => keep.libSave({ id, caseName: name }))));
-        done.push({ name, n: ids.length });
-      }
-      if (!done.length) { toast('Nothing was ticked'); return; }
-      const story = f.elements.story && f.elements.story.checked;
-      closeModal(); await refresh();
-      toast(`✓ ${done.map(d => `${d.name} (${d.n})`).join(', ')}`, 5000);
-      if (story) for (const d of done) { state.storyBusy = d.name.toLowerCase(); try { await keep.caseStory(d.name); } catch (ex) { toast(`⚠ ${d.name}: ${ex.message}`, 6000); } }
-      state.storyBusy = ''; await refresh();
-      if (done.length === 1) go('case', { caseName: done[0].name }); else go('cases');
-    };
-  }
+  // Find my cases opens in its own window (casesfind.html), with a bar that fills as it goes
   function mailHowDialog() {
     openModal(`<div class="dialog"><div class="dh"><h2>${icon('mail')}Saving emails to import</h2></div><div class="db">
       <p style="margin-top:0">OpenSafe keeps copies of emails you choose. It doesn't sign in to your email account, so nothing is sent or deleted there.</p>
@@ -1959,6 +1922,14 @@
     if (r) toast('The secretary is working in its own window. Carry on: it flashes in the taskbar when it\'s ready.', 5000);
   }
   // from the secretary's window: open a letter it read, or put a drafted reply into a new letter
+  keep.onNavCase((name) => { closeModal(); go('case', { caseName: name }); });
+  // the story being written: a bar on the case page fills as the secretary goes
+  keep.onCaseStoryProgress((d) => {
+    state.storyProg = d;
+    const el = $('#view .cstory .sprog'); if (!el || state.view !== 'case' || (state.caseName || '').toLowerCase() !== d.name.toLowerCase()) return;
+    const p = Math.max(Number(el.dataset.p || 0), Math.min(100, Math.round(d.pct * 100))); el.dataset.p = p;
+    el.querySelector('.pfill').style.width = p + '%'; el.querySelector('.ptext').textContent = `${d.text} ${p}%`;
+  });
   keep.onNavLibOpen((id) => {
     id = String(id || '');
     if (id.startsWith('item:')) { const a = asset(id.slice(5)); if (a) { closeModal(); go('item', { itemId: a.id }); } else toast('That item has been deleted, or it\'s in the locked vault.'); return; }
@@ -3666,8 +3637,10 @@
   function caseStoryHtml(name, list) {
     const m = caseMetaOf(name) || {}, st = m.story, ai = (state.snap.data.settings.ai || {}).on;
     const busy = state.storyBusy === name.toLowerCase();
+    const sp = busy && state.storyProg && state.storyProg.name.toLowerCase() === name.toLowerCase() ? Math.round(state.storyProg.pct * 100) : 0;
+    const bar = busy ? `<div class="sprog" data-p="${sp}"><div class="pbar"><div class="pfill" style="width:${sp}%"></div></div><span class="ptext faint small">${esc(sp && state.storyProg.text || 'The secretary is reading the case…')} ${sp}%</span><span class="faint small"> You can carry on using OpenSafe.</span></div>` : '';
     if (!st) return `<div class="card cstory empty-story">${icon('users')}<div><b>The story of this case</b><p class="muted small" style="margin:2px 0 0">The secretary reads everything in the case (letters, emails, phone calls and your replies) and writes where things stand, what needs doing and by when, and the story so far, with a link to each one it uses.</p></div>
-      <button class="btn primary" data-action="caseStory" data-case="${esc(name)}" ${busy || !list.length ? 'disabled' : ''}>${busy ? 'Writing…' : 'Write the story'}</button>${!ai ? '<span class="faint small">Set up the secretary in Settings first.</span>' : ''}</div>`;
+      <button class="btn primary" data-action="caseStory" data-case="${esc(name)}" ${busy || !list.length ? 'disabled' : ''}>${busy ? 'Writing…' : 'Write the story'}</button>${!ai ? '<span class="faint small">Set up the secretary in Settings first.</span>' : ''}${bar}</div>`;
     const byN = new Map((st.items || []).map(x => [x.n, x.id]));
     const ref = (t) => esc(t).replace(/\[(\d+)\]/g, (m, d) => { const id = byN.get(Number(d)), e = id && libEntry(id); return e ? `<a href="#" class="sref" data-action="libOpen" data-lib="${esc(id)}" title="${esc(e.title + (e.from ? ' · ' + e.from : '') + ' · ' + ukDate(onDate(e)))}">${icon(e.call ? 'phone' : isMail(e) ? 'mail' : e.sent ? 'upload' : 'letter')}${d}</a>` : ''; });
     const refList = (a) => (a || []).map(n => ref(`[${n}]`)).join('');
@@ -3676,7 +3649,7 @@
     const open = state.storyOpen === undefined ? true : state.storyOpen;
     return `<div class="card cstory">
       <div class="csh">${icon('users')}<b>Where we are</b><span class="spacer"></span><span class="faint small">Written ${ukDate(st.at.slice(0, 10))}${changed ? ` · <b>${newer > 0 ? `${newer} new item${newer === 1 ? '' : 's'}` : 'changed'} since</b>` : ''}</span>
-        <button class="btn small${changed ? ' primary' : ''}" data-action="caseStory" data-case="${esc(name)}" ${busy ? 'disabled' : ''}>${busy ? 'Writing…' : changed ? 'Update the story' : 'Write it again'}</button></div>
+        <button class="btn small${changed ? ' primary' : ''}" data-action="caseStory" data-case="${esc(name)}" ${busy ? 'disabled' : ''}>${busy ? 'Writing…' : changed ? 'Update the story' : 'Write it again'}</button></div>${bar}
       ${st.where ? `<p class="cswhere">${ref(st.where)}</p>` : ''}
       ${st.todo.length ? `<div class="csl"><b>What needs doing</b><ul class="cstodo">${st.todo.map((t, i) => `<li class="${t.done ? 'done' : ''}"><label><input type="checkbox" data-storytodo="${i}" data-case="${esc(name)}" ${t.done ? 'checked' : ''}> <span>${esc(t.what)}</span></label>
           <span class="csmeta">${t.who === 'them' ? '<span class="pill">Them</span>' : ''}${t.by ? `<span class="pill ${t.by < today && !t.done ? 'bad' : 'warn'}">${icon('calendar')}By ${ukDate(t.by)}</span>` : ''}${refList(t.refs)}
@@ -4370,6 +4343,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.76.0', 'Find my cases in its own window, with a progress bar', ['<b>Find my cases</b> opens in its own window, so you can carry on using OpenSafe. A bar fills to 100% as it goes, and the taskbar button flashes when it\'s ready; it fills again while it writes the stories of the cases you make.', 'The secretary reads them in parts of about 25, grouped by sender, which works better on a laptop.', '<b>Write the story</b> on a case shows a bar too, and you can use the rest of OpenSafe meanwhile.']],
     ['2.75.1', 'Find my cases: better suggestions', ['Before the secretary reads anything, <b>Find my cases</b> now finds what clearly goes with a case you have: the same email conversation, the case\'s reference, or the same sender. Each suggestion says why, and the secretary then looks at the rest, grouped by sender. Works without the secretary too.', 'The ticks in Find my cases are the right size again, and "The papers don\'t say" no longer shows as a reason.']],
     ['2.75.0', 'The secretary builds your cases and tells their story', ['<b>Cases → Find my cases…</b>: the secretary reads your letters, emails and calls that aren\'t in a case and suggests new cases for what belongs together, and what belongs to cases you have. You tick what\'s right; nothing moves until you say.', 'At the top of a case, <b>Write the story</b>: where we are, what needs doing and by when (Add as a step, tick when done), what you\'re waiting for, and the story so far, with a numbered link on every fact that opens the letter, email or call it came from. <b>Update the story</b> when new things arrive.']],
     ['2.74.0', 'Scan from your scanner', ['<b>Documents → More → Scan from a scanner on this PC…</b>: the glass or the feeder, colour or greyscale, as many pages as you like, put in order, saved as one PDF document whose words OpenSafe reads. It uses Windows\' own scanning, so nothing else is installed.']],
@@ -6613,8 +6587,8 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
           let n = 0; for (const a of pick.filter(a => !a.kept)) { const r = await run(() => keep.libMailAttachment(a.id, a.fileId, a.index, 'doc')); if (r && r.added) n++; }
           toast(n ? `✓ ${n} added to Documents, each with its email's sender and date` : 'They were already kept', 4000); state.attPick.clear(); state.mailAtts = null; await refresh(); break; }
         case 'scanPc': closeMenus(); scanPcDialog(); break;
-        case 'caseStory': { const name = act.dataset.case; if (!(await aiReady())) break; state.storyBusy = name.toLowerCase(); render();
-          toast('The secretary is reading the case… this can take a minute or two.', 6000);
+        case 'caseStory': { const name = act.dataset.case; if (!(await aiReady())) break; state.storyBusy = name.toLowerCase(); state.storyProg = null; render();
+          // it carries on in the background: the bar on the case shows how far it's got
           try { await keep.caseStory(name); await refresh(); toast('✓ The story is written. Check it against the letters it links to.', 4000); } catch (ex) { toast('⚠ ' + ex.message, 6000); }
           state.storyBusy = ''; render(); break; }
         case 'storyStep': { const name = act.dataset.case, m = caseMetaOf(name), t = m && m.story && m.story.todo[Number(act.dataset.i)]; if (!t) break;
@@ -6622,7 +6596,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
           if (plan.tasks.some(x => x.text.toLowerCase() === t.what.toLowerCase())) { toast('It\'s already a step in the Plan'); break; }
           plan.tasks.push({ id: pid(), text: t.what.slice(0, 300), due: t.by || '', cost: 0, who: t.who === 'them' ? 'Them' : 'Me', done: false, doneAt: '', node: '' });
           const ok = await run(() => keep.planSave(target, plan), `✓ Added to the Plan${t.by ? ', with a reminder for ' + ukDate(t.by) : ''}`); if (ok) await refresh(); break; }
-        case 'casesFind': casesFindDialog(); break;
+        case 'casesFind': closeMenus(); await run(() => keep.casesFindWindow()); break;
         case 'mailSoloBack': state.mailSolo = false; state.mailSel = ''; render(); break;
         case 'mailSeen': { closeMenus(); await mailSetSeen(JSON.parse(act.dataset.ids), !!act.dataset.v); toast(act.dataset.v ? 'Marked as read' : 'Marked as unread', 1800); break; }
         case 'mailReply': await run(() => keep.openLink(act.dataset.href)); break;
