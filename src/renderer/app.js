@@ -720,6 +720,7 @@
     const head = bare ? '' : `<div class="head"><h1>${L.title}</h1><span class="sub">${all.length} ${all.length === 1 ? L.one : L.many}</span><span class="spacer"></span>
       <button class="btn askbtn" data-action="libAsk" title="Ask anything about your papers, items and projects">${icon('users')}Ask the secretary…</button>
       ${dd('More', [kind === 'document' && { label: 'New case…', action: 'libCaseNew', icon: 'clipboard' }, kind === 'document' && { label: 'Log a phone call…', action: 'libCallNew', icon: 'phone' }, kind === 'document' && '-',
+        kind === 'document' && { label: 'Scan from a scanner on this PC…', action: 'scanPc', icon: 'scan' },
         { label: 'Find documents on this PC…', action: 'pcFind', icon: 'search' },
         { label: `Add a folder of ${kind === 'data' ? 'files' : 'documents'} from the PC…`, action: 'libAddFolder', data: { kind }, icon: 'folder' },
         { label: 'Import emails from a mailbox file (.mbox)…', action: 'mboxImport', data: { kind }, icon: 'mail' }, binN && '-', binN && { label: `Deleted (${binN})`, action: 'libBin', data: { kind }, icon: 'trash' }])}
@@ -1229,6 +1230,50 @@
       toast(`✓ Rule saved${f.runNow.checked ? `: it changed ${n} email${n === 1 ? '' : 's'}` : ''}`, 3500);
       await refresh(); mailRulesDialog();
     };
+  }
+  // ---------- scan from a scanner on this PC: pages pile up, then save them as one document ----------
+  async function scanPcDialog() {
+    const st = lsGet('scanPc', { id: '', source: 'flatbed', mode: 'grey', dpi: 300 });
+    openModal(`<div class="dialog wide" id="scDlg"><div class="dh"><h2>${icon('scan')}Scan a document</h2></div><div class="db" style="display:block">
+      <div class="scgrid"><label class="f">Scanner<select id="scDev"><option value="">Looking for scanners…</option></select></label>
+        <label class="f">Paper from<select id="scSrc"><option value="flatbed" ${st.source === 'flatbed' ? 'selected' : ''}>The glass (one page at a time)</option><option value="feeder" ${st.source === 'feeder' ? 'selected' : ''}>The feeder (all the pages in it)</option></select></label>
+        <label class="f">Colour<select id="scMode"><option value="grey" ${st.mode === 'grey' ? 'selected' : ''}>Greyscale (most letters)</option><option value="colour" ${st.mode === 'colour' ? 'selected' : ''}>Colour</option><option value="text" ${st.mode === 'text' ? 'selected' : ''}>Black and white (smallest)</option></select></label>
+        <label class="f">Quality<select id="scDpi">${[[200, 'Good (200 dpi)'], [300, 'Best for reading the words (300 dpi)'], [600, 'Very fine (600 dpi, slow)']].map(([v, l]) => `<option value="${v}" ${Number(st.dpi) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+      <p class="acts" style="margin:6px 0 10px"><button class="btn primary" id="scGo">${icon('scan')}Scan</button><span class="faint small" id="scMsg">Put the page on the glass (or the pages in the feeder), then press Scan. Scan again to add more pages.</span></p>
+      <div id="scPages" class="scpages"></div>
+      <label class="f" style="margin-top:10px">Title<input id="scTitle" maxlength="180" placeholder="e.g. CMS letter 20 November 2026"></label>
+      <p class="faint small" style="margin:6px 0 0">Uses Windows' own scanning (the same as Windows Fax and Scan), so any scanner that works with Windows should work. The pages become one PDF in Documents, and OpenSafe reads the words in it.</p></div>
+      <div class="df"><button class="btn" data-action="close" id="scCancel">Cancel</button><button class="btn primary" id="scSave" disabled>${icon('check')}Save as one document</button></div></div>`);
+    const d = $('#scDlg'), msg = (t, bad) => { const m = $('#scMsg'); if (m) { m.textContent = t; m.style.color = bad ? 'var(--bad)' : ''; } };
+    let pages = [];
+    const show = () => {
+      $('#scPages').innerHTML = pages.length ? pages.map((p, i) => `<figure class="scpg"><img src="${p.url}" alt="Page ${i + 1}"><figcaption>Page ${i + 1}
+        <span>${i ? `<button class="btn small ghost" data-scmove="${i}" data-by="-1" title="Move earlier">←</button>` : ''}${i < pages.length - 1 ? `<button class="btn small ghost" data-scmove="${i}" data-by="1" title="Move later">→</button>` : ''}<button class="btn small ghost" data-scdel="${i}" title="Take this page out">${icon('trash')}</button></span></figcaption></figure>`).join('') : '';
+      $('#scSave').disabled = !pages.length;
+    };
+    try { pages = await keep.scannerPages(); show(); } catch (_) { /* none yet */ }
+    try {
+      const list = await keep.scannerList();
+      const sel = $('#scDev'); if (!sel) return;
+      if (!list || !list.length) { sel.innerHTML = '<option value="">No scanner found</option>'; msg('Windows can\'t see a scanner. Check it\'s switched on and connected (and set up in Windows: Settings → Bluetooth & devices → Printers & scanners), then open this again.', true); $('#scGo').disabled = true; return; }
+      sel.innerHTML = list.map(x => `<option value="${esc(x.id)}" ${x.id === st.id ? 'selected' : ''}>${esc(x.name || 'Scanner')}</option>`).join('');
+    } catch (e) { $('#scDev').innerHTML = '<option value="">No scanner</option>'; $('#scGo').disabled = true; msg(e.message, true); return; }
+    d.addEventListener('click', async (ev) => {
+      const b = ev.target.closest('button'); if (!b) return;
+      if (b.id === 'scGo') {
+        const opts = { id: $('#scDev').value, source: $('#scSrc').value, mode: $('#scMode').value, dpi: Number($('#scDpi').value) };
+        lsSet('scanPc', opts); b.disabled = true; msg('Scanning… this can take a little while.');
+        try { const before = pages.length; pages = await keep.scannerScan(opts); show(); msg(`✓ ${pages.length - before} page${pages.length - before === 1 ? '' : 's'} scanned. Scan again to add more, or save.`); }
+        catch (e) { msg(e.message, true); }
+        b.disabled = false;
+      } else if (b.dataset.scdel !== undefined) { pages = await keep.scannerRemove(Number(b.dataset.scdel)); show(); }
+      else if (b.dataset.scmove !== undefined) { pages = await keep.scannerMove(Number(b.dataset.scmove), Number(b.dataset.by)); show(); }
+      else if (b.id === 'scSave') {
+        b.disabled = true; msg('Saving…');
+        try { const r = await keep.scannerSave({ title: $('#scTitle').value }); closeModal(); await libAfterAdd(r, 'document', ''); }
+        catch (e) { msg(e.message, true); b.disabled = false; }
+      } else if (b.id === 'scCancel' && pages.length && confirm(`Throw away the ${pages.length} scanned page${pages.length === 1 ? '' : 's'}?`)) { await keep.scannerClear(); }
+    });
   }
   function mailHowDialog() {
     openModal(`<div class="dialog"><div class="dh"><h2>${icon('mail')}Saving emails to import</h2></div><div class="db">
@@ -4257,6 +4302,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.74.0', 'Scan from your scanner', ['<b>Documents → More → Scan from a scanner on this PC…</b>: the glass or the feeder, colour or greyscale, as many pages as you like, put in order, saved as one PDF document whose words OpenSafe reads. It uses Windows\' own scanning, so nothing else is installed.']],
     ['2.73.0', 'Attachments, and evidence PDFs of emails', ['<b>Emails → Attachments</b>: every attachment of every email in one list, with who sent it, the email it came with, and whether it\'s already kept in Documents (by its contents). Filter it, tick several, then <b>Add to Documents</b> or <b>Save to a folder…</b>.', 'A conversation\'s <b>⋯ → Evidence PDF (with attachments)…</b>: each email with its attachments straight after it, each after a page saying which email it came with. Bundle PDFs with emails in them have the same option.']],
     ['2.72.0', 'The secretary reads your emails; email rules', ['New emails are read by the secretary in the background: the reading pane shows what each is about, what to do and by when, any appointment and its case, with Remind me, Add to calendar and Put in case. The list shows <b>Reply needed</b>, <b>Pay</b> and the like. Older emails: <b>Ask the secretary to read it</b>.', '<b>Rules</b>, like Outlook\'s (⚙ → Rules…, or an email\'s ⋯ → Make a rule for emails like this…): who it\'s from, words in the subject or the email, attachments → move to a folder, flag, put in a case, mark read. They run on every email you import, and <b>Run now</b> runs them on the ones you have.', 'Importing emails now stays on the Emails page.']],
     ['2.71.0', 'Emails, like Outlook', ['A command bar along the top (Import, Delete, Move to, Flag, Mark done, Read/Unread, Case, View…), the folder pane, the message list and the reading pane.', '<b>Drag the dividers</b> to make columns wider or narrower; <b>«</b> hides the folder pane; <b>View ▾</b> puts the reading pane on the right, at the bottom, or hides it. Your layout is remembered.', '<b>Unread</b> emails are bold until you open them, with counts in the folder pane and the sidebar. <b>Ctrl+click</b> or <b>Shift+click</b> to pick several; quick flag, read and delete buttons on each row; Delete, Insert, Ctrl+Q and Ctrl+U keys.', '<b>Reply</b> opens your own email app with the address and subject filled in. Long Exchange addresses are tidied, and nothing scrolls sideways any more.']],
@@ -6496,6 +6542,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
           if (act.dataset.how === 'save') { const n = await run(() => keep.mailAttSaveMany(pick.map(a => ({ id: a.id, fileId: a.fileId, index: a.index })))); if (n) toast(`✓ ${n} saved`, 3000); break; }
           let n = 0; for (const a of pick.filter(a => !a.kept)) { const r = await run(() => keep.libMailAttachment(a.id, a.fileId, a.index, 'doc')); if (r && r.added) n++; }
           toast(n ? `✓ ${n} added to Documents, each with its email's sender and date` : 'They were already kept', 4000); state.attPick.clear(); state.mailAtts = null; await refresh(); break; }
+        case 'scanPc': closeMenus(); scanPcDialog(); break;
         case 'mailSoloBack': state.mailSolo = false; state.mailSel = ''; render(); break;
         case 'mailSeen': { closeMenus(); await mailSetSeen(JSON.parse(act.dataset.ids), !!act.dataset.v); toast(act.dataset.v ? 'Marked as read' : 'Marked as unread', 1800); break; }
         case 'mailReply': await run(() => keep.openLink(act.dataset.href)); break;

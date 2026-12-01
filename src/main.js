@@ -1246,6 +1246,36 @@ function registerIpc() {
     shell.openPath(r.filePaths[0]);
     return n;
   });
+  // ---------- scanning from a scanner on this PC (Windows Image Acquisition); pages wait here until saved as one PDF ----------
+  const wia = require('./scan');
+  let wiaPages = []; // [{ buf }] scanned so far for the document being made
+  onLock.push(() => { wiaPages = []; });
+  h('scanner:list', () => wia.runPs(wia.listScript(), { timeout: 60000 }));
+  h('scanner:scan', async (opts) => {
+    opts = opts || {};
+    if (!opts.id) throw new Error('Choose a scanner first.');
+    const tmp = fs.mkdtempSync(path.join(app.getPath('temp'), 'opensafe-scan-'));
+    try {
+      const r = await wia.runPs(wia.scanScript({ id: String(opts.id), dir: tmp, source: opts.source === 'feeder' ? 'feeder' : 'flatbed', mode: ['colour', 'grey', 'text'].includes(opts.mode) ? opts.mode : 'grey', dpi: Number(opts.dpi) || 300 }));
+      if (!r || !r.pages) throw new Error(wia.friendly((r && r.error) || 'Nothing was scanned.'));
+      for (let i = 1; i <= r.pages; i++) { const f = path.join(tmp, `page-${i}.jpg`); if (fs.existsSync(f)) wiaPages.push({ buf: fs.readFileSync(f) }); }
+      return wiaPagesView();
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  });
+  const wiaPagesView = () => wiaPages.map((p, i) => ({ i, size: p.buf.length, url: 'data:image/jpeg;base64,' + p.buf.toString('base64') }));
+  h('scanner:pages', () => wiaPagesView());
+  h('scanner:move', (i, by) => { i = Number(i); const j = i + (Number(by) < 0 ? -1 : 1); if (wiaPages[i] && wiaPages[j]) [wiaPages[i], wiaPages[j]] = [wiaPages[j], wiaPages[i]]; return wiaPagesView(); });
+  h('scanner:remove', (i) => { wiaPages.splice(Number(i), 1); return wiaPagesView(); });
+  h('scanner:clear', () => { wiaPages = []; return true; });
+  h('scanner:save', async (opts) => {
+    opts = opts || {};
+    if (!wiaPages.length) throw new Error('Scan a page first.');
+    const pdf = await wia.imagesToPdf(wiaPages.map(p => p.buf));
+    const title = String(opts.title || '').trim().slice(0, 180) || `Scan ${new Date().toISOString().slice(0, 10)}`;
+    const res = await addLibraryBuffers('document', [{ name: title.replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.pdf', buf: pdf }], '', { title });
+    if (res.added) wiaPages = [];
+    return res;
+  });
   h('mail:prep', (id) => { store.mailPrepWant(String(id)); libChanged(); inboxSoon(300); return true; });
   h('mail:rules', () => store.mailRules());
   h('mail:ruleSave', (r) => { const x = store.saveMailRule(r || {}); notifyChanged(); return x; });

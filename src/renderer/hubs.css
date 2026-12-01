@@ -638,3 +638,10 @@ body.resizing iframe{pointer-events:none}
 .matt-t .ellc{min-width:0;overflow:hidden}
 .matt-t .ellc .matt{max-width:100%}
 .matt-t .ellc a.ell,.matt-t .ellc span.ell{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* scan from a scanner on this PC (2.74) */
+.scgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.scpages{display:flex;flex-wrap:wrap;gap:10px;max-height:42vh;overflow:auto}
+.scpg{margin:0;width:150px;border:1px solid var(--line);border-radius:8px;padding:6px;background:var(--surface2)}
+.scpg img{width:100%;height:190px;object-fit:contain;background:#fff;border-radius:4px;display:block}
+.scpg figcaption{display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-top:4px}
+@media (max-width:900px){.scgrid{grid-template-columns:1fr 1fr}}

@@ -143,6 +143,8 @@ Adding: **Add document…** or **Add files…**, or drag files anywhere onto the
 
 **Scanning paper letters:** use **Scan → Scan a document** in OpenSafe Capture on your phone (see below). Each scan arrives as one PDF in Documents.
 
+**Scanning on the PC (2.74):** **Documents → More → Scan from a scanner on this PC…** scans through Windows' own scanning (Windows Image Acquisition, the same as Windows Fax and Scan), so a scanner that Windows can scan from should work; nothing extra is installed. Choose the scanner, the glass (one page at a time) or the feeder (all the pages in it), colour, greyscale or black and white, and the quality (300 dpi is best for reading the words). Scan as many times as you need, put the pages in order or take one out, give it a title, and **Save as one document**: the pages become one PDF in Documents, and OpenSafe reads the words in it. If Windows can't see the scanner, check it's switched on and set up in Windows (Settings → Bluetooth & devices → Printers & scanners). Tested with a stand-in scanner only; the first real scanner it meets is yours.
+
 **Search:** OpenSafe reads the words inside the files on this PC, with no internet, in the background after you add them, so the search box finds words in letters, not just titles. It reads:
 - PDFs (and scanned PDFs with no text, by reading the page picture);
 - photos and scans of pages (JPG, PNG, WebP, BMP);
