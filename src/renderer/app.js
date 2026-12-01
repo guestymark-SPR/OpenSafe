@@ -326,6 +326,7 @@
         <label class="switch s3" style="font-weight:500;display:flex;gap:10px"><input type="checkbox" name="numbers" checked> Page numbers on every page (“Page 3 of 40”)</label>
         ${state.view === 'case' && title ? `<label class="switch s3" style="font-weight:500;display:flex;gap:10px"><input type="checkbox" name="caseSummary" checked> The case's summary and chronology after the contents page, with document numbers</label>` : ''}
         ${state.view === 'case' && title && ((caseMetaOf(state.caseName) || {}).proof || []).length ? `<label class="switch s3" style="font-weight:500;display:flex;gap:10px"><input type="checkbox" name="proof" checked> What I need to prove, with the document numbers that show each point</label>` : ''}
+        ${entries.some(isMail) ? `<label class="switch s3" style="font-weight:500;display:flex;gap:10px"><input type="checkbox" name="attachments" checked> Each email's attachments after it (PDFs, pictures, Word and Excel files), each with a page saying which email it came with</label>` : ''}
         ${entries.some(e => (e.marks || []).length) ? `<label class="switch s3" style="font-weight:500;display:flex;gap:10px"><input type="checkbox" name="marks"> Show my highlights, with my notes listed on the contents page</label>` : ''}
         <details class="s3 hidebox" ${lsGet('redactOn', false) ? 'open' : ''}><summary><b>Hide private details</b> <span class="faint">(optional)</span></summary>
           <p class="faint small" style="margin:6px 0">Blacks out what you choose on every page of this PDF. Your own copies aren't changed. Pages become pictures, so the PDF is bigger and its text can't be copied.</p>
@@ -341,6 +342,7 @@
       if (el.caseSummary && el.caseSummary.checked) { opts.caseSummary = true; opts.caseName = state.caseName; }
       if (el.proof && el.proof.checked) { opts.proof = true; opts.caseName = state.caseName; }
       if (el.marks) opts.marks = el.marks.checked;
+      if (el.attachments) opts.attachments = el.attachments.checked;
       const kinds = ['ni', 'bank', 'card', 'phone', 'email'].filter(k => el['hide_' + k].checked);
       const words = el.hideWords.value.split(/\n+/).map(w => w.trim()).filter(Boolean);
       const on = f.querySelector('.hidebox').open && (kinds.length || words.length);
@@ -910,6 +912,53 @@
           ${open && f ? `<div class="mbody" data-lib="${esc(e.id)}" data-file="${esc(f.id)}"><div class="faint small mload">Opening…</div></div>` : ''}</div>`;
       }).join('')}`;
   }
+  // ---------- Emails → Attachments: every attachment in one list, like Outlook's Files ----------
+  const ATT_TYPES = [['', 'All kinds'], ['pdf', 'PDFs'], ['pic', 'Pictures'], ['doc', 'Word and text'], ['sheet', 'Spreadsheets'], ['other', 'Other']];
+  const attType = (n) => { const k = fileKind(n)[0]; return k === 'PDF' ? 'pdf' : k === 'Photo' ? 'pic' : k === 'Document' ? 'doc' : k === 'Spreadsheet' ? 'sheet' : 'other'; };
+  async function mailAttsLoad() { state.mailAttsBusy = true; try { state.mailAtts = await keep.mailAttachments(); } catch (e) { state.mailAtts = []; toast('⚠ ' + e.message, 5000); } state.mailAttsBusy = false; if (state.view === 'files' && state.mailBox === 'atts') render(); }
+  function mailAttsHtml() {
+    if (!state.mailAtts) { if (!state.mailAttsBusy) setTimeout(mailAttsLoad, 0); return `<section class="mailcol mattcol"><div class="mailempty">${icon('clip')}<p>Looking through your emails for attachments…</p></div></section>`; }
+    const f = state.attF = state.attF || { type: '', from: '', q: '', kept: '' };
+    const all = state.mailAtts;
+    const froms = [...new Set(all.map(a => a.from).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en-GB'));
+    const q = f.q.toLowerCase();
+    const list = all.filter(a => (!f.type || attType(a.name) === f.type) && (!f.from || a.from === f.from) && (!q || (a.name + ' ' + a.subject + ' ' + a.from).toLowerCase().includes(q)) && (!f.kept || (f.kept === 'no' ? !a.kept : !!a.kept)))
+      .sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+    state.attShown = list;
+    const pick = state.attPick = state.attPick || new Set(), key = (a) => a.id + '|' + a.index;
+    const opt = (k, v, l) => ({ label: (String(f[k] || '') === v ? '✓ ' : '\u2003 ') + l, action: 'attF', data: { k, v } });
+    const notKept = list.filter(a => !a.kept).length;
+    return `<section class="mailcol mattcol" aria-label="Attachments">
+      <div class="mlhead"><div class="mlt"><b>Attachments</b><span class="faint small">${list.length} of ${all.length}${notKept ? ` · ${notKept} not in Documents yet` : ''}</span></div>
+        <div class="mlbar"><div class="sidesearch libsearch" style="flex:1;min-width:200px">${icon('search')}<input id="attQ" type="search" placeholder="Search names, subjects and senders" value="${esc(f.q)}" autocomplete="off"></div>
+          ${dd(ATT_TYPES.find(x => x[0] === f.type)[1], ATT_TYPES.map(([v, l]) => opt('type', v, l)), { cls: 'btn small', align: 'left' })}
+          ${froms.length > 1 ? dd(f.from ? 'From ' + f.from : 'From anyone', [opt('from', '', 'Anyone'), ...froms.map(x => opt('from', x, x))], { cls: 'btn small', align: 'left', scroll: true }) : ''}
+          ${dd(f.kept === 'no' ? 'Not in Documents' : f.kept === 'yes' ? 'Already kept' : 'Kept or not', [opt('kept', '', 'Kept or not'), opt('kept', 'no', 'Not in Documents yet'), opt('kept', 'yes', 'Already kept somewhere')], { cls: 'btn small', align: 'left' })}
+          <button class="btn small" data-action="attRefresh" title="Look again">↻</button></div>
+        <div class="mlbar"><span class="faint small">${pick.size ? `${pick.size} ticked` : 'Tick some to save or add them together'}</span><span class="spacer"></span>
+          <button class="btn small" data-action="attBulk" data-how="doc" ${pick.size ? '' : 'disabled'}>${icon('letter')}Add to Documents</button><button class="btn small" data-action="attBulk" data-how="save" ${pick.size ? '' : 'disabled'}>${icon('download')}Save to a folder…</button></div></div>
+      <div class="maillist mattlist">${list.length ? `<table class="matt-t"><thead><tr><th><input type="checkbox" data-attall="1" aria-label="Tick all" ${list.length && list.every(a => pick.has(key(a))) ? 'checked' : ''}></th><th>Name</th><th>From</th><th>Email</th><th>Date</th><th>Kept</th><th></th></tr></thead><tbody>
+        ${list.slice(0, 1000).map(a => `<tr><td><input type="checkbox" data-attpick="${esc(key(a))}" ${pick.has(key(a)) ? 'checked' : ''} aria-label="Tick ${esc(a.name)}"></td>
+          <td class="ellc"><button type="button" class="matt" data-action="mailAtt" data-how="open" data-lib="${esc(a.id)}" data-file="${esc(a.fileId)}" data-i="${a.index}" title="Open ${esc(a.name)}">${icon(fileKind(a.name)[1])}<span class="ell">${esc(a.name)}</span></button><span class="faint small">${fileSize(a.size)}</span></td>
+          <td class="ellc"><span class="ell">${esc(a.from)}</span></td>
+          <td class="ellc"><a href="#" class="ell" data-action="attEmail" data-lib="${esc(a.id)}" title="Show the email">${esc(a.subject || '(no subject)')}</a></td>
+          <td class="nowrap faint small">${esc(mailWhen(a.at || ''))}</td>
+          <td>${a.kept ? `<a href="#" class="pill good" data-action="libOpen" data-lib="${esc(a.kept.id)}" title="${esc(a.kept.title)}">${icon('check')}${a.kept.kind === 'document' ? 'In Documents' : 'Kept'}</a>` : `<button class="btn small" data-action="mailAtt" data-how="doc" data-lib="${esc(a.id)}" data-file="${esc(a.fileId)}" data-i="${a.index}">${icon('letter')}Add</button>`}</td>
+          <td><button class="btn small ghost iconbtn" data-action="mailAtt" data-how="save" data-lib="${esc(a.id)}" data-file="${esc(a.fileId)}" data-i="${a.index}" title="Save a copy…">${icon('download')}</button></td></tr>`).join('')}</tbody></table>`
+        : `<div class="mailnone faint">${all.length ? 'No attachments match.' : 'None of your emails have attachments.'}</div>`}</div></section>`;
+  }
+  let attQTimer = null;
+  function mailAttsWire() {
+    const col = $('#view .mattcol'); if (!col) return;
+    const q = $('#attQ', col); if (q) q.oninput = () => { clearTimeout(attQTimer); attQTimer = setTimeout(() => { state.attF.q = q.value; render(); const n = $('#attQ'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
+    col.onchange = (ev) => {
+      const t = ev.target; state.attPick = state.attPick || new Set();
+      if (t.dataset.attpick) { if (t.checked) state.attPick.add(t.dataset.attpick); else state.attPick.delete(t.dataset.attpick); }
+      else if (t.dataset.attall) { for (const a of state.attShown || []) { const k = a.id + '|' + a.index; if (t.checked) state.attPick.add(k); else state.attPick.delete(k); } }
+      else return;
+      render();
+    };
+  }
   function mailRailHtml(mails, other) {
     const n = (fn) => mails.filter(fn).length, un = (fn) => mails.filter(e => fn(e) && mailUnread(e)).length;
     const b = state.mailBox || 'all';
@@ -920,7 +969,7 @@
     const showS = state.mailAllSenders ? senders : senders.slice(0, 8);
     return `<nav class="mrail" aria-label="Email folders">
       <div class="mrh first"><span>Favourites</span><button type="button" class="iconbtn btn ghost small" data-action="mailLayout" data-k="rail" data-v="" title="Hide the folder pane" aria-label="Hide the folder pane">${icon('back')}</button></div>
-      ${box('all', 'mail', 'All emails', mails.length, un(() => true))}${box('unread', 'mail', 'Unread', 0, n(mailUnread))}${box('flag', 'flag', 'Flagged', n(e => e.flag === 'flag'), 0, { flag: 'flag' })}${box('done', 'check', 'Done', n(e => e.flag === 'done'), 0, { flag: 'done' })}
+      ${box('all', 'mail', 'All emails', mails.length, un(() => true))}${box('unread', 'mail', 'Unread', 0, n(mailUnread))}${box('flag', 'flag', 'Flagged', n(e => e.flag === 'flag'), 0, { flag: 'flag' })}${box('done', 'check', 'Done', n(e => e.flag === 'done'), 0, { flag: 'done' })}${box('atts', 'clip', 'Attachments', mails.reduce((k, e) => k + ((e.email && e.email.atts) || 0), 0), 0)}
       <div class="mrh"><span>Folders</span><button type="button" class="iconbtn btn ghost small" data-action="mailNewFolder" title="New folder" aria-label="New folder">${icon('plus')}</button></div>
       ${box('none', 'mail', 'Not in a folder', n(e => !mailFolder(e)), un(e => !mailFolder(e)), { kind: 'data', folder: '' })}
       ${folders.map(f => box('f:' + f, 'folder', f.split(' / ').pop(), n(inF(f)), un(inF(f)), { kind: 'data', folder: f }, f.split(' / ').length - 1, f)).join('')}
@@ -931,7 +980,7 @@
   }
   function mailBoxLabel() {
     const b = state.mailBox || 'all';
-    return b === 'all' ? 'All emails' : b === 'unread' ? 'Unread' : b === 'flag' ? 'Flagged' : b === 'done' ? 'Done' : b === 'none' ? 'Not in a folder' : b.slice(2).split(' / ').pop();
+    return b === 'atts' ? 'Attachments' : b === 'all' ? 'All emails' : b === 'unread' ? 'Unread' : b === 'flag' ? 'Flagged' : b === 'done' ? 'Done' : b === 'none' ? 'Not in a folder' : b.slice(2).split(' / ').pop();
   }
   function mailRibbon(binN) {
     const L = mailLayout(), sel = mailTargets(), n = sel.length, none = !n;
@@ -950,7 +999,7 @@
       ${b(unread ? 'read' : 'unread', 'mail', unread ? 'Mark as read' : 'Mark as unread', unread ? 'Mark as read (Ctrl+Q)' : 'Mark as unread (Ctrl+U)', none)}
       ${b('case', 'clipboard', 'Case', 'Put in a case', none)}
       ${none ? '' : dd('', [{ head: n > 1 ? `${n} conversations` : 'This conversation' }, { label: 'Flag with a reply-by date…', action: 'mailCmd', icon: 'bell', data: { cmd: 'flagdate' } }, { label: 'Link to an item…', action: 'mailCmd', icon: 'box', data: { cmd: 'link' } },
-        { label: 'Keep a copy on my phone', action: 'mailCmd', icon: 'phone', data: { cmd: 'phone' } }, { label: 'Bundle PDF…', action: 'mailCmd', icon: 'printer', data: { cmd: 'bundle' } }, { label: 'Explain the newest email (secretary)', action: 'mailCmd', icon: 'users', data: { cmd: 'explain' } }], { cls: 'rbtn', iconName: 'more', title: 'More commands' })}
+        { label: 'Keep a copy on my phone', action: 'mailCmd', icon: 'phone', data: { cmd: 'phone' } }, { label: 'Evidence PDF (with attachments)…', action: 'mailCmd', icon: 'printer', data: { cmd: 'bundle' } }, { label: 'Explain the newest email (secretary)', action: 'mailCmd', icon: 'users', data: { cmd: 'explain' } }], { cls: 'rbtn', iconName: 'more', title: 'More commands' })}
       ${n > 1 ? `<span class="rpicked">${n} selected <button type="button" class="btn small ghost" data-action="mailCmd" data-cmd="unpick">Clear</button></span>` : ''}
       <span class="rspace"></span>
       ${dd('View', [{ head: 'Layout' }, { label: chk(L.rail, 'Folder pane'), action: 'mailLayout', data: { k: 'rail', v: L.rail ? '' : '1' } }, { label: chk(L.preview, 'Preview text in the list'), action: 'mailLayout', data: { k: 'preview', v: L.preview ? '' : '1' } },
@@ -980,7 +1029,7 @@
         ${mailHowHtml()}
         ${vaultLocked ? `<p class="note" style="margin-bottom:0">Some emails may be in the vault. <a href="#" data-nav="vault">Unlock the vault</a> to see them.</p>` : ''}</div>`;
     const b = state.mailBox;
-    if (b && !['all', 'unread', 'flag', 'done', 'none'].includes(b) && !mails.some(e => b.startsWith('f:') ? (mailFolder(e) === b.slice(2) || mailFolder(e).startsWith(b.slice(2) + ' / ')) : mailSender(e).toLowerCase() === b.slice(2).toLowerCase()) && !(b.startsWith('f:') && mailFolderList().includes(b.slice(2)))) state.mailBox = 'all';
+    if (b && !['all', 'unread', 'flag', 'done', 'none', 'atts'].includes(b) && !mails.some(e => b.startsWith('f:') ? (mailFolder(e) === b.slice(2) || mailFolder(e).startsWith(b.slice(2) + ' / ')) : mailSender(e).toLowerCase() === b.slice(2).toLowerCase()) && !(b.startsWith('f:') && mailFolderList().includes(b.slice(2)))) state.mailBox = 'all';
     const threads = mailThreads();
     if (!threads.some(t => t.key === state.mailSel)) state.mailSel = L.pane === 'off' ? '' : (threads.length ? threads[0].key : '');
     if (state.mailPicked) for (const k of [...state.mailPicked]) if (!threads.some(t => t.key === k)) state.mailPicked.delete(k);
@@ -1005,7 +1054,7 @@
           <div class="maillist" id="mailList" role="listbox" aria-multiselectable="true" aria-label="Conversations">${mailListHtml(threads)}</div></section>`;
     const read = `<section class="mailread" id="mailRead" aria-label="Reading pane">${mailReadHtml(sel, solo)}</section>`;
     const split = (k, dir) => `<div class="msplit ${dir}" data-split="${k}" role="separator" aria-orientation="${dir === 'h' ? 'horizontal' : 'vertical'}" tabindex="0" title="Drag to resize · double-click to reset"></div>`;
-    const main = solo ? read : L.pane === 'off' ? list : L.pane === 'bottom' ? `<div class="mailmain bottom">${list}${split('listH', 'h')}${read}</div>` : `<div class="mailmain right">${list}${split('listW', 'v')}${read}</div>`;
+    const main = b === 'atts' ? mailAttsHtml() : solo ? read : L.pane === 'off' ? list : L.pane === 'bottom' ? `<div class="mailmain bottom">${list}${split('listH', 'h')}${read}</div>` : `<div class="mailmain right">${list}${split('listW', 'v')}${read}</div>`;
     return title + mailRibbon(binN) + `
       ${reading ? `<p class="faint small mnote">${icon('search')}Reading the words in ${reading} email${reading === 1 ? '' : 's'}… They can be searched once this finishes.</p>` : ''}
       ${vaultLocked ? `<p class="faint small mnote">${icon('lock')}Anything in the vault is hidden. <a href="#" data-nav="vault">Unlock the vault</a> to see and search it.</p>` : ''}
@@ -1100,7 +1149,7 @@
     if (cmd === 'case') return fire('libCaseSet', { ids: json });
     if (cmd === 'link') return fire('libLinkPick', { ids: json });
     if (cmd === 'phone') return fire('libOnPhone', { ids: json, on: '1' });
-    if (cmd === 'bundle') return fire('libBundle', { ids: json });
+    if (cmd === 'bundle') return bundleForm(ids, ts.length === 1 ? mailTitle(ts[0].last) : 'Emails');
     if (cmd === 'explain') return fire('aiExplain', { id: lastIds[lastIds.length - 1] });
     if (cmd === 'flagdate') return fire('mailFlagDate', { id: lastIds[lastIds.length - 1] });
   }
@@ -4208,6 +4257,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.73.0', 'Attachments, and evidence PDFs of emails', ['<b>Emails → Attachments</b>: every attachment of every email in one list, with who sent it, the email it came with, and whether it\'s already kept in Documents (by its contents). Filter it, tick several, then <b>Add to Documents</b> or <b>Save to a folder…</b>.', 'A conversation\'s <b>⋯ → Evidence PDF (with attachments)…</b>: each email with its attachments straight after it, each after a page saying which email it came with. Bundle PDFs with emails in them have the same option.']],
     ['2.72.0', 'The secretary reads your emails; email rules', ['New emails are read by the secretary in the background: the reading pane shows what each is about, what to do and by when, any appointment and its case, with Remind me, Add to calendar and Put in case. The list shows <b>Reply needed</b>, <b>Pay</b> and the like. Older emails: <b>Ask the secretary to read it</b>.', '<b>Rules</b>, like Outlook\'s (⚙ → Rules…, or an email\'s ⋯ → Make a rule for emails like this…): who it\'s from, words in the subject or the email, attachments → move to a folder, flag, put in a case, mark read. They run on every email you import, and <b>Run now</b> runs them on the ones you have.', 'Importing emails now stays on the Emails page.']],
     ['2.71.0', 'Emails, like Outlook', ['A command bar along the top (Import, Delete, Move to, Flag, Mark done, Read/Unread, Case, View…), the folder pane, the message list and the reading pane.', '<b>Drag the dividers</b> to make columns wider or narrower; <b>«</b> hides the folder pane; <b>View ▾</b> puts the reading pane on the right, at the bottom, or hides it. Your layout is remembered.', '<b>Unread</b> emails are bold until you open them, with counts in the folder pane and the sidebar. <b>Ctrl+click</b> or <b>Shift+click</b> to pick several; quick flag, read and delete buttons on each row; Delete, Insert, Ctrl+Q and Ctrl+U keys.', '<b>Reply</b> opens your own email app with the address and subject filled in. Long Exchange addresses are tidied, and nothing scrolls sideways any more.']],
     ['2.70.0', 'Emails: folders, flags and sorting', ['Emails has three columns, like Outlook: <b>All emails</b>, <b>Flagged</b>, <b>Done</b>, your <b>folders</b> and your <b>senders</b> on the left, the conversations in the middle, and the one you\'re reading on the right.', '<b>Flag</b> a conversation to keep it in Flagged until you <b>Mark done</b>; flag it with a reply-by date to see it in Reminders and the Calendar. The number flagged shows beside Emails in the sidebar.', '<b>Sort into folders…</b> suggests a folder for every conversation, or <b>a folder for each sender</b>; <b>Move ▾</b>, or drag a conversation onto a folder on the left.', '<b>Sort ▾</b>: newest, oldest, sender, subject or most attachments, with headings; <b>Filter ▾</b> for when, attachments, case and sender. ↑ and ↓ move through the list. Attachments have their own Save and Add to Documents buttons.']],
@@ -4943,7 +4993,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     if (state.view === 'case' && state.caseTab === 'proof') proofWire();
     wirePlan();
     if (state.view === 'docs' || state.view === 'files') wireLibrary();
-    if (state.view === 'files') { mailFit(); mailLoadBodies(); } // the first conversation shows on its own, but only one you pick is marked read
+    if (state.view === 'files') { mailFit(); mailLoadBodies(); mailAttsWire(); } // the first conversation shows on its own, but only one you pick is marked read
     if (state.view === 'libitem') loadLibItem();
     if (state.view === 'search' || state.view === 'folders') loadLibThumbs();
     if (state.view === 'items' && state.f.q.trim().length > 1 && (!state.itemHits || state.itemHits.q !== state.f.q.trim())) {
@@ -6439,6 +6489,13 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'mailRules': mailRulesDialog(); break;
         case 'mailRuleNew': { closeMenus(); const en = libEntry(act.dataset.id); mailRuleForm(null, en ? { from: (en.email && en.email.addr) || en.from || '' } : {}); break; }
         case 'mailRulesRun': { closeMenus(); const n = await run(() => keep.mailRulesRun(null, '')); if (n !== undefined) { toast(n ? `✓ The rules changed ${n} email${n === 1 ? '' : 's'}` : 'The rules didn\'t change anything', 3000); await refresh(); } break; }
+        case 'attF': { closeMenus(); state.attF[act.dataset.k] = act.dataset.v; render(); break; }
+        case 'attRefresh': state.mailAtts = null; render(); break;
+        case 'attEmail': { e.preventDefault(); const en = libEntry(act.dataset.lib); if (!en) break; state.mailBox = 'all'; state.mailSel = mailThreadKey((en.email && en.email.subject) || en.title); render(); mailMarkRead(state.mailSel); break; }
+        case 'attBulk': { const pick = [...(state.attPick || [])].map(k => (state.mailAtts || []).find(a => a.id + '|' + a.index === k)).filter(Boolean); if (!pick.length) break;
+          if (act.dataset.how === 'save') { const n = await run(() => keep.mailAttSaveMany(pick.map(a => ({ id: a.id, fileId: a.fileId, index: a.index })))); if (n) toast(`✓ ${n} saved`, 3000); break; }
+          let n = 0; for (const a of pick.filter(a => !a.kept)) { const r = await run(() => keep.libMailAttachment(a.id, a.fileId, a.index, 'doc')); if (r && r.added) n++; }
+          toast(n ? `✓ ${n} added to Documents, each with its email's sender and date` : 'They were already kept', 4000); state.attPick.clear(); state.mailAtts = null; await refresh(); break; }
         case 'mailSoloBack': state.mailSolo = false; state.mailSel = ''; render(); break;
         case 'mailSeen': { closeMenus(); await mailSetSeen(JSON.parse(act.dataset.ids), !!act.dataset.v); toast(act.dataset.v ? 'Marked as read' : 'Marked as unread', 1800); break; }
         case 'mailReply': await run(() => keep.openLink(act.dataset.href)); break;
@@ -6475,7 +6532,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'mailFileOpen': await run(() => keep.libOpen(act.dataset.lib, act.dataset.file)); break;
         case 'mailAtt': { const how = act.dataset.how, r = await run(() => keep.libMailAttachment(act.dataset.lib, act.dataset.file, Number(act.dataset.i), how));
           if (how === 'save' && r) toast('✓ Attachment saved');
-          else if (how === 'doc' && r) { if (r.added) { toast('✓ Added to Documents, with the email\'s sender and date', 4000); await refresh(); } else if (r.errors && r.errors.length) toast(r.errors.join('; '), 6000); }
+          else if (how === 'doc' && r) { if (r.added && state.mailBox === 'atts') state.mailAtts = null; if (r.added) { toast('✓ Added to Documents, with the email\'s sender and date', 4000); await refresh(); } else if (r.errors && r.errors.length) toast(r.errors.join('; '), 6000); }
           break; }
         case 'storageOpen': { const o = JSON.parse(act.dataset.o || '{}'); closeModal(); if (o.item) go('item', { itemId: o.item }); else if (o.lib) go('libitem', { libId: o.lib }); else if (o.place !== undefined) { state.place = o.place; go('places'); } break; }
         case 'navBack': navBack(); break;

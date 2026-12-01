@@ -59,8 +59,11 @@ function winAnsi(s) {
 async function fileHtml(name, buffer, viewer) {
   const ext = extOf(name);
   if (IMG_MIME[ext]) return page(`<img style="display:block;margin:0 auto;max-height:250mm;object-fit:contain" src="data:${IMG_MIME[ext]};base64,${buffer.toString('base64')}">`, name);
-  const v = await viewer.view(name, buffer);
+  let v = await viewer.view(name, buffer);
   if (v.kind === 'email') {
+    // Exchange's internal addresses (</o=ExchangeLabs/…>) mean nothing on paper: names and real addresses only
+    const ad = (x) => String(x || '').replace(/<[^<>]*>/g, (m) => m.includes('@') ? m : '').replace(/\s+,/g, ',').replace(/\s{2,}/g, ' ').trim();
+    v = Object.assign({}, v, { from: ad(v.from), to: ad(v.to), cc: ad(v.cc) });
     const head = `<div class="eh"><h1>${esc(v.subject || '(no subject)')}</h1>${v.from ? `<div><b>From:</b> ${esc(v.from)}</div>` : ''}${v.to ? `<div><b>To:</b> ${esc(v.to)}</div>` : ''}${v.cc ? `<div><b>Cc:</b> ${esc(v.cc)}</div>` : ''}${v.date ? `<div><b>Date:</b> ${esc(v.date)}</div>` : ''}${v.attachments && v.attachments.length ? `<div><b>Attachments:</b> ${v.attachments.map(a => esc(a.name)).join(', ')}</div>` : ''}</div>`;
     return page(head + (v.html ? v.html : `<pre>${esc(v.text)}</pre>`), v.subject);
   }
@@ -137,7 +140,7 @@ function contentsHtml(title, rows, total, { prepared }) {
  * @param viewer    ./viewer (to turn emails, Word and Excel files into pages)
  * @returns { bytes, pages, documents, skipped: string[] }
  */
-async function buildBundle({ entries, readFile, renderHtml, viewer, title = 'Bundle', order = 'oldest', contents = true, numbers = true, now = new Date(), marks = false, redact: hide = null, ocrWords = null, progress = () => {}, frontHtml = '' }) {
+async function buildBundle({ attachments = false, entries, readFile, renderHtml, viewer, title = 'Bundle', order = 'oldest', contents = true, numbers = true, now = new Date(), marks = false, redact: hide = null, ocrWords = null, progress = () => {}, frontHtml = '' }) {
   if (!entries || !entries.length) throw new Error('Choose at least one document.');
   const list = orderEntries(entries, order);
   const body = await PDFDocument.create();
@@ -173,6 +176,31 @@ async function buildBundle({ entries, readFile, renderHtml, viewer, title = 'Bun
         }
         if (!added) throw new Error('nothing to show');
         row.pages += added;
+        // an email's attachments, each after a small page saying what it is and which email it came with
+        if (attachments && (ext === '.eml' || ext === '.msg') && viewer.emailAttachments) {
+          for (const a of viewer.emailAttachments(r.buffer, name)) {
+            const aext = extOf(a.name);
+            try {
+              const sep = await PDFDocument.load(await renderHtml(page(`<div style="margin-top:80mm;text-align:center"><div style="font-size:10pt;color:#666;text-transform:uppercase;letter-spacing:.08em">Attachment</div>
+                <h1 style="font-size:18pt;margin:8pt 0">${esc(a.name)}</h1><div style="font-size:10.5pt;color:#444">Attached to the email "${esc(e.title)}"${e.from ? ` from ${esc(e.from)}` : ''}${e.docDate ? `, ${esc(ukDate(e.docDate))}` : ''}</div></div>`, a.name)));
+              let pages = 0;
+              const before = body.getPageCount();
+              (await body.copyPages(sep, sep.getPageIndices())).forEach(p => body.addPage(p));
+              if (aext === '.pdf') {
+                const src = await PDFDocument.load(a.bytes, { ignoreEncryption: true });
+                (await body.copyPages(src, src.getPageIndices())).forEach(p => { body.addPage(p); pages++; });
+              } else if (aext === '.jpg' || aext === '.jpeg' || aext === '.png') {
+                pages = await imagePage(body, a.name, a.bytes);
+              } else {
+                const html = await fileHtml(a.name, a.bytes, viewer);
+                if (html) { const src = await PDFDocument.load(await renderHtml(html)); (await body.copyPages(src, src.getPageIndices())).forEach(p => { body.addPage(p); pages++; }); }
+              }
+              if (!pages) { while (body.getPageCount() > before) body.removePage(body.getPageCount() - 1); throw new Error('this kind of file can\'t go in a PDF'); }
+              row.pages += pages + 1;
+              (row.atts = row.atts || []).push(a.name);
+            } catch (err) { row.missing.push(a.name); skipped.push(`${e.title}: the attachment ${a.name} (${err.message || 'couldn\'t be read'})`); }
+          }
+        }
       } catch (err) {
         row.missing.push(name);
         skipped.push(`${e.title}: ${name} (${err.code === 'VAULT_LOCKED' ? 'in the locked vault' : err.message || 'couldn\'t be read'})`);

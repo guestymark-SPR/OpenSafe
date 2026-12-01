@@ -135,6 +135,14 @@ function emailAttachment(buf, index, name) {
   return { name: path.basename(f.name.replace(/[\\/:*?"<>|]+/g, '_')) || 'attachment', bytes: f.bytes };
 }
 
+/** Every attachment of an email (not the pictures shown inside it), with its bytes: [{ index, name, type, bytes }]. */
+function emailAttachments(buf, name) {
+  const v = /\.msg$/i.test(name || '') ? msgView(buf) : emailView(buf);
+  const out = [];
+  for (const a of v.attachments) { try { const x = emailAttachment(buf, a.index, name); out.push({ index: a.index, name: x.name, type: a.type || '', bytes: x.bytes }); } catch (_) { /* unreadable: left out */ } }
+  return out;
+}
+
 // ---------- Excel (.xlsx): each sheet as a table ----------
 function colNum(ref) { let n = 0; for (const ch of ref.replace(/\d+/g, '')) n = n * 26 + (ch.charCodeAt(0) - 64); return n - 1; }
 function xlsxView(buf) {
@@ -205,4 +213,4 @@ async function view(name, buffer) {
   return { kind: 'none', why: 'OpenSafe can\'t show this kind of file. Use Open in another app.' };
 }
 
-module.exports = { pdfTextIn, view, pdfPage, emailAttachment, clear };
+module.exports = { pdfTextIn, view, pdfPage, emailAttachment, emailAttachments, clear };

@@ -280,6 +280,8 @@ contextBridge.exposeInMainWorld('keep', {
   libMove: (ids, to) => call('lib:move', ids, to),
   libSeen: (ids, seen) => call('lib:seen', ids, seen),
   mailPrep: (id) => call('mail:prep', id),
+  mailAttachments: () => call('mail:attachments'),
+  mailAttSaveMany: (list) => call('mail:attSaveMany', list),
   mailRules: () => call('mail:rules'),
   mailRuleSave: (r) => call('mail:ruleSave', r),
   mailRuleDelete: (id) => call('mail:ruleDelete', id),

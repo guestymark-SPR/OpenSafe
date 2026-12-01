@@ -623,3 +623,18 @@ body.resizing iframe{pointer-events:none}
 .mrule.off{opacity:.6}
 .mrule .mrd{flex:1;min-width:0}
 .mrule .mrb{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+/* Emails → Attachments (2.73) */
+.mattlist{padding:0}
+.matt-t{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}
+.matt-t th{position:sticky;top:0;z-index:1;background:var(--panel);text-align:left;font-size:11.5px;color:var(--muted);font-weight:700;padding:8px 6px;border-bottom:1px solid var(--line)}
+.matt-t td{padding:5px 6px;border-bottom:1px solid var(--line2,var(--line));vertical-align:middle}
+.matt-t tr:hover td{background:var(--hover)}
+.matt-t th:nth-child(1),.matt-t td:nth-child(1){width:30px}
+.matt-t th:nth-child(2){width:32%}
+.matt-t th:nth-child(3){width:16%}
+.matt-t th:nth-child(5){width:80px}
+.matt-t th:nth-child(6){width:120px}
+.matt-t th:nth-child(7){width:40px}
+.matt-t .ellc{min-width:0;overflow:hidden}
+.matt-t .ellc .matt{max-width:100%}
+.matt-t .ellc a.ell,.matt-t .ellc span.ell{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

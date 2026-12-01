@@ -1207,6 +1207,45 @@ function registerIpc() {
   h('inbox:done', (ids) => { const n = store.inboxDone((Array.isArray(ids) ? ids : []).map(String)); libChanged(); return n; });
   h('inbox:reread', (id) => { store.setPrep(String(id), null); try { const x = store.getLibraryEntry(String(id)); if (x.kind === 'data' && x.email) store.mailPrepWant(String(id)); } catch (_) {} libChanged(); inboxSoon(500); return true; });
   h('inbox:run', () => { inboxSoon(200); return true; });
+  // ---------- Emails → Attachments: every attachment of every email, and whether the same file is already kept elsewhere ----------
+  const attCache = new Map(); // the email file's fingerprint → its attachments (name, type, size, fingerprint)
+  h('mail:attachments', () => {
+    const kept = new Map(); store._shaChanged = false;
+    for (const e of store._allLibrary()) for (const f of e.files) { const h1 = store._fileSha(e, f); if (h1 && !kept.has(h1)) kept.set(h1, { id: e.id, title: e.title, kind: e.kind }); }
+    const out = [];
+    for (const e of store._allLibrary()) {
+      if (e.kind !== 'data' || !e.email) continue;
+      const f = e.files.find(x => mailmeta.isEmailName(x.name)); if (!f) continue;
+      const key = store._fileSha(e, f) || f.id;
+      let list = attCache.get(key);
+      if (!list) {
+        try { const { buffer } = store.readLibraryFile(e.id, f.id); list = viewer.emailAttachments(buffer, f.name).map(a => ({ index: a.index, name: a.name, type: a.type, size: a.bytes.length, sha: crypto.createHash('sha256').update(a.bytes).digest('hex') })); }
+        catch (_) { list = []; }
+        attCache.set(key, list);
+      }
+      for (const a of list) out.push({ id: e.id, fileId: f.id, index: a.index, name: a.name, type: a.type, size: a.size, from: e.from || (e.email.addr || ''), subject: e.email.subject || e.title, at: e.email.at || e.docDate || '', folder: e.folder || '', kept: kept.get(a.sha) || null });
+    }
+    if (store._shaChanged) store.save();
+    return out;
+  });
+  h('mail:attSaveMany', async (list) => {
+    list = (Array.isArray(list) ? list : []).slice(0, 500);
+    if (!list.length) throw new Error('Tick the attachments to save first.');
+    const r = await dialog.showOpenDialog(win, { title: 'Choose a folder to save the attachments in', properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    let n = 0; const used = new Set();
+    for (const x of list) {
+      try {
+        const { name, buffer } = store.readLibraryFile(String(x.id), String(x.fileId));
+        const a = viewer.emailAttachment(buffer, Number(x.index), name);
+        let base = a.name, p = path.join(r.filePaths[0], base), k = 1;
+        while (fs.existsSync(p) || used.has(p.toLowerCase())) { const ext = path.extname(base); p = path.join(r.filePaths[0], `${path.basename(base, ext)} (${k++})${ext}`); }
+        fs.writeFileSync(p, a.bytes); used.add(p.toLowerCase()); n++;
+      } catch (_) { /* skipped */ }
+    }
+    shell.openPath(r.filePaths[0]);
+    return n;
+  });
   h('mail:prep', (id) => { store.mailPrepWant(String(id)); libChanged(); inboxSoon(300); return true; });
   h('mail:rules', () => store.mailRules());
   h('mail:ruleSave', (r) => { const x = store.saveMailRule(r || {}); notifyChanged(); return x; });
@@ -2094,7 +2133,7 @@ function registerIpc() {
     });
     if (r.canceled || !r.filePath) return null;
     const result = await bundle.buildBundle({
-      entries, viewer, title,
+      entries, viewer, title, attachments: !!opts.attachments,
       order: opts.order === 'newest' ? 'newest' : 'oldest', contents: opts.contents !== false, numbers: opts.numbers !== false, marks: !!opts.marks,
       readFile: (id, fileId) => store.readLibraryFile(id, fileId),
       renderHtml: renderHtmlToPdf, frontHtml,

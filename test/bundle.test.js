@@ -137,3 +137,24 @@ test('nothing usable is an error, not an empty PDF', async () => {
   await assert.rejects(bundle.buildBundle({ entries: list, readFile, renderHtml, viewer }), /None of the chosen files/);
   await assert.rejects(bundle.buildBundle({ entries: [], readFile, renderHtml, viewer }), /at least one/);
 });
+
+test('2.73: an email\'s attachments go in after it, each with a page saying which email; Exchange addresses tidied', async () => {
+  const pdf = fx('text.pdf').toString('base64').replace(/.{76}/g, '$&\r\n');
+  const png = fx('letter.png').toString('base64').replace(/.{76}/g, '$&\r\n');
+  const mail = Buffer.from(['From: Pension Enquiries <pension@forpen.co.uk>', 'To: Guest, Mark Cpl (20WksRE-HQ-MT JNCO) </o=ExchangeLabs/ou=Exchange Administrative Group (FYDIBOHF23SPDLT)/cn=Recipients/cn=abc-Guestm172>', 'Subject: Illustrations', 'Date: Fri, 19 Sep 2025 12:05:00 +0000', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="B"', '',
+    '--B', 'Content-Type: text/plain', '', 'Please find attached.', '--B', 'Content-Type: application/pdf; name="illustration.pdf"', 'Content-Disposition: attachment; filename="illustration.pdf"', 'Content-Transfer-Encoding: base64', '', pdf,
+    '--B', 'Content-Type: image/png; name="scan.png"', 'Content-Disposition: attachment; filename="scan.png"', 'Content-Transfer-Encoding: base64', '', png,
+    '--B', 'Content-Type: application/x-msdownload; name="tool.exe"', 'Content-Disposition: attachment; filename="tool.exe"', 'Content-Transfer-Encoding: base64', '', Buffer.from('MZ').toString('base64'), '--B--'].join('\r\n'));
+  const e = { id: 'm1', title: 'Illustrations', from: 'Pension Enquiries', docDate: '2025-09-19', files: [{ id: 'f1', name: 'ill.eml' }] };
+  const srcPages = (await PDFDocument.load(fx('text.pdf'))).getPageCount();
+  rendered.length = 0;
+  const r = await bundle.buildBundle({ entries: [e], readFile: () => ({ name: 'ill.eml', buffer: mail }), renderHtml, viewer, attachments: true, contents: false, numbers: false });
+  // the email (1) + PDF separator (1) + the PDF + picture separator (1) + the picture (1); the .exe can't go in
+  assert.strictEqual(r.pages, 1 + 1 + srcPages + 1 + 1);
+  assert.ok(r.skipped.some(x => /tool\.exe/.test(x)));
+  const head = rendered.find(h => h.includes('class="eh"'));
+  assert.ok(/To:<\/b> Guest, Mark Cpl \(20WksRE-HQ-MT JNCO\)<\/div>/.test(head), head.slice(0, 600));
+  assert.ok(rendered.some(h => /Attachment<\/div>[\s\S]*illustration\.pdf[\s\S]*Attached to the email "Illustrations" from Pension Enquiries/.test(h)));
+  const off = await bundle.buildBundle({ entries: [e], readFile: () => ({ name: 'ill.eml', buffer: mail }), renderHtml, viewer, contents: false, numbers: false });
+  assert.strictEqual(off.pages, 1);
+});
