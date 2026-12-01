@@ -699,3 +699,16 @@ table.btx tr.acctrow td:first-child{box-shadow:inset 4px 0 0 var(--acc)}
 table.btx tr.acctrow:hover td{background:color-mix(in srgb,var(--acc) 15%,transparent)}
 table.btx tr.acctrow.sel td{background:color-mix(in srgb,var(--acc) 22%,transparent)}
 .acctag{display:inline-block;font-size:11.5px;font-weight:600;padding:0 7px;border-radius:9px;background:color-mix(in srgb,var(--acc) 18%,transparent);color:color-mix(in srgb,var(--acc) 70%,var(--ink))}
+
+/* the secretary's autopilot: what it did by itself */
+.apcard h2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.apcard .apday, #apAllBody .apday { font-weight: 600; font-size: .85em; color: var(--muted); margin: 10px 0 4px; text-transform: uppercase; letter-spacing: .03em; }
+.aprow { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-top: 1px solid var(--line, rgba(127,127,127,.18)); }
+.aprow > svg { flex: none; width: 18px; height: 18px; color: var(--page, var(--accent)); }
+.aprow .apwhat { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.aprow .apwhat .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aprow.undone { opacity: .55; }
+.aprow.undone b { text-decoration: line-through; }
+#apStep .apticks { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 4px 4px; }
+#apStep .apticks .chk { display: flex; gap: 8px; align-items: center; font-size: .92em; }
+#apStep .apticks input { width: auto; }

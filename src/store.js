@@ -3222,6 +3222,61 @@ class Store {
     if (n) this.save();
     return n;
   }
+  // ---------- the secretary's autopilot: after it reads a letter or email, it does the clear-cut things itself ----------
+  autopilotSettings() { const a = (this.data.settings || {}).autopilot || {}; return { on: a.on === true, remind: a.remind !== false, appt: a.appt !== false, cases: a.cases !== false }; }
+  setAutopilot(patch) {
+    const cur = this.autopilotSettings(), p = patch || {};
+    this.data.settings.autopilot = { on: p.on !== undefined ? !!p.on : cur.on, remind: p.remind !== undefined ? !!p.remind : cur.remind, appt: p.appt !== undefined ? !!p.appt : cur.appt, cases: p.cases !== undefined ? !!p.cases : cur.cases };
+    this.save(); return this.autopilotSettings();
+  }
+  autopilotLog() { return Array.isArray(this.data.autopilotLog) ? this.data.autopilotLog : []; }
+  _apLog(x) { const l = this.data.autopilotLog = this.autopilotLog(); l.push(Object.assign({ id: uid(), at: nowIso() }, x)); if (l.length > 500) l.splice(0, l.length - 500); }
+  /** After the secretary has read this letter or email: set a reminder for its deadline, put its appointment in the
+   *  Calendar, put it in the case it named (one you already have). Only what's clear-cut, never over what you set
+   *  yourself, and each thing done is written in the log so it can be undone. Returns what was done. */
+  autopilotApply(id, today = new Date().toISOString().slice(0, 10)) {
+    const set = this.autopilotSettings(); if (!set.on) return [];
+    let f; try { f = this._libFind(String(id)); } catch (_) { return []; }
+    const e = f.e, p = e.prep; if (!p || p.error || !p.summary) return [];
+    const done = [], title = e.title, mail = e.kind === 'data' && !!e.email;
+    const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+    // anything you undid for this letter stays undone, even if it's read again
+    const undid = new Set(this.autopilotLog().filter(x => x.entryId === e.id && x.undone).map(x => x.kind));
+    if (set.remind && !undid.has('remind') && p.deadline && !e.actBy && p.deadline >= addDays(today, -7)) {
+      e.actBy = p.deadline; e.actDone = false; e.updatedAt = nowIso();
+      done.push({ kind: 'remind', entryId: e.id, title, mail, detail: `Reminder to deal with it by ${p.deadline}`, date: p.deadline });
+    }
+    if (set.appt && !undid.has('appt') && p.appointment && p.appointment.date >= today) {
+      const list = this.data.appointments || [], a = p.appointment;
+      const already = list.some(x => x.libraryId === e.id || (x.date === a.date && (x.time || '') === (a.time || '') && String(x.title || '').toLowerCase() === String(a.what || title).toLowerCase()));
+      if (!already) {
+        const appt = this.saveAppointment({ title: a.what || title, date: a.date, time: a.time || '', endTime: a.endTime || '', where: a.where || '', caseName: e.caseName || p.caseName || '', libraryId: e.id, remind: true, notes: 'Added by the secretary from "' + title + '"' });
+        done.push({ kind: 'appt', entryId: e.id, title, mail, detail: `${a.what || 'Appointment'} on ${a.date}${a.time ? ' at ' + a.time : ''} added to the Calendar`, apptId: appt.id, date: a.date });
+      }
+    }
+    if (set.cases && !undid.has('case') && p.caseName && !e.caseName) {
+      const names = this.libraryCases().map(c => c.name).concat((this.data.caseList || []).map(c => c.name));
+      const c = names.find(n => n.toLowerCase() === p.caseName.toLowerCase());
+      if (c) { e.caseName = c; e.updatedAt = nowIso(); done.push({ kind: 'case', entryId: e.id, title, mail, detail: `Put in the case ${c}`, caseName: c }); }
+    }
+    for (const d of done) this._apLog(d);
+    if (done.length) this.save();
+    return done;
+  }
+  /** Undo one thing the autopilot did (or all of a day's: ids from the log). */
+  autopilotUndo(ids) {
+    const want = new Set((Array.isArray(ids) ? ids : [ids]).map(String)); let n = 0;
+    for (const x of this.autopilotLog()) {
+      if (!want.has(x.id) || x.undone) continue;
+      let e = null; try { e = this._libFind(x.entryId).e; } catch (_) { /* deleted since */ }
+      if (x.kind === 'remind' && e && e.actBy === x.date) { e.actBy = ''; e.actDone = false; e.updatedAt = nowIso(); }
+      if (x.kind === 'case' && e && e.caseName === x.caseName) { e.caseName = ''; e.updatedAt = nowIso(); }
+      if (x.kind === 'appt') { this.data.appointments = (this.data.appointments || []).filter(a => a.id !== x.apptId); }
+      x.undone = nowIso(); n++;
+    }
+    if (n) this.save();
+    return n;
+  }
   /** Just-added emails: rules about the sender, subject and attachments run now, rules about words once they've been read. */
   newMailRules(ids) {
     const want = new Set((ids || []).map(String)); let marked = 0;

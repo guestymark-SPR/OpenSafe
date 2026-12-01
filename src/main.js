@@ -1160,6 +1160,7 @@ function registerIpc() {
     if (aiJobs.size || [...secWins.values()].some(j => !j.done)) { inboxSoon(60000); return; } // you're using the secretary: wait
     const s0 = await ai.status(); if (!s0.running || !s0.models.some(m => m.name === st.model || m.name === st.model + ':latest')) return;
     inboxBusy = true;
+    let didN = 0;
     try {
       for (let n = 0; n < 10; n++) {
         const yesterday = new Date(Date.now() - 864e5).toISOString();
@@ -1171,9 +1172,13 @@ function registerIpc() {
         notifyInbox();
         const prep = await inboxRead(e).catch(err => ({ error: friendly(err).message }));
         store.setPrep(e.id, Object.assign({ v: PREP_V, model: st.model }, prep));
+        try { didN += store.autopilotApply(e.id).length; } catch (_) { /* the reading is kept anyway */ }
         libChanged();
       }
-    } finally { inboxBusy = false; inboxNow = null; notifyInbox(); }
+    } finally {
+      inboxBusy = false; inboxNow = null; notifyInbox();
+      if (didN) { notifyChanged(); if (Notification.isSupported() && (!win || win.isDestroyed() || !win.isFocused())) { const n = new Notification({ title: 'OpenSafe secretary', body: `I did ${didN} thing${didN === 1 ? '' : 's'} for you (reminders, calendar, cases). Open OpenSafe to check or undo them.` }); n.on('click', () => { if (win && !win.isDestroyed()) { win.show(); win.focus(); win.webContents.send('nav', 'dashboard'); } }); n.show(); } }
+    }
   }
   const notifyInbox = () => { if (win && !win.isDestroyed()) win.webContents.send('inbox:status', inboxNow); };
   async function inboxRead(e) {
@@ -1207,6 +1212,8 @@ function registerIpc() {
   h('inbox:done', (ids) => { const n = store.inboxDone((Array.isArray(ids) ? ids : []).map(String)); libChanged(); return n; });
   h('inbox:reread', (id) => { store.setPrep(String(id), null); try { const x = store.getLibraryEntry(String(id)); if (x.kind === 'data' && x.email) store.mailPrepWant(String(id)); } catch (_) {} libChanged(); inboxSoon(500); return true; });
   h('inbox:run', () => { inboxSoon(200); return true; });
+  h('autopilot:set', (patch) => { const r = store.setAutopilot(patch || {}); notifyChanged(); if (r.on) inboxSoon(2000); return r; });
+  h('autopilot:undo', (ids) => { const n = store.autopilotUndo(ids); libChanged(); notifyChanged(); return n; });
   // ---------- Emails → Attachments: every attachment of every email, and whether the same file is already kept elsewhere ----------
   const attCache = new Map(); // the email file's fingerprint → its attachments (name, type, size, fingerprint)
   h('mail:attachments', () => {

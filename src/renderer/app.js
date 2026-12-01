@@ -1829,7 +1829,7 @@
           <div id="aiPullBar" class="hidden"><div class="aibar"><span id="aiPullFill"></span></div><span class="faint small" id="aiPullText"></span> <button class="btn small ghost" data-action="aiStop">Stop</button></div></div>
         <div class="aistep"><label class="switch"><input type="checkbox" id="aiOn" ${st.on ? 'checked' : ''} ${r.status.running && hasModel ? '' : 'disabled'}> <b>3. Use the secretary</b></label> <span class="faint small">Adds a <b>Secretary</b> menu to letters and cases, and <b>Ask the secretary</b> to Ask your paperwork.</span></div>
       </div>`;
-    meaningFill(r);
+    meaningFill(r).then(() => apStepFill(st.on));
     $('#aiModel').onchange = async (ev) => { await run(() => keep.aiSettings({ model: ev.target.value })); aiCardFill(); };
     $('#aiOn').onchange = async (ev) => { await run(() => keep.aiSettings({ on: ev.target.checked })); await refresh(); };
   }
@@ -1845,6 +1845,25 @@
       ${m.hasModel ? `<span class="pill good">${icon('check')}${esc(m.model)} on this PC</span>` : m.running ? `<button class="btn" data-action="meaningPull">${icon('download')}Download it (${esc(m.size)})</button>` : ''}
       <div id="mPullBar" class="hidden"><div class="aibar"><span></span></div><span class="faint small"></span></div> ${prog}`;
     $('#meaningOn').onchange = async (ev) => { await run(() => keep.aiSettings({ meaning: ev.target.checked })); meaningFill(); };
+  }
+  /** Settings → Secretary, step 5: Autopilot (it does the clear-cut things itself, with Undo). */
+  function apStepFill(aiOn) {
+    const steps = $('#aiBody .aisteps'); if (!steps) return;
+    let el = $('#apStep'); if (!el) { el = document.createElement('div'); el.id = 'apStep'; el.className = 'aistep'; steps.append(el); }
+    const a = apSet(), off = !aiOn;
+    el.classList.toggle('done', a.on && aiOn);
+    el.innerHTML = `<label class="switch"><input type="checkbox" id="apOn" ${a.on ? 'checked' : ''} ${off ? 'disabled' : ''}> <b>5. Autopilot</b></label>
+      <span class="faint small">When the secretary reads a new letter or email, it does the clear-cut things itself instead of waiting for you to click. Only things it's sure of, never over anything you set yourself. Each one goes in <b>What the secretary did</b> (on Home and the Inbox) with Undo.${off ? ' Turn on step 3 first.' : ''}</span>
+      <div class="apticks">
+        <label class="chk"><input type="checkbox" id="apRemind" ${a.remind ? 'checked' : ''} ${off || !a.on ? 'disabled' : ''}> Set a reminder for its deadline (when it has none)</label>
+        <label class="chk"><input type="checkbox" id="apAppt" ${a.appt ? 'checked' : ''} ${off || !a.on ? 'disabled' : ''}> Put appointments in the Calendar (not ones already there)</label>
+        <label class="chk"><input type="checkbox" id="apCases" ${a.cases ? 'checked' : ''} ${off || !a.on ? 'disabled' : ''}> Put it in the case it belongs to (only cases you already have)</label></div>
+      ${apLog().length ? `<a href="#" class="small" data-action="apAll">Everything it's done (${apLog().length})</a>` : ''}`;
+    const save = async (patch) => { await run(() => keep.autopilotSet(patch)); await refresh(); };
+    $('#apOn').onchange = (ev) => save({ on: ev.target.checked });
+    $('#apRemind').onchange = (ev) => save({ remind: ev.target.checked });
+    $('#apAppt').onchange = (ev) => save({ appt: ev.target.checked });
+    $('#apCases').onchange = (ev) => save({ cases: ev.target.checked });
   }
   keep.onMeaningStatus(() => { if ($('#meaningStep')) meaningFill(); });
   async function aiPull(model) {
@@ -2107,7 +2126,47 @@
         ${list.length > 1 ? `<button class="btn" data-action="ibAllDone">${icon('check')}Mark all done</button>` : ''}<button class="btn primary" data-action="libAdd" data-kind="document">${icon('plus')}Add a letter…</button></div>
       <p class="muted" style="margin-top:0">New letters from other people land here (scanned, added, from the watched folder or your phone). ${ai ? 'The secretary on your PC reads each one in the background and says what it is, what to do and by when, which case it belongs to, and drafts a reply when one is needed. Check what it says against the letter.' : 'Set up the secretary in Settings and it will read each one for you in the background.'} <b>Done</b> takes it out of the Inbox (it stays in Documents).</p>
       <div class="note" id="inboxNow" ${state.inboxNow ? '' : 'style="display:none"'}>${inboxNowHtml()}</div>
+      ${ai ? apDidHtml({ days: 7 }) : ''}
       ${list.length ? `<div class="inboxlist">${list.map(card).join('')}</div>` : `<div class="card empty">${icon('check')} Your Inbox is empty.</div>`}`;
+  }
+  // ---------- the secretary's autopilot: what it did by itself, each with Undo ----------
+  const apLog = () => (((state.snap || {}).data || {}).autopilotLog || []);
+  const apSet = () => { const a = ((((state.snap || {}).data || {}).settings || {}).autopilot) || {}; return { on: a.on === true, remind: a.remind !== false, appt: a.appt !== false, cases: a.cases !== false }; };
+  const apDay = (at) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const apToday = () => apDay(new Date().toISOString());
+  function apDayName(day) {
+    const t = apToday(), y = apDay(new Date(Date.now() - 864e5).toISOString());
+    return day === t ? 'Today' : day === y ? 'Yesterday' : new Date(day + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
+  }
+  function apRowHtml(x) {
+    const ic = x.kind === 'remind' ? 'bell' : x.kind === 'appt' ? 'calendar' : 'folder';
+    const what = String(x.detail || '').replace(/\d{4}-\d\d-\d\d/g, (d) => ukDate(d));
+    const gone = !libEntry(x.entryId);
+    return `<div class="aprow${x.undone ? ' undone' : ''}" data-ap="${esc(x.id)}">${icon(ic)}<span class="apwhat"><b>${esc(what)}</b>
+        <span class="meta">${x.mail ? 'email' : 'letter'}: ${gone ? esc(x.title || '') : `<a href="#" data-action="libOpen" data-lib="${esc(x.entryId)}">${esc(x.title || 'Open it')}</a>`} · ${esc(new Date(x.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }))}</span></span>
+      ${x.undone ? '<span class="pill">Undone</span>' : `<button class="btn small ghost" data-action="apUndo" data-ids="${esc(x.id)}" title="Undo this">${icon('undo')}Undo</button>`}</div>`;
+  }
+  /** "What the secretary did": the last few days (Home shows only what's new since you last said Got it). */
+  function apDidHtml(opts = {}) {
+    const days = opts.days || 7, since = apDay(new Date(Date.now() - (days - 1) * 864e5).toISOString());
+    let list = apLog().filter(x => apDay(x.at) >= since);
+    if (opts.home) { const seen = lsGet('apSeenAt', ''); list = list.filter(x => !x.undone && x.at > seen); }
+    if (!list.length) return opts.home || !apSet().on ? '' : `<div class="card apcard"><h2>${icon('users')}What the secretary did</h2><p class="muted" style="margin:0">Autopilot is on. Nothing done by itself in the last ${days} days. <a href="#" data-action="apAll">Everything it's done</a></p></div>`;
+    const byDay = new Map(); for (const x of list.slice().reverse()) { const d = apDay(x.at); if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push(x); }
+    const todayIds = (byDay.get(apToday()) || []).filter(x => !x.undone).map(x => x.id);
+    const last = list.reduce((m, x) => x.at > m ? x.at : m, '');
+    return `<div class="card apcard" style="--page:var(--c5)"><h2>${icon('users')}What the secretary did<span class="spacer"></span>
+        ${todayIds.length > 1 ? `<button class="btn small" data-action="apUndo" data-ids="${esc(todayIds.join(','))}" data-all="1">${icon('undo')}Undo all of today's</button>` : ''}
+        ${opts.home ? `<button class="btn small ghost" data-action="apSeen" data-at="${esc(last)}">Got it</button>` : `<a href="#" class="meta" data-action="apAll" style="font-weight:500">Everything it's done</a>`}</h2>
+      <p class="faint small" style="margin:-4px 0 6px">Autopilot did these by itself after reading your letters and emails. Undo puts things back as they were${opts.home ? '' : ', and it won\'t do the same again for that letter'}.</p>
+      ${[...byDay].map(([d, xs]) => `<div class="apday">${esc(apDayName(d))}</div>${xs.map(apRowHtml).join('')}`).join('')}</div>`;
+  }
+  function apAllDialog() {
+    const list = apLog().slice().reverse();
+    const byDay = new Map(); for (const x of list) { const d = apDay(x.at); if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push(x); }
+    openModal(`<div class="dialog"><div class="dh"><h2>Everything the secretary did by itself</h2></div>
+      <div class="db" id="apAllBody">${list.length ? [...byDay].map(([d, xs]) => `<div class="apday">${esc(apDayName(d))}${xs.some(x => !x.undone) && xs.filter(x => !x.undone).length > 1 ? ` <button class="linkbtn" data-action="apUndo" data-ids="${esc(xs.filter(x => !x.undone).map(x => x.id).join(','))}" data-all="1">Undo all of this day's</button>` : ''}</div>${xs.map(apRowHtml).join('')}`).join('') : '<p class="muted">Nothing yet. Turn autopilot on in Settings → Secretary.</p>'}</div>
+      <div class="df"><button type="button" class="btn" data-action="apSettings">Autopilot settings</button><button type="button" class="btn primary" data-action="close">Close</button></div></div>`);
   }
   /** Key points read from a letter you received, with the sentence each came from. */
   function keyPointsHtml(e) {
@@ -4367,6 +4426,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.78.0', 'Secretary autopilot', ['<b>Settings → Secretary → 5. Autopilot</b> (off until you turn it on): when the secretary reads a new letter or email, it does the clear-cut things itself: a reminder for the deadline, the appointment in your Calendar, and putting it in the case it belongs to (only a case you already have). Tick off any of the three.', 'It never changes anything you set yourself, and doesn\'t add an appointment that\'s already in your Calendar.', '<b>What the secretary did</b> on Home and the Inbox lists each thing with a link to the letter and <b>Undo</b>, plus <b>Undo all of today\'s</b> and <b>Everything it\'s done</b>. Anything you undo isn\'t done again for that letter.', 'A Windows notification says how many things it did when OpenSafe isn\'t in front.']],
     ['2.77.1', 'The secretary no longer gets stuck', ['Fixed: <b>Find my cases</b> and <b>Write the story</b> could sit at the same percentage for ever. Small models on a laptop sometimes keep writing blank lines (or the same words) and never finish. OpenSafe now notices that, stops it, and uses what was written; there\'s a limit on how long an answer can be, and a plain message if the secretary stops answering for four minutes.', 'The bar keeps moving while the secretary writes, and shows how many words it has written so far.']],
     ['2.77.0', 'Which bank each payment came from, in colour', ['In <b>Transactions</b> every payment shows its bank and account, and each account has its own colour (a bar and tint on its rows). The key at the top shows every account: click one to see only that account, or its coloured dot to change its colour.']],
     ['2.76.0', 'Find my cases in its own window, with a progress bar', ['<b>Find my cases</b> opens in its own window, so you can carry on using OpenSafe. A bar fills to 100% as it goes, and the taskbar button flashes when it\'s ready; it fills again while it writes the stories of the cases you make.', 'The secretary reads them in parts of about 25, grouped by sender, which works better on a laptop.', '<b>Write the story</b> on a case shows a bar too, and you can use the rest of OpenSafe meanwhile.']],
@@ -5145,7 +5205,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     const s = state.snap.summary;
     const assets = state.snap.data.assets;
     if (!assets.length) {
-      return `<div class="head"><h1>Welcome to OpenSafe</h1></div>${pinbarHtml()}
+      return `<div class="head"><h1>Welcome to OpenSafe</h1></div>${pinbarHtml()}${apDidHtml({ home: true, days: 3 })}
       <div class="card" style="max-width:640px;margin-bottom:16px">
         <h2>Start your inventory</h2>
         <p class="muted">Record what you own, with photos, receipts, serial numbers, warranties and service history. It all stays on this PC.</p>
@@ -5198,6 +5258,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
     ${newsBanner()}
     ${quickHtml()}
     ${gettingStartedHtml()}
+    ${apDidHtml({ home: true, days: 3 })}
     <div class="areas">${tiles}</div>
     <div class="dash2">
       <div class="card" style="--page:var(--c3)"><h2>${icon('check')}Needs you${need.length ? ` <span class="pill warn">${need.length}</span>` : ''}</h2>
@@ -6890,6 +6951,10 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'awDelete': if (confirm('Delete this award? (Its payments stay in Transactions.)')) { closeModal(); await run(() => keep.awardDelete(act.dataset.id), 'Award deleted'); await refresh(); } break;
         case 'awFromRegular': { const r = bdata().regular.find(x => x.id === act.dataset.id); if (r) awardForm(null, { name: r.name, amount: r.amount, every: ['week', '2weeks', '4weeks', 'month', 'quarter', 'year'].includes(r.every) ? r.every : 'month', match: r.match, firstPay: r.next, regularId: r.id, payer: /dwp|pip|universal credit|esa|carer/i.test(r.name) ? 'DWP' : /veterans|afcs|gip|afps|spva/i.test(r.name) ? 'Veterans UK' : '', type: /pension|afps|edp/i.test(r.name) ? 'Pension' : /afcs|gip/i.test(r.name) ? 'Compensation' : 'Benefit' }); break; }
         case 'awTx': e.preventDefault(); state.bq = act.dataset.q; state.bAll = true; state.bchip = ''; state.bc = ''; state.bacct = ''; openPage('budget:tx'); break;
+        case 'apUndo': { const ids = String(act.dataset.ids || '').split(',').filter(Boolean); const n = await run(() => keep.autopilotUndo(ids)); if (n) toast(`✓ Undone${n > 1 ? ` (${n} things)` : ''}`); await refresh(); if ($('#apAllBody')) apAllDialog(); break; }
+        case 'apSeen': lsSet('apSeenAt', act.dataset.at || new Date().toISOString()); render(); break;
+        case 'apAll': apAllDialog(); break;
+        case 'apSettings': closeModal(); state.stab = 'ai'; go('settings'); setTimeout(() => { const c = $('#apStep'); if (c) c.scrollIntoView({ block: 'center' }); }, 300); break;
         case 'ibDone': await run(() => keep.inboxDone([act.dataset.id]), '✓ Done: it stays in Documents'); await refresh(); break;
         case 'ibAllDone': if (confirm(`Mark all ${inboxList().length} letters done? They stay in Documents.`)) { await run(() => keep.inboxDone(inboxList().map(x => x.id)), '✓ Inbox cleared'); await refresh(); } break;
         case 'ibAppt': { const e = libEntry(act.dataset.id), a = e && e.prep && e.prep.appointment; if (!a) break;

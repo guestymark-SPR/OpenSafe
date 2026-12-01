@@ -284,6 +284,8 @@ contextBridge.exposeInMainWorld('keep', {
   libSeen: (ids, seen) => call('lib:seen', ids, seen),
   mailPrep: (id) => call('mail:prep', id),
   caseStory: (name) => call('case:story', name),
+  autopilotSet: (patch) => call('autopilot:set', patch),
+  autopilotUndo: (ids) => call('autopilot:undo', ids),
   casesFind: () => call('cases:find'),
   caseStoryTodo: (name, i, done) => call('case:storyTodo', name, i, done),
   scannerList: () => call('scanner:list'),
