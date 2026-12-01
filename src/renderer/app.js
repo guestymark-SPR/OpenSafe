@@ -3101,6 +3101,78 @@
     }[by] || newest;
     return list.sort(cmp).map(x => x[0]);
   }
+  // ---------- getting ready for a phone call ----------
+  async function callPrepDialog(o) {
+    if (!(await aiReady())) return;
+    const lib = state.snap.data.library || [], caseName = o.caseName || '';
+    let who = o.who || '';
+    if (!who && caseName) { const n = new Map(); for (const e of lib) if ((e.caseName || '') === caseName && e.from && !e.sent) n.set(e.from, (n.get(e.from) || 0) + 1); who = ([...n].sort((a, b) => b[1] - a[1])[0] || [''])[0]; }
+    const names = [...new Set((state.snap.data.contacts || []).map(c => c.name).concat(lib.filter(e => e.from && !e.sent && (!caseName || e.caseName === caseName)).map(e => e.from)))].sort();
+    openModal(`<form class="dialog" id="cpForm"><div class="dh"><h2>${icon('phone')}Get ready for a phone call</h2></div><div class="db">
+      <p class="s3 muted" style="margin:0">The secretary reads ${caseName ? `the case <b>${esc(caseName)}</b>` : 'their letters'} and your earlier calls, and makes a sheet: your references, what was said last time, questions to ask and what to have to hand.</p>
+      <label class="f s3">Who are you phoning?<input name="who" list="cpWho" value="${esc(who)}" maxlength="120" required><datalist id="cpWho">${names.map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>
+      <label class="f s3">What do you want from the call? (optional)<textarea name="aim" rows="2" maxlength="1000" placeholder="e.g. find out why my pension hasn't been used yet, and when they'll decide"></textarea></label>
+      <div class="err s3" id="cpErr"></div></div>
+      <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">${icon('users')}Get it ready</button></div></form>`);
+    $('#cpForm').onsubmit = async (ev) => {
+      ev.preventDefault(); const el = ev.target.elements, ask = { caseName, who: el.who.value.trim(), aim: el.aim.value.trim() };
+      $('#cpForm .db').insertAdjacentHTML('beforeend', '<p class="s3 muted shimmer" id="cpWait">The secretary is reading… (up to a minute or two)</p>'); ev.target.querySelector('button[type=submit]').disabled = true;
+      let r; try { r = await keep.callPrep(ask); } catch (e) { if ($('#cpErr')) { $('#cpErr').textContent = e.message; $('#cpWait') && $('#cpWait').remove(); ev.target.querySelector('button[type=submit]').disabled = false; } return; }
+      state.callSheet = Object.assign(r, { aim: ask.aim }); callSheetShow();
+    };
+  }
+  function callSheetText(r) {
+    const L = (l) => l.map(x => `- ${x.text}`).join('\n');
+    return [`Call to ${r.who}${r.caseName ? ` (${r.caseName})` : ''}`, r.phone && `Number: ${r.phone}`, r.purpose && `What I want: ${r.purpose}`, r.opening && `To start: ${r.opening}`,
+      r.references.length && `My references:\n${r.references.map(x => `- ${x.label}: ${x.value}`).join('\n')}`, r.lastTime.length && `Last time:\n${L(r.lastTime)}`,
+      r.ask.length && `Questions:\n${r.ask.map(x => `- ${x.text}\n  Answer: `).join('\n')}`, r.haveReady.length && `Have to hand:\n${L(r.haveReady)}`,
+      'Who I spoke to:', 'What they said or agreed:', 'What happens next, and by when:'].filter(Boolean).join('\n\n');
+  }
+  function callSheetShow() {
+    const r = state.callSheet; if (!r) return;
+    const src = (f) => { const u = f && r.sources.find(x => x.n === f); return u ? ` <a href="#" class="srcn" data-action="cpOpen" data-lib="${esc(u.id)}" title="${esc(u.title)}${u.date ? ' · ' + esc(ukDate(u.date)) : ''}">[${f}]</a>` : ''; };
+    const sec = (title, ic, l) => l.length ? `<h3>${icon(ic)}${title}</h3><ul>${l.map(x => `<li>${esc(x.text)}${src(x.from)}</li>`).join('')}</ul>` : '';
+    openModal(`<div class="dialog wide" id="cpSheet"><div class="dh"><h2>${icon('phone')}Call to ${esc(r.who)}</h2></div><div class="db callsheet">
+      <div class="s3">${r.phone ? `<p class="cpphone">${icon('phone')}<b>${esc(r.phone)}</b></p>` : ''}${r.purpose ? `<p><b>What you want:</b> ${esc(r.purpose)}</p>` : ''}${r.opening ? `<p class="cpopen"><b>To start:</b> "${esc(r.opening)}"</p>` : ''}
+      ${r.references.length ? `<h3>${icon('tag')}Your references</h3><table class="list small"><tbody>${r.references.map(x => `<tr><td>${esc(x.label)}</td><td><b class="mono">${esc(x.value)}</b>${src(x.from)}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${sec('Last time', 'back', r.lastTime)}${sec('Ask', 'help', r.ask)}${sec('Have to hand', 'clip', r.haveReady)}
+      <p class="faint small">Made by the secretary (${esc(r.model)}) from ${r.sources.length} letter${r.sources.length === 1 ? '' : 's'} and call${r.sources.length === 1 ? '' : 's'}. The [numbers] open where each point came from; check them, it can get things wrong.</p></div></div>
+      <div class="df"><button type="button" class="btn" data-action="cpCopy">${icon('copy')}Copy</button><button type="button" class="btn" data-action="close">Close</button><button type="button" class="btn primary" data-action="cpLog">${icon('phone')}Start the call note</button></div></div>`);
+  }
+  // ---------- the secretary suggests categories for payments with none ----------
+  keep.onBudgetAiCatsProgress((x) => { if (x.job !== state.aiCatsJob) return; const f = $('#acFill'), t = $('#acText'); if (f) f.style.width = (x.total ? Math.round(100 * x.done / x.total) : 0) + '%'; if (t) t.textContent = `${x.done} of ${x.total} payees read`; });
+  async function aiCatsDialog() {
+    const job = 'cats-' + Date.now(); state.aiCatsJob = job;
+    openModal(`<div class="dialog wide" id="acDlg"><div class="dh"><h2>${icon('users')}Suggest categories</h2></div><div class="db" id="acBody">
+      <p class="s3 muted" style="margin:0">The secretary on this PC is reading the payments with no category, one payee at a time. This can take a minute or two.</p>
+      <div class="s3"><div class="aibar"><span id="acFill" style="width:0%"></span></div><span class="faint small" id="acText">Starting…</span></div></div>
+      <div class="df"><button type="button" class="btn ghost" data-action="acStop">Stop</button></div></div>`);
+    let r; try { r = await keep.budgetAiCats(job); } catch (e) { if (state.aiCatsJob === job && $('#acBody')) $('#acBody').innerHTML = `<p class="err s3">${esc(e.message)}</p>`; return; }
+    if (state.aiCatsJob !== job || !$('#acDlg')) return;
+    state.aiCats = r.groups;
+    const cats = bdata().categories, opts = (sel) => `<option value="">Choose…</option>${cats.map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}`;
+    const sure = r.groups.filter(g => g.categoryId).length;
+    $('#acDlg').outerHTML = `<form class="dialog wide" id="acDlg"><div class="dh"><h2>${icon('users')}Suggested categories</h2></div><div class="db">
+      <p class="s3 muted" style="margin:0">${sure} of ${r.groups.length} payee${r.groups.length === 1 ? '' : 's'} have a suggestion; the rest it couldn't tell, so choose one or leave them. Untick anything that's wrong, or change the category. <b>Next time</b> makes a rule so new payments from that payee go in the same category. Nothing changes until you press the button.${r.left ? ` ${r.left} more payees weren't read this time: run it again after.` : ''}</p>
+      <div class="s3 aclist">${r.groups.map((g, i) => `<div class="acrow"><input type="checkbox" name="pick" value="${i}" ${g.categoryId ? 'checked' : ''} aria-label="Use this">
+          <div class="acdesc"><b>${esc(g.desc)}</b><div class="meta">${g.count > 1 ? `${g.count} payments, ` : ''}${esc(g.dates.split(' to ').map(d => ukDate(d)).join(' to '))}${g.type ? ' · ' + esc(g.type) : ''}${g.why ? ` · <i>${esc(g.why)}</i>` : ''}</div></div>
+          <span class="num nowrap" style="color:${g.amount > 0 ? 'var(--good)' : 'inherit'}">${gbp(g.amount, true)}</span>
+          <select name="cat${i}" class="small">${opts(g.categoryId)}</select>
+          ${g.rule ? `<label class="chk small" title="New payments containing &quot;${esc(g.rule)}&quot; go in this category"><input type="checkbox" name="rule${i}" checked> Next time ("${esc(g.rule)}")</label>` : '<span></span>'}</div>`).join('')}</div>
+      <p class="s3 faint small" style="margin:0">Suggested by the secretary (${esc(r.model)}) from the descriptions only: it can be wrong.</p><div class="err s3" id="acErr"></div></div>
+      <div class="df"><button type="button" class="btn" data-action="close">Cancel</button><button class="btn primary" type="submit">${icon('check')}Put the ticked ones in their categories</button></div></form>`;
+    const f = $('#acDlg');
+    f.addEventListener('change', (ev) => { const m = /^cat(\d+)$/.exec(ev.target.name || ''); if (m && ev.target.value) { const pk = f.querySelector(`input[name=pick][value="${m[1]}"]`); if (pk) pk.checked = true; } });
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const picks = [...f.querySelectorAll('input[name=pick]:checked')].map(x => +x.value).filter(i => f.elements['cat' + i].value);
+      if (!picks.length) { $('#acErr').textContent = 'Tick at least one with a category chosen.'; return; }
+      let n = 0;
+      try { for (const i of picks) { const g = state.aiCats[i], rule = f.elements['rule' + i] && f.elements['rule' + i].checked ? g.rule : ''; n += await keep.budgetTxCategory(g.ids, f.elements['cat' + i].value, rule) || 0; } }
+      catch (e) { $('#acErr').textContent = e.message; return; }
+      closeModal(); await refresh(); toast(`✓ ${n} payment${n === 1 ? '' : 's'} put in a category`);
+    };
+  }
   // ---------- Transactions: sort and filter (remembered) ----------
   const TX_SORTS = [['new', 'Date: newest first'], ['old', 'Date: oldest first'], ['az', 'Description: A to Z'], ['za', 'Description: Z to A'], ['out', 'Biggest money out first'], ['in', 'Biggest money in first'], ['big', 'Amount: largest first'], ['small', 'Amount: smallest first'], ['cat', 'Category: A to Z'], ['catz', 'Category: Z to A'], ['acct', 'Account']];
   /** The sort chosen, or newest first (oldest first when showing one account, so it reads like the statement). */
@@ -3155,6 +3227,7 @@
     const chips = [['', 'All'], ['none', 'Needs a category'], ['week', 'Last 7 days'], ['bills', 'Bills'], ['in', 'Money in'], ['out', 'Money out']];
     return `<div class="chips txchips">${chips.map(([v, l]) => `<button class="chip ${(state.bchip || '') === v ? 'on' : ''}" data-action="bChip" data-v="${v}">${l}${v === 'none' ? (n => n ? ` (${n})` : '')(b.transactions.filter(t => !t.categoryId && !(t.splits || []).length).length) : ''}</button>`).join('')}</div>
       ${acctLegendHtml(b, imps)}
+      ${(n => n ? `<div class="aicatbar">${((state.snap.data.settings || {}).ai || {}).on ? `<button class="btn small" data-action="bAiCats">${icon('users')}Secretary: suggest categories for the ${n} with none</button>` : (state.bchip === 'none' ? `<span class="faint small">The secretary can suggest a category for each of these. <a href="#" data-action="aiSetup">Set it up</a></span>` : '')}</div>` : '')(b.transactions.filter(t => !t.categoryId && !(t.splits || []).length).length)}
       ${state.bacct ? `<div class="note" style="margin-bottom:8px">Showing only <b>${esc(state.bacct)}</b>, all months, ${esc((TX_SORTS.find(x => x[0] === txSortKey()) || ['', ''])[1].toLowerCase())}. <button class="btn small" data-action="bAcctTx" data-acct="">Show every account</button></div>` : ''}
       <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input type="search" id="bq" placeholder="Search descriptions" value="${esc(state.bq || '')}" style="flex:1;min-width:200px">
         <select id="bc"><option value="">All categories</option><option value="none" ${state.bc === 'none' ? 'selected' : ''}>No category</option>${b.categories.map(c => `<option value="${esc(c.id)}" ${state.bc === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
@@ -3806,7 +3879,7 @@
     const ids = JSON.stringify(list.map(e => e.id));
     let lastYear = '';
     return `<div class="backline"><button class="btn ghost" data-nav="cases">${icon('back')}Cases</button></div><div class="head"><h1>${esc(name)}</h1><span class="sub">${(n => `${n} letter${n === 1 ? '' : 's'}`)(list.filter(x => !x.call).length)}${list.some(x => x.call) ? ` · ${list.filter(x => x.call).length} call${list.filter(x => x.call).length === 1 ? '' : 's'}` : ''}${c && c.refs.length ? ' · Ref ' + esc(c.refs.join(', ')) : ''}</span><span class="spacer"></span>${pinBtn('case', name)}
-        ${dd('Secretary', [{ label: (caseMetaOf(name) || {}).story ? 'Update the story' : 'Write the story of this case', action: 'caseStory', data: { case: name }, icon: 'edit' }, { label: 'Find more for this case and others…', action: 'casesFind', icon: 'users' }, '-', { label: 'Ask about this case…', action: 'libAsk', data: { case: name }, icon: 'search' }, { label: 'Brief me on this case', action: 'aiCase', data: { case: name, mode: 'caseBrief' }, icon: 'clipboard' }, { label: 'What should I do next?', action: 'aiCase', data: { case: name, mode: 'caseNext' }, icon: 'check' }], { iconName: 'users', title: 'Secretary: an AI on this PC that reads your papers' })}
+        ${dd('Secretary', [{ label: (caseMetaOf(name) || {}).story ? 'Update the story' : 'Write the story of this case', action: 'caseStory', data: { case: name }, icon: 'edit' }, { label: 'Find more for this case and others…', action: 'casesFind', icon: 'users' }, { label: 'Get ready for a phone call…', action: 'callPrep', data: { case: name }, icon: 'phone' }, state.callSheet && state.callSheet.caseName === name && { label: 'Show the last call sheet', action: 'cpShow', icon: 'list' }, '-', { label: 'Ask about this case…', action: 'libAsk', data: { case: name }, icon: 'search' }, { label: 'Brief me on this case', action: 'aiCase', data: { case: name, mode: 'caseBrief' }, icon: 'clipboard' }, { label: 'What should I do next?', action: 'aiCase', data: { case: name, mode: 'caseNext' }, icon: 'check' }], { iconName: 'users', title: 'Secretary: an AI on this PC that reads your papers' })}
         ${dd('Print or PDF', [{ label: 'Bundle PDF of the case…', action: 'libBundle', data: { ids }, icon: 'printer' }, { label: 'Summary & chronology PDF…', action: 'libCasePdf', icon: 'file' }], { iconName: 'printer', title: 'Print or PDF' })}
         ${dd('More', [{ label: 'Edit case: name, aim and notes…', action: 'libCaseEdit', icon: 'edit' }, '-', { label: 'Start a complaint…', action: 'libComplaintNew', icon: 'alert' }, { label: 'Subject access request…', action: 'libSarNew', icon: 'mail' }, { label: 'Draft a statement…', action: 'libStatementNew', icon: 'file' }, { label: 'Write a letter in this case…', action: 'libLetterNew', icon: 'edit' }, { label: 'Log a phone call…', action: 'libCallNew', icon: 'phone' }, { label: 'Add documents to this case…', action: 'libCaseAdd', icon: 'plus' }, '-', { label: 'Rename case…', action: 'libCaseEdit', icon: 'edit' }, { label: 'Delete case…', action: 'libCaseDelete', icon: 'trash', danger: true }])}</div>
       ${caseSummaryHtml(name)}
@@ -3996,7 +4069,7 @@
     const row = (r) => `<div class="tlrow ${KIND[r.kind][2]}" ${r.kind === 'appt' ? `data-action="apptEdit" data-id="${esc(r.appointmentId)}"` : `data-action="libOpen" data-lib="${esc(r.id)}"`}><span class="tldate">${ukDate(r.date)}</span><span class="tldot">${icon(KIND[r.kind][1])}</span>
       <div class="tlbody"><b>${esc(r.title)}</b> <span class="meta">${esc([KIND[r.kind][0], r.ref ? 'Ref ' + r.ref : '', !k && r.caseName].filter(Boolean).join(' · '))}</span>${r.sub ? `<div class="meta">${esc(r.sub)}</div>` : ''}${r.promise ? `<div class="tlpromise">${icon('check')}<b>They promised:</b> ${esc(r.promise)}</div>` : ''}</div></div>`;
     return `<div class="head"><button class="btn ghost" data-nav="contacts">${icon('back')}Contacts</button><h1>${esc(n)}</h1><span class="sub">${rows ? `${rows.length} thing${rows.length === 1 ? '' : 's'} on file` : ''}</span><span class="spacer"></span>
-        <button class="btn" data-action="libCallNew" data-from="${esc(n)}">${icon('phone')}Log a call…</button><button class="btn primary" data-action="ctLetter" data-name="${esc(n)}">${icon('edit')}Write a letter…</button></div>
+        ${state.callSheet && !state.callSheet.caseName && state.callSheet.who === n ? `<button class="btn ghost" data-action="cpShow">${icon('list')}Show the last call sheet</button>` : ''}<button class="btn" data-action="callPrep" data-who="${esc(n)}" title="The secretary reads their letters and your earlier calls and makes a sheet for the call">${icon('users')}Get ready for a call…</button><button class="btn" data-action="libCallNew" data-from="${esc(n)}">${icon('phone')}Log a call…</button><button class="btn primary" data-action="ctLetter" data-name="${esc(n)}">${icon('edit')}Write a letter…</button></div>
       ${c.phone || c.myRef ? `<p class="muted" style="margin-top:0">${[c.phone && `${icon('phone')} ${esc(c.phone)}`, c.myRef && `Your reference: <b>${esc(c.myRef)}</b>`].filter(Boolean).join(' · ')}</p>` : ''}
       ${cases.length > 1 ? `<div class="chips" style="margin-bottom:10px"><button class="chip${k ? '' : ' on'}" data-action="ctCase" data-case="">All</button>${cases.map(x => `<button class="chip${k === x ? ' on' : ''}" data-action="ctCase" data-case="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}
       ${promises.length ? `<div class="card"><h2>${icon('check')}What they promised on calls</h2>${promises.map(r => `<div class="rowi" data-action="libOpen" data-lib="${esc(r.id)}"><span class="meta" style="min-width:90px">${ukDate(r.date)}</span><span>${esc(r.promise)}</span></div>`).join('')}</div>` : ''}
@@ -4483,6 +4556,7 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
   // ---------- one search for everything ----------
   // ---------- Help and What's new ----------
   const NEWS = [
+    ['2.80.0', 'Suggested categories, and getting ready for a call', ['<b>Transactions → Secretary: suggest categories</b>: the secretary suggests a category for each payment with none, grouped by payee. Tick or change them; <b>Next time</b> makes a rule for that payee. Nothing changes until you press the button.', '<b>Get ready for a phone call</b> (a case\'s Secretary menu, or a contact\'s page): a sheet with the number, your references, what was said last time, questions to ask and what to have to hand, each pointing to its letter. <b>Start the call note</b> turns it into the call\'s notes.']],
     ['2.79.2', 'Cleaner descriptions from PDF statements', ['Fixed: boxes beside the transaction table and small print below it (on Nationwide\'s PDFs: "Receiving an international payment? BIC… IBAN…", the alerts text) ended up in the descriptions.', 'To tidy a statement you imported before, import the same PDF again: nothing is added twice, and the descriptions are read again (categories and notes stay; anything you changed yourself is left alone).']],
     ['2.79.1', 'PDF statements in the right year', ['Fixed: statements that print dates without the year (Nationwide\'s PDFs) could be read years out, because of an old date in the small print, so they sorted below your other accounts. The year is now worked out from the statement\'s own dates.', 'To fix one already imported: Transactions → More → <b>Imports…</b> → <b>Change the year…</b> (categories and notes stay).']],
     ['2.79.0', 'Sort and filter transactions', ['Money → Transactions has a <b>Sort</b> list: date (newest or oldest first), description A to Z or Z to A, biggest money out or in, amount largest or smallest, category A to Z or Z to A, or account. It\'s remembered.', 'Click the <b>Date</b>, <b>Description</b>, <b>Category</b> or <b>Amount</b> heading to sort by it; click again to turn it round.', '<b>Money out</b> is a new quick filter, and <b>Filters</b> adds From and To dates, at least and at most £, the type of payment (contactless, direct debit…) and Has a note. <b>Clear these filters</b> turns them off.']],
@@ -7024,6 +7098,13 @@ They go to the bin for 30 days, so you can restore them.`)) return true; for (co
         case 'ibReread': e.preventDefault(); await run(() => keep.inboxReread(act.dataset.id), 'The secretary will read it again'); await refresh(); break;
         case 'ibReply': { const d = await run(() => keep.letterDraft(act.dataset.id)); if (d) letterForm(d, null); break; }
         case 'ibDraft': { const en = libEntry(act.dataset.id); if (!en || !en.prep || !en.prep.draft) break; const d = await run(() => keep.letterDraft(en.id)); if (!d) break; d.letter.body = String(en.prep.draft).replace(/^\s*dear [^\n]*\n+/i, '').replace(/\n+\s*yours (sincerely|faithfully)[\s\S]*$/i, '').trim(); letterForm(d, null); toast('The draft is in the letter. Check every fact and fill in anything in [square brackets] before sending.', 7000); break; }
+        case 'bAiCats': aiCatsDialog(); break;
+        case 'callPrep': callPrepDialog({ caseName: act.dataset.case || '', who: act.dataset.who || '' }); break;
+        case 'cpOpen': e.preventDefault(); closeModal(); go('libitem', { libId: act.dataset.lib }); toast(state.callSheet && state.callSheet.caseName ? 'To see the call sheet again: the case\'s Secretary menu → Show the last call sheet' : 'To see the call sheet again: their contact page → Show the last call sheet', 4000); break;
+        case 'cpShow': callSheetShow(); break;
+        case 'cpCopy': try { await navigator.clipboard.writeText(callSheetText(state.callSheet)); toast('✓ Copied'); } catch (_) { toast('Couldn\'t copy'); } break;
+        case 'cpLog': { const r = state.callSheet; if (!r) break; closeModal(); libForm({ kind: 'document', docType: 'Phone call', title: '', from: r.who, caseName: r.caseName || '', docDate: new Date().toISOString().slice(0, 10), ref: (r.references[0] || {}).value || '', actBy: '', tags: [], notes: callSheetText(r), call: { direction: 'out', time: '' } }, true); break; }
+        case 'acStop': if (state.aiCatsJob) keep.aiCancel(state.aiCatsJob); state.aiCatsJob = null; closeModal(); break;
         case 'txSort': lsSet('txSort', act.dataset.by); { const sc = $('#view').scrollTop; render(); $('#view').scrollTop = sc; } break;
         case 'txfToggle': state.txfOpen = !state.txfOpen; { const sc = $('#view').scrollTop; render(); $('#view').scrollTop = sc; } break;
         case 'txfClear': state.txf = {}; lsSet('txFilters', {}); { const sc = $('#view').scrollTop; render(); $('#view').scrollTop = sc; } toast('Filters cleared'); break;

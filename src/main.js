@@ -1872,6 +1872,72 @@ function registerIpc() {
   h('budget:shiftYears', (id, years) => { const n = store.shiftImportYears(String(id), years); notifyChanged(); return n; });
   h('budget:undo', (id) => { const n = store.undoImport(id); notifyChanged(); return n; });
   h('budget:categories', (list) => { const r = store.saveBudgetCategories(list); notifyChanged(); return r; });
+  // the secretary gets a phone call ready: references, what was said last time, questions, what to have to hand
+  h('call:prep', async (o) => {
+    o = o || {};
+    const st = aiSettings(); if (!st.on) throw new Error('Turn the secretary on first (Settings → Secretary).');
+    ai.setName((store.data.settings.letterFrom || {}).name);
+    const caseName = String(o.caseName || ''), who = String(o.who || '').slice(0, 120).trim(), aim = String(o.aim || '').slice(0, 1000).trim();
+    const c = who ? store._contactFor(who) : null, names = new Set((c ? [c.name, ...(c.aliases || [])] : [who]).map(n => n.toLowerCase().trim()).filter(Boolean));
+    let timeline = '', used = [], papers = [];
+    const all = store._allLibrary();
+    const pool = (caseName ? all.filter(e => (e.caseName || '').toLowerCase() === caseName.toLowerCase()) : all.filter(e => e.from && names.has(e.from.toLowerCase().trim())))
+      .filter(e => letterText(e).trim() || (e.call && e.notes)).sort((a, b) => ((b.docDate || b.textDate || '') + b.createdAt).localeCompare((a.docDate || a.textDate || '') + a.createdAt));
+    if (!pool.length) throw new Error(caseName ? 'There\'s nothing with words in this case yet.' : 'There are no letters or calls from them yet to read.');
+    if (caseName) { try { timeline = caseMaterial(caseName).timeline; } catch (_) {} }
+    // their own letters and calls first (when you've said who), then the rest, newest first; up to about 24,000 characters
+    const theirs = (e) => e.from && names.has(e.from.toLowerCase().trim());
+    const order = pool.filter(theirs).concat(pool.filter(e => !theirs(e))).slice(0, 10);
+    let left = 24000;
+    for (const e of order) { if (left < 1200) break; const t = letterText(e) || (e.call ? e.notes : ''); const n = used.length + 1, share = Math.min(6000, left); papers.push(ai.paper(n, e, t, share)); used.push({ n, id: e.id, title: e.title, from: e.from || '', date: e.docDate || e.textDate || '' }); left -= Math.min(share, t.length); }
+    const refs = new Set(); for (const e of pool) if (e.ref && !e.sent) refs.add(e.ref);
+    const known = [c && c.name && `Name: ${c.name}`, c && c.phone && `Phone: ${c.phone}`, c && c.myRef && `Your reference with them: ${c.myRef}`, refs.size && `References on their letters: ${[...refs].slice(0, 5).join(', ')}`].filter(Boolean).join('\n');
+    const ac = new AbortController(), job = 'call-' + Date.now(); aiJobs.set(job, ac);
+    let raw; try { raw = await ai.chat({ model: st.model, messages: ai.callPrepPrompt(c ? c.name : who, aim, papers.join('\n'), timeline, known), format: 'json', maxTokens: 1800, signal: ac.signal }); } finally { aiJobs.delete(job); }
+    let j; try { j = JSON.parse(ai.mendJson(raw)); } catch (_) { throw new Error('The secretary\'s answer couldn\'t be read. Try again.'); }
+    const src = (f) => used.some(u => u.n === Number(f)) ? Number(f) : 0;
+    const line = (x) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    const list = (l, max) => (Array.isArray(l) ? l : []).map(x => typeof x === 'string' ? { text: x } : x || {}).map(x => ({ text: line(x.text), from: src(x.from) })).filter(x => x.text).slice(0, max);
+    // a reference is only kept if its value is really in the papers or the known details (no made-up numbers)
+    const hay = (pool.map(e => letterText(e) + ' ' + (e.ref || '') + ' ' + (e.notes || '')).join(' ') + ' ' + known).toLowerCase().replace(/\s+/g, '');
+    const references = (Array.isArray(j.references) ? j.references : []).map(x => x || {}).map(x => ({ label: line(x.label).slice(0, 60), value: line(x.value).slice(0, 80), from: src(x.from) }))
+      .filter(x => x.value && hay.includes(x.value.toLowerCase().replace(/\s+/g, ''))).slice(0, 6);
+    return { who: c ? c.name : who, phone: c && c.phone || '', caseName, purpose: line(j.purpose), opening: line(j.opening), references, lastTime: list(j.lastTime, 5), ask: list(j.ask, 8), haveReady: list(j.haveReady, 6), sources: used, model: st.model };
+  });
+  // the secretary suggests a category for each payment with none (grouped by payee); nothing changes until you accept
+  h('budget:aiCats', async (job) => {
+    const st = aiSettings(); if (!st.on) throw new Error('Turn the secretary on first (Settings → Secretary).');
+    ai.setName((store.data.settings.letterFrom || {}).name);
+    const B = require('./budget'), b = store.budget();
+    const none = b.transactions.filter(t => !t.categoryId && !(t.splits || []).length).sort((x, y) => y.date.localeCompare(x.date));
+    if (!none.length) return { groups: [], model: st.model };
+    const byKey = new Map();
+    for (const t of none) { const k = (B.payeeKey(t.description) || t.description.toLowerCase()) + (t.amount > 0 ? '|in' : '|out'); if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(t); }
+    const groups = [...byKey.values()].slice(0, 150).map((txs, i) => ({ n: i + 1, txs, desc: txs[0].description.replace(/\s+/g, ' ').slice(0, 160), type: txs[0].type || '',
+      amount: (txs[0].amount > 0 ? '+' : '−') + '£' + (Math.abs(txs[0].amount) / 100).toFixed(2), count: txs.length, dates: txs.length > 1 ? `${txs[txs.length - 1].date} to ${txs[0].date}` : txs[0].date }));
+    const cats = b.categories.map(c => ({ id: c.id, name: c.name, kind: c.kind }));
+    const ac = new AbortController(), jid = String(job || 'cats-' + Date.now()); aiJobs.set(jid, ac);
+    const send = (x) => { if (win && !win.isDestroyed()) win.webContents.send('budget:aiCatsProgress', Object.assign({ job: jid }, x)); };
+    const out = [];
+    try {
+      for (let i = 0; i < groups.length; i += 30) {
+        const part = groups.slice(i, i + 30).map((g, k) => Object.assign({}, g, { n: k + 1 }));
+        send({ done: i, total: groups.length });
+        let raw; try { raw = await ai.chat({ model: st.model, messages: ai.catPrompt(cats, part), format: 'json', maxTokens: 2500, signal: ac.signal }); } catch (e) { if (ac.signal.aborted) throw new Error('Stopped.'); throw e; }
+        let j; try { j = JSON.parse(ai.mendJson(raw)); } catch (_) { j = {}; }
+        const items = Array.isArray(j.items) ? j.items : [];
+        for (const g of part) {
+          const x = items.find(y => Number(y && y.n) === g.n) || {};
+          const cat = cats.find(c => c.name.toLowerCase() === String(x.category || '').trim().toLowerCase());
+          let rule = String(x.rule || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+          if (rule.length < 3 || !g.txs.every(t => t.description.toLowerCase().includes(rule.toLowerCase()))) rule = '';
+          out.push({ ids: g.txs.map(t => t.id), desc: g.desc, type: g.type, amount: g.txs.reduce((s, t) => s + t.amount, 0), count: g.count, dates: g.dates, categoryId: cat ? cat.id : '', why: cat || !String(x.category || '').trim() ? String(x.why || '') : ''.replace(/\s+/g, ' ').trim().slice(0, 120), rule });
+        }
+      }
+      send({ done: groups.length, total: groups.length });
+    } finally { aiJobs.delete(jid); }
+    return { groups: out, model: st.model, left: Math.max(0, byKey.size - groups.length) };
+  });
   h('budget:txCategory', (ids, cat, rule) => { const r = store.setTransactionCategory(ids, cat, rule); notifyChanged(); return r; });
   h('budget:txEdit', (id, patch) => { const r = store.editTransaction(String(id), patch); notifyChanged(); return r; });
   h('budget:tidyNames', (change) => { const r = store.tidyRegularNames(!!change); if (change) notifyChanged(); return r; });

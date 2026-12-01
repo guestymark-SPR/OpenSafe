@@ -225,6 +225,28 @@ function apptPrompt(a, papers, timeline) {
   return [{ role: 'system', content: rules() + `\n- Answer with JSON only, with exactly these keys: "questions" (a list of up to 8 objects, each {"text": a question or point ${WHO} could raise, in the first person, "from": the number of the paper it comes from, or 0 if it's general}) and "bring" (a list of up to 8 objects, each {"text": something to take along, "from": the paper number, or 0}).\n- Put first anything the papers themselves ask ${WHO} to bring or do. Don't repeat anything already in ${WHO}'s own questions or list. No legal or medical advice.` },
     { role: 'user', content: `Today is ${today()}.\n\nThe appointment: ${a.title}, ${longDate(a.date)}${a.time ? ' at ' + a.time : ''}${a.where ? ', ' + a.where : ''}.${a.notes ? `\n${WHO}'s notes: ${a.notes}` : ''}${a.questions ? `\n${WHO}'s questions already: ${a.questions}` : ''}${a.bring ? `\nAlready on the list to bring: ${a.bring}` : ''}\n${timeline ? `\nThe case so far (newest last):\n${cut(timeline, 5000)}\n` : ''}\nThe papers:\n${papers || '(none)'}\n\nSuggest questions and things to bring, in the JSON.` }];
 }
+/** Getting ready for a phone call: a one-page sheet from the case's papers and earlier calls, as JSON. */
+function callPrepPrompt(who, aim, papers, timeline, known) {
+  return [{ role: 'system', content: rules() + `\n- Answer with JSON only, with exactly these keys: "purpose" (one sentence: what ${WHO} wants from this call, from ${WHO}'s aim if given, otherwise from what's outstanding in the papers), "opening" (one or two sentences ${WHO} can say at the start: who they are and why they're calling, with the main reference number if there is one), "references" (a list of up to 6 objects {"label": what it is, e.g. "CMS case number", "value": copied exactly from the papers or the known details, "from": the paper's number, or 0 for the known details}), "lastTime" (up to 5 objects {"text": what was said or promised last time, or what their latest letter says, "from": the paper's number}), "ask" (up to 8 objects {"text": a question to ask, in the first person, "from": the paper's number or 0}), "haveReady" (up to 6 objects {"text": something to have to hand, such as a letter, a date or a figure, "from": the paper's number or 0}).\n- Only references that appear in the papers or the known details. Never make up a number, name, date or amount.\n- Keep each item short: one line.` },
+    { role: 'user', content: `Today is ${today()}.\n\n${WHO} is about to phone: ${who || '(not said)'}.${aim ? `\n${WHO}'s aim for the call: ${aim}` : ''}\n\nKnown details (from ${WHO}'s contacts):\n${known || '(none)'}\n\n${timeline ? `The timeline so far:\n${cut(timeline, 5000)}\n\n` : ''}The papers:\n${papers}\n\nFill in the JSON.` }];
+}
+/** Payments with no category: which of the user's categories each one goes in, as JSON. */
+function catPrompt(cats, groups) {
+  return [{ role: 'system', content: `You sort ${WHO}'s bank payments into their own budget categories.
+Rules:
+- Answer with JSON only: {"items": [{"n": the payment's number, "category": one category name copied exactly from the list, or "" if you can't tell, "why": a few words, "rule": the shop or payee's name copied exactly from the description (a word or two that would pick out the same payee next time), or ""}]}.
+- One entry for every numbered payment, in order.
+- Use only the categories listed. Never make one up. If a payment could be several things (a general store, a person's name, a bank transfer with no clue), give "" rather than guess.
+- Money in (+) is usually income, a refund or a transfer; money out (−) is spending.
+- Moves between ${WHO}'s own accounts, or to savings, go in a transfers or savings category if there is one.` },
+    { role: 'user', content: `The categories (name: what kind):
+${cats.map(c => `- ${c.name}: ${c.kind || 'spending'}`).join('\n')}
+
+The payments (number. description [type] amount, how many times, dates):
+${groups.map(g => `${g.n}. ${g.desc}${g.type ? ` [${g.type}]` : ''} ${g.amount}${g.count > 1 ? `, ${g.count} times` : ''}, ${g.dates}`).join('\n')}
+
+Fill in the JSON.` }];
+}
 function inboxPrompt(e, text, cases, noun = 'letter') {
   const L = (str) => noun === 'letter' ? str : str.replace(/\bletter\b/g, noun).replace(/\bThe letter\b/g, 'The ' + noun).replace(/\bLetter received\b/g, 'Email received').replace(/\bLetter sent\b/g, 'Email sent');
   return [{ role: 'system', content: rules() + L(`\n- Answer with JSON only, with exactly these keys: "summary" (2 or 3 plain sentences), "action" (one of: "nothing", "reply", "send something", "pay", "phone them", "go to an appointment", "keep for records"), "whatToDo" (one short sentence, or ""), "deadline" (the date to act by as YYYY-MM-DD, only if the letter gives one or a period from its date; otherwise ""), "deadlineWords" (the letter's exact words for that deadline, or ""), "caseName" (exactly one name from the list of cases if it clearly belongs to it, otherwise ""), "needsReply" (true or false)., and "appointment" (only if the letter sets or invites ${WHO} to a specific appointment, assessment, hearing, meeting or phone call at a set date: an object {"what": a few words, e.g. "PIP assessment", "date": YYYY-MM-DD, "time": HH:MM or "", "endTime": HH:MM or "", "where": the address or "by phone" or "video call", or ""}; otherwise null). Never guess a date or time that the letter doesn't give.`) },
@@ -251,4 +273,4 @@ function findCasesPrompt(cases, items) {
 - Leave out anything that isn't clearly part of a matter (adverts, newsletters, one-off receipts, things kept for records). Every item number at most once. If nothing fits, give empty lists.` },
   { role: 'user', content: `Existing cases:\n${cases || '(none yet)'}\n\nPapers, emails and calls not in a case (newest first):\n${items}\n\nWrite the JSON.` }];
 }
-module.exports = { mendJson, runaway, storyPrompt, findCasesPrompt, weekPrompt, proofPrompt, comparePrompt, apptPrompt, inboxPrompt, moneyPrompt, planPrompt, PLAN_KINDS: Object.keys(PLAN_ASK), setName, BASE, MODELS, isCloud, status, pull, chat, explainPrompt, replyPrompt, casePrompt, askPrompt, cut, paper, embed };
+module.exports = { callPrepPrompt, catPrompt, mendJson, runaway, storyPrompt, findCasesPrompt, weekPrompt, proofPrompt, comparePrompt, apptPrompt, inboxPrompt, moneyPrompt, planPrompt, PLAN_KINDS: Object.keys(PLAN_ASK), setName, BASE, MODELS, isCloud, status, pull, chat, explainPrompt, replyPrompt, casePrompt, askPrompt, cut, paper, embed };
